@@ -69,7 +69,11 @@ async function callLatex(msg) {
     let json;
     if (a.action === "list") json = L.list();
     else if (a.action === "read") json = L.read(a.name);
-    else if (a.action === "compile") json = await L.compile(a.name, a.content);
+    else if (a.action === "compile") json = await L.compile(a.name, a.content, { auto: !!a.auto });
+    else if (a.action === "sync-view") json = L.syncView(a.name, a.line);
+    else if (a.action === "sync-edit") json = L.syncEdit(a.name, a.page, a.x, a.y);
+    else if (a.action === "versions") json = L.versions(a.name);
+    else if (a.action === "version") json = L.version(a.name, a.id);
     else if (a.action === "tailored") json = await L.tailored(a, (ev) => out({ id, status: 200, event: ev }));
     else if (a.action === "write") json = await L.write(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
     else if (a.action === "new-person") json = await (await import("./setup.mjs")).newPerson(a);

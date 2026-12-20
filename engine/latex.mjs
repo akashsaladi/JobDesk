@@ -24,11 +24,18 @@ import os from "node:os";
 import { pathToFileURL } from "node:url";
 import { runAgent, envelope } from "./agent.mjs";
 import { keptPayloadPath } from "./cv-draft-keep.mjs";
+import { texErrors, texWarnings, texPages, needsRerun } from "./texlog.mjs";
+import * as synctex from "./synctex.mjs";
+import * as history from "./history.mjs";
 
 const codeRoot = () => process.env.CAREER_OPS_CODE_ROOT;
 const dataRoot = () => process.env.CAREER_OPS_ROOT;
 const outDir = () => path.join(dataRoot(), "output");
 const texDir = () => path.join(outDir(), "latex");
+// pdfLaTeX's working files (aux, log, synctex) for one resume, kept between compiles
+// so the next compile usually needs one pass instead of two.
+const buildDir = (name) => path.join(texDir(), ".build", safeName(name));
+const historyDir = (name) => path.join(texDir(), ".history", safeName(name));
 
 /** A PDF/TeX base name: letters, digits, spaces, _ - . and nothing that leaves the folder. */
 function safeName(name) {
@@ -61,58 +68,193 @@ export function read(name) {
   return { name: safeName(name), content: fs.existsSync(p) ? fs.readFileSync(p, "utf8") : null, pdf: fs.existsSync(pdfPath(name)) ? pdfPath(name) : null };
 }
 
-/** Pull "! message" and "l.<line>" pairs out of a TeX log. */
-function texErrors(log) {
-  const out = [];
-  const lines = log.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].startsWith("!")) continue;
-    let line = null;
-    for (let j = i + 1; j < Math.min(i + 12, lines.length); j++) {
-      const m = /^l\.(\d+)/.exec(lines[j]);
-      if (m) { line = Number(m[1]); break; }
-    }
-    out.push({ line, msg: lines[i].replace(/^!\s*/, "").slice(0, 200) });
-  }
-  // The fact gate and other script errors are not TeX errors; keep their first lines.
-  if (!out.length) for (const l of lines) if (/error|blocked|refus|not supported/i.test(l)) out.push({ line: null, msg: l.trim().slice(0, 240) });
-  return out.slice(0, 8);
-}
-
 /**
  * The career-ops template draws its contact icons with the fontawesome package. A
  * MiKTeX that installed the package without rebuilding its font index stops with
  * "Font FontAwesome--fontawesometwo" not found; naming the map in the file fixes it
- * on any TeX install and changes nothing where it already worked.
+ * on any TeX install and changes nothing where it already worked. It goes on the
+ * same line as the \usepackage, so every line number in the editor stays the same.
  */
 export function withFontMaps(tex) {
   if (!/\\usepackage(\[[^\]]*\])?\{fontawesome\}/.test(tex) || tex.includes("fontawesome.map")) return tex;
-  return tex.replace(/(\\usepackage(\[[^\]]*\])?\{fontawesome\}[^\n]*\n)/, "$1\\pdfmapfile{+fontawesome.map}\n");
+  return tex.replace(/(\\usepackage(\[[^\]]*\])?\{fontawesome\})/, "$1\\pdfmapfile{+fontawesome.map}");
 }
 
-export function compile(name, content) {
+/* ===== Compiling ===== */
+
+/** The full path of a program on PATH, or null. */
+function onPath(bin) {
+  const exts = process.platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    for (const ext of exts) {
+      const p = path.join(dir.replace(/^"|"$/g, ""), bin + ext);
+      try { if (fs.statSync(p).isFile()) return p; } catch { /* next */ }
+    }
+  }
+  return null;
+}
+
+let texEngine;
+/**
+ * Which TeX this computer has. career-ops prefers Tectonic when it is installed;
+ * then its own generate-latex.mjs compiles, as before. Otherwise Job Desk runs
+ * pdfLaTeX itself, which lets it keep SyncTeX data and the log for the editor.
+ */
+function pickEngine() {
+  if (texEngine) return texEngine;
+  const local = path.join(codeRoot(), process.platform === "win32" ? "tectonic.exe" : "tectonic");
+  if (fs.existsSync(local) || onPath("tectonic")) return (texEngine = { name: "tectonic" });
+  const bin = onPath("pdflatex");
+  if (!bin) return (texEngine = { name: null });
+  // MiKTeX wraps its log at 79 columns unless told otherwise, splitting file paths
+  // and messages; TeX Live reads the same setting from the environment.
+  const miktex = /miktex/i.test(bin) || fs.existsSync(path.join(path.dirname(bin), "miktex-pdftex.exe"));
+  return (texEngine = { name: "pdflatex", bin, miktex });
+}
+
+let gate;
+/** career-ops' CV fact check, the same one generate-latex.mjs runs before compiling. */
+async function factGate(content, name) {
+  gate ??= import(pathToFileURL(path.join(codeRoot(), "generate-latex.mjs")).href);
+  const g = await gate;
+  if (typeof g.runLatexFactGate !== "function") return { verdict: "skipped" };
+  return g.runLatexFactGate(content, { root: dataRoot(), label: `${safeName(name)}.tex` });
+}
+
+function runPdflatex(eng, tex, dir) {
+  const args = [
+    ...(eng.miktex ? ["--max-print-line=1000"] : []),
+    "-no-shell-escape", "-interaction=nonstopmode", "-synctex=1", `-output-directory=${dir}`, tex,
+  ];
   return new Promise((resolve) => {
-    fs.mkdirSync(texDir(), { recursive: true });
-    const tex = texPath(name);
-    if (typeof content === "string") fs.writeFileSync(tex, withFontMaps(content), "utf8");
-    else if (fs.existsSync(tex)) { const t = fs.readFileSync(tex, "utf8"); const f = withFontMaps(t); if (f !== t) fs.writeFileSync(tex, f, "utf8"); }
-    const pdf = pdfPath(name);
-    const t0 = Date.now();
+    execFile(eng.bin, args, {
+      cwd: dir, env: { ...process.env, max_print_line: "1000" }, windowsHide: true, timeout: 240_000, maxBuffer: 16 << 20,
+    }, (err, stdout) => {
+      let log = "";
+      try { log = fs.readFileSync(path.join(dir, path.basename(tex, ".tex") + ".log"), "utf8"); } catch { log = String(stdout ?? ""); }
+      resolve({ timedOut: !!err?.killed, log });
+    });
+  });
+}
+
+/** Copy the finished PDF into place in one step; a viewer holding the old one open can make Windows refuse for a moment. */
+async function publishPdf(from, to) {
+  const part = path.join(path.dirname(to), `.${path.basename(to)}.part`);
+  fs.copyFileSync(from, part);
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(part, to); return; } catch (e) {
+      if (i >= 8 || !/EBUSY|EPERM|EACCES/.test(String(e?.code))) { fs.rmSync(part, { force: true }); throw e; }
+      await new Promise((r) => setTimeout(r, 150 * (i + 1)));
+    }
+  }
+}
+
+const factMessage = (reason) =>
+  `The fact check stopped it before compiling: something in this file isn't in your resume (${(/absent from sources: ([^.]*)/.exec(reason)?.[1] ?? reason ?? "see the log").slice(0, 160)}). Rebuild it from your resume.`;
+
+/**
+ * Save the .tex and compile it. On success the PDF replaces {data}/output/<Name>.pdf;
+ * on failure the old PDF stays as it was. `auto` marks a compile that ran by itself
+ * while typing: it saves fewer history versions.
+ */
+export async function compile(name, content, { auto = false } = {}) {
+  fs.mkdirSync(texDir(), { recursive: true });
+  const tex = texPath(name);
+  if (typeof content === "string") fs.writeFileSync(tex, withFontMaps(content), "utf8");
+  else if (fs.existsSync(tex)) { const t = fs.readFileSync(tex, "utf8"); const f = withFontMaps(t); if (f !== t) fs.writeFileSync(tex, f, "utf8"); }
+  const text = fs.readFileSync(tex, "utf8");
+  const pdf = pdfPath(name);
+  const t0 = Date.now();
+  const base = { name: safeName(name), pdf: null, ms: 0, log: "", errors: [], warnings: [], pages: null, factBlocked: false, synctex: false };
+  const done = (r) => ({ ...base, ...r, ms: Date.now() - t0 });
+
+  const eng = pickEngine();
+  if (eng.name === "tectonic") return compileWithCareerOps(name, t0);
+  if (!eng.name) return done({ ok: false, errors: [{ line: null, msg: "No LaTeX engine found. Install MiKTeX or TeX Live (pdfLaTeX), then try again." }] });
+  if (!text.includes("\\begin{document}") || !text.includes("\\end{document}")) {
+    return done({ ok: false, errors: [{ line: null, msg: `The file needs both \\begin{document} and \\end{document}.` }] });
+  }
+
+  // Facts first: a resume that claims something cv.md doesn't is never compiled.
+  let check;
+  try { check = await factGate(text, name); } catch (e) { check = { verdict: "block", reason: e instanceof Error ? e.message : String(e) }; }
+  if (check.verdict === "block") return done({ ok: false, factBlocked: true, log: String(check.reason ?? ""), errors: [{ line: null, msg: factMessage(check.reason) }] });
+  const factWarning = check.verdict === "warn" ? String(check.reason ?? "The fact check has a warning about this file.") : null;
+
+  const dir = buildDir(name);
+  fs.mkdirSync(dir, { recursive: true });
+  const built = path.join(dir, `${safeName(name)}.pdf`);
+  fs.rmSync(built, { force: true });
+  let run;
+  for (let pass = 1; pass <= 3; pass++) {
+    run = await runPdflatex(eng, tex, dir);
+    if (run.timedOut || texErrors(run.log).length || !needsRerun(run.log)) break;
+  }
+  const log = run.log;
+  if (run.timedOut) return done({ ok: false, log: log.slice(-12_000), errors: [{ line: null, msg: "pdfLaTeX took longer than 4 minutes and was stopped." }] });
+  const errors = texErrors(log);
+  // pdfLaTeX writes a PDF even after errors in nonstop mode; that one is never shown.
+  if (errors.length || !fs.existsSync(built)) {
+    // A run that stopped half way can leave a broken .aux behind; start the next one clean.
+    fs.rmSync(path.join(dir, `${safeName(name)}.aux`), { force: true });
+    return done({ ok: false, log: log.slice(-12_000), errors: errors.length ? errors : [{ line: null, msg: "pdfLaTeX finished without making a PDF. See the log." }], warnings: texWarnings(log) });
+  }
+  try { await publishPdf(built, pdf); } catch {
+    return done({ ok: false, log: log.slice(-12_000), errors: [{ line: null, msg: `Could not replace ${safeName(name)}.pdf. Close it in other apps and compile again.` }] });
+  }
+  try { history.save(historyDir(name), text, { auto }); } catch { /* a version not saved never stops a compile */ }
+  return done({
+    ok: true, pdf, log: log.slice(-12_000), warnings: texWarnings(log), pages: texPages(log),
+    synctex: fs.existsSync(path.join(dir, `${safeName(name)}.synctex.gz`)), ...(factWarning ? { factWarning } : {}),
+  });
+}
+
+/** Tectonic installs: career-ops' generate-latex.mjs compiles (no SyncTeX, errors without lines). */
+function compileWithCareerOps(name, t0) {
+  const tex = texPath(name);
+  const pdf = pdfPath(name);
+  return new Promise((resolve) => {
     execFile(process.execPath, [path.join(codeRoot(), "generate-latex.mjs"), tex, pdf, "--compile-only"], {
       cwd: codeRoot(), env: process.env, windowsHide: true, timeout: 240_000, maxBuffer: 8 << 20,
     }, (err, stdout, stderr) => {
       const log = `${stdout}\n${stderr}`.trim();
       const ok = !err && fs.existsSync(pdf) && fs.statSync(pdf).mtimeMs >= t0 - 1000;
-      // career-ops' fact check refused it before pdfLaTeX ran. Say so plainly: the fix
-      // is to rebuild the file from the resume, not to have the AI patch the LaTeX.
       const fact = !ok && /Fact check failed[^\n]*/.exec(log)?.[0];
-      const errors = ok ? [] : fact
-        ? [{ line: null, msg: `The fact check stopped it before compiling: something in this file isn't in your resume (${(/absent from sources: ([^.]*)/.exec(fact)?.[1] ?? "see the log").slice(0, 160)}). Rebuild it from your resume.` }]
-        : texErrors(log);
-      resolve({ ok, name: safeName(name), pdf: ok ? pdf : null, ms: Date.now() - t0, log: log.slice(-12_000), errors, factBlocked: !!fact });
+      let errors = [];
+      if (!ok && fact) errors = [{ line: null, msg: factMessage(fact) }];
+      else if (!ok) {
+        errors = texErrors(log);
+        if (!errors.length) for (const l of log.split(/\r?\n/)) if (/error|blocked|refus|not supported/i.test(l)) errors.push({ line: null, msg: l.trim().slice(0, 240) });
+      }
+      if (ok) { try { history.save(historyDir(name), fs.readFileSync(tex, "utf8")); } catch { /* optional */ } }
+      resolve({ ok, name: safeName(name), pdf: ok ? pdf : null, ms: Date.now() - t0, log: log.slice(-12_000), errors: errors.slice(0, 8), warnings: [], pages: null, factBlocked: !!fact, synctex: false });
     });
   });
 }
+
+/* ===== SyncTeX: jump between the source and the PDF ===== */
+
+function syncData(name) {
+  const file = path.join(buildDir(name), `${safeName(name)}.synctex.gz`);
+  const pages = synctex.load(file, texPath(name));
+  if (!pages) throw new Error("Compile once to link the PDF and the source.");
+  return pages;
+}
+
+/** Source line -> { page, x, y, w, h } in PDF points from the page's top-left, or null. */
+export function syncView(name, line) {
+  return synctex.forward(syncData(name), Math.max(1, Math.floor(Number(line) || 1)));
+}
+
+/** A point on a PDF page -> { line }, or null. */
+export function syncEdit(name, page, x, y) {
+  return synctex.reverse(syncData(name), Math.floor(Number(page) || 1), Number(x) || 0, Number(y) || 0);
+}
+
+/* ===== Versions saved by each compile ===== */
+
+export const versions = (name) => history.list(historyDir(name));
+export const version = (name, id) => ({ id, content: history.read(historyDir(name), id) });
 
 /* ===== Code writes the LaTeX: career-ops' build-cv-latex.mjs ===== */
 
