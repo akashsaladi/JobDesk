@@ -59,7 +59,10 @@
       "node/": "node/",
       "../engine/setup.mjs": "engine/setup.mjs",
       "../engine/cover.mjs": "engine/cover.mjs",
-      "../engine/cv-draft-keep.mjs": "engine/cv-draft-keep.mjs"
+      "../engine/cv-draft-keep.mjs": "engine/cv-draft-keep.mjs",
+      "../engine/texlog.mjs": "engine/texlog.mjs",
+      "../engine/synctex.mjs": "engine/synctex.mjs",
+      "../engine/history.mjs": "engine/history.mjs"
     },
     "icon": [
       "icons/32x32.png",
