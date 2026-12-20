@@ -30,7 +30,6 @@ export default function Job({ n }: { n: string }) {
   const [pdf, setPdf] = useState<PdfInfo | null>(null);
   // The LaTeX version of the tailored resume (built by code from the same content), if made.
   const [texPdf, setTexPdf] = useState<string | null>(null);
-  const [view, setView] = useState<"latex" | "html">("latex");
   const [texBusy, setTexBusy] = useState(false);
   const texName = a ? resumeName(personName, a.company, a.role) : "";
   const [tab, setTab] = useState<"report" | "resume" | "notes">("report");
@@ -53,8 +52,9 @@ export default function Job({ n }: { n: string }) {
   const field = (l: string) => report?.fields.find((f) => f.label.toLowerCase() === l.toLowerCase())?.value;
   const [c1, c2] = colorsFor(a.company);
   const htmlPdf = pdf?.status === "found" ? pdf.path : undefined;
-  // LaTeX first when it exists; the HTML version stays one click away.
-  const pdfPath = texPdf && (view === "latex" || !htmlPdf) ? texPdf : htmlPdf;
+  // One resume per job: the LaTeX version once it exists (its PDF and its code are the
+  // same document). The HTML-made PDF is only the first draft, shown until then.
+  const pdfPath = texPdf ?? htmlPdf;
   const postUrl = a.applyLink || a.url;
 
   const setStatus = async (status: string, note?: string) => {
@@ -91,7 +91,7 @@ export default function Job({ n }: { n: string }) {
   const makeResume = () => startRun({
     person, kind: "pdf", input: rn!, label: a.company,
     onDone: async () => {
-      refresh(); load(); setTab("resume"); setView("latex");
+      refresh(); load(); setTab("resume");
       // With LaTeX installed, every tailored resume also gets its LaTeX version.
       const tools = await invoke<{ pdflatex: string | null }>("find_tools").catch(() => null);
       if (tools?.pdflatex) makeLatex(true);
@@ -136,12 +136,14 @@ export default function Job({ n }: { n: string }) {
           {tab === "report" && (report === undefined ? <div className="stack"><div className="shimmer" /><div className="shimmer" style={{ width: "80%" }} /><div className="shimmer" style={{ width: "60%" }} /></div>
             : report ? <Markdown text={report.body} /> : <p className="hint">No report is linked to this job yet.</p>)}
           {tab === "resume" && (pdfPath ? (<>
-            {texPdf && htmlPdf && (
-              <div className="row between" style={{ marginBottom: 10 }}>
-                <div className="seg"><button className={view === "latex" ? "on" : ""} onClick={() => setView("latex")}>LaTeX</button><button className={view === "html" ? "on" : ""} onClick={() => setView("html")}>HTML</button></div>
-                <span className="small">{view === "latex" ? `${texName}.pdf` : "The version career-ops made first"}</span>
-              </div>
-            )}
+            <div className="row between" style={{ marginBottom: 10 }}>
+              {texPdf ? (
+                <div className="seg"><button className="on">PDF</button><button onClick={() => go({ name: "editor", file: texName })}>LaTeX code</button></div>
+              ) : (
+                <span className="small">First draft. Make the LaTeX version to edit it as code; it then replaces this one.</span>
+              )}
+              <span className="small">{texPdf ? `${texName}.pdf` : ""}</span>
+            </div>
             <div style={{ height: 760 }}><PdfFrame key={pdfPath} src={convertFileSrc(pdfPath)} title="Tailored resume" /></div>
           </>) : (
             <div className="empty-state"><div className="badge b-brand"><Icon name="doc" size="lg" /></div><h2>No tailored resume yet</h2><p>Job Desk can rewrite your resume for this job, using only what is already in your resume, and save it as a PDF.</p>
@@ -164,7 +166,7 @@ export default function Job({ n }: { n: string }) {
             {!pdfPath && <button className="btn full left" disabled={!rn || runs.length > 0} onClick={makeResume}><Icon name="zap" size="sm" />Make tailored resume</button>}
             {pdfPath && <button className="btn full left" onClick={() => openPath(pdfPath)}><Icon name="doc" size="sm" />Open resume PDF</button>}
             {pdfPath && <button className="btn full left" onClick={() => revealItemInDir(pdfPath)}><Icon name="folder" size="sm" />Show in folder</button>}
-            {texPdf && <button className="btn full left" onClick={() => go({ name: "editor", file: texName })}><Icon name="code" size="sm" />Edit in LaTeX</button>}
+            {texPdf && <button className="btn full left" onClick={() => go({ name: "editor", file: texName })}><Icon name="code" size="sm" />Open LaTeX code</button>}
             {htmlPdf && !texPdf && <button className="btn full left" disabled={texBusy} onClick={() => makeLatex()}><Icon name="code" size="sm" />{texBusy ? "Making the LaTeX version…" : "Make LaTeX version"}</button>}
             <button className="btn full left" disabled={!rn} onClick={() => setDlg("cover")}><Icon name="pen" size="sm" />Write a cover letter</button>
             {postUrl && <button className="btn full left" onClick={() => openUrl(postUrl)}><Icon name="ext" size="sm" />Open the posting</button>}
