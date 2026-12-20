@@ -7,6 +7,7 @@ import { useApp, store, type Page } from "./state";
 import { Avatar } from "./ui/bits";
 import { Bell, Drawer, Notifications, notify } from "./ui/notify";
 import { useRuns } from "./runs";
+import { PdfReaderHost, closePdf } from "./ui/PdfReader";
 import Home from "./pages/Home";
 import Jobs from "./pages/Jobs";
 import Job from "./pages/Job";
@@ -44,6 +45,9 @@ export default function App() {
     return () => window.removeEventListener("keydown", key);
   }, [back]);
 
+  // Going to another screen closes an open PDF.
+  useEffect(() => closePdf(), [page]);
+
   if (!root || page.name === "setup") return <><Setup /><Notifications /></>;
 
   return (
@@ -64,6 +68,7 @@ export default function App() {
             <Screen page={page} />
           </Suspense>
         </main>
+        <PdfReaderHost />
       </section>
       <Drawer open={drawer} onClose={() => setDrawer(false)} />
       <Notifications />

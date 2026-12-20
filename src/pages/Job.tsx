@@ -1,15 +1,19 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openPdf } from "../ui/PdfReader";
 import { Icon } from "../icons";
 import { call, lib, latex, latexNow, type TexResult } from "../engine";
 import { useApp, scoreOf, reportNum, colorsFor, resumeName } from "../state";
 import { startRun, useRuns, task } from "../runs";
-import { Dialog, PdfFrame, StatusChip, companyMark, statusLabel } from "../ui/bits";
+import { Dialog, StatusChip, companyMark, statusLabel } from "../ui/bits";
 import { Markdown } from "../ui/Markdown";
 import { notify, fail } from "../ui/notify";
 import { confetti, askForStarOnce } from "../ui/celebrate";
 import { CoverDialog, writeCover } from "../ui/CoverDialog";
+// pdf.js is large, so the preview loads only when a resume is shown.
+const PdfView = lazy(() => import("../ui/PdfView").then((m) => ({ default: m.PdfView })));
+
 
 type Header = { title: string; fields: { label: string; value: string }[]; legitimacy?: string; body: string };
 type PdfInfo = { status: string; path?: string };
@@ -36,11 +40,13 @@ export default function Job({ n }: { n: string }) {
   const [dlg, setDlg] = useState<"" | "applied" | "result" | "skip" | "cover" | "lowfit">("");
   const runs = useRuns().filter((r) => r.person === person && r.input === rn && r.state === "running");
 
+  const [stamp, setStamp] = useState(0);
   const load = useCallback(async () => {
     if (!rn) { setReport(null); return; }
     const r = await lib<{ content: string } | null>(person, "career-ops", "readReport", rn).catch(() => null);
     setReport(r ? await lib<Header>(person, "report-header", "readReport", r.content).catch(() => ({ title: "", fields: [], body: r.content })) : null);
     setPdf(await lib<PdfInfo>(person, "career-ops", "pdfPathStatusForReport", rn).catch(() => null));
+    setStamp(Date.now());
     setTexPdf(texName ? (await latexNow<{ pdf: string | null }>(person, { action: "read", name: texName }).catch(() => null))?.pdf ?? null : null);
   }, [person, rn, texName]);
   useEffect(() => { setReport(undefined); load(); }, [load]);
@@ -84,7 +90,7 @@ export default function Job({ n }: { n: string }) {
         return r;
       },
       done: (r) => ({ title: `${texName}.pdf is ready`, desc: `Built from your tailored resume and compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`,
-        actions: [{ label: "Open", primary: true, run: () => r.pdf && openPath(r.pdf) }, { label: "Edit", run: () => go({ name: "editor", file: texName }) }] }),
+        actions: [{ label: "Open", primary: true, run: () => r.pdf && openPdf(r.pdf) }, { label: "Edit", run: () => go({ name: "editor", file: texName }) }] }),
     }).finally(() => { setTexBusy(false); load(); });
   };
 
@@ -144,7 +150,7 @@ export default function Job({ n }: { n: string }) {
               )}
               <span className="small">{texPdf ? `${texName}.pdf` : ""}</span>
             </div>
-            <div style={{ height: 760 }}><PdfFrame key={pdfPath} src={convertFileSrc(pdfPath)} title="Tailored resume" /></div>
+            <div style={{ height: 760 }}><Suspense fallback={<div className="sk" style={{ height: "100%" }} />}><PdfView key={pdfPath} src={convertFileSrc(pdfPath)} stamp={stamp} selectable /></Suspense></div>
           </>) : (
             <div className="empty-state"><div className="badge b-brand"><Icon name="doc" size="lg" /></div><h2>No tailored resume yet</h2><p>Job Desk can rewrite your resume for this job, using only what is already in your resume, and save it as a PDF.</p>
               <button className="btn primary" style={{ marginTop: 8 }} disabled={!rn || runs.length > 0} onClick={makeResume}><Icon name="zap" size="sm" />Make tailored resume</button></div>
@@ -164,7 +170,7 @@ export default function Job({ n }: { n: string }) {
             {stage >= 1 && stage < 3 && <button className="btn primary full" onClick={() => setDlg("result")}><Icon name="flag" size="sm" />Record what happened</button>}
             <div className="section" style={{ marginTop: 6, paddingTop: 10 }} />
             {!pdfPath && <button className="btn full left" disabled={!rn || runs.length > 0} onClick={makeResume}><Icon name="zap" size="sm" />Make tailored resume</button>}
-            {pdfPath && <button className="btn full left" onClick={() => openPath(pdfPath)}><Icon name="doc" size="sm" />Open resume PDF</button>}
+            {pdfPath && <button className="btn full left" onClick={() => openPdf(pdfPath)}><Icon name="doc" size="sm" />Open resume PDF</button>}
             {pdfPath && <button className="btn full left" onClick={() => revealItemInDir(pdfPath)}><Icon name="folder" size="sm" />Show in folder</button>}
             {texPdf && <button className="btn full left" onClick={() => go({ name: "editor", file: texName })}><Icon name="code" size="sm" />Open LaTeX code</button>}
             {htmlPdf && !texPdf && <button className="btn full left" disabled={texBusy} onClick={() => makeLatex()}><Icon name="code" size="sm" />{texBusy ? "Making the LaTeX version…" : "Make LaTeX version"}</button>}

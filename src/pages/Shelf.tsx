@@ -2,6 +2,7 @@
 // with how many jobs each was used for. Cover letters sit on their own shelf.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openPdf } from "../ui/PdfReader";
 import { useApp, dataRootOf, hasPdf, resumeName, type Application } from "../state";
 import { call, latexNow, latex, type TexFile } from "../engine";
 import { cliId, task } from "../runs";
@@ -79,7 +80,7 @@ export default function Shelf() {
       if (!r.ok) throw new Error(r.errors?.[0]?.msg ?? "pdfLaTeX could not compile it.");
       return r;
     },
-    done: (r: any) => { load(); return { title: `${personName}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`, actions: [{ label: "Open", primary: true, run: () => openPath(r.pdf) }, { label: "Edit", run: () => go({ name: "editor", file: personName }) }] }; },
+    done: (r: any) => { load(); return { title: `${personName}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`, actions: [{ label: "Open", primary: true, run: () => openPdf(r.pdf) }, { label: "Edit", run: () => go({ name: "editor", file: personName }) }] }; },
   });
 
   return (
@@ -131,7 +132,6 @@ export default function Shelf() {
   );
 }
 
-const openPdf = (pdf: string) => openPath(pdf).catch((e) => fail("Could not open the PDF", e));
 
 /** The two ways to open one resume: its PDF, or the LaTeX code it is compiled from. */
 function Views({ pdf, onCode, codeLabel = "LaTeX code" }: { pdf: string | null; onCode?: () => void; codeLabel?: string }) {

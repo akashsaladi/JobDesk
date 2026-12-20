@@ -8,7 +8,8 @@
 // PDF to jump to that line; Ctrl+J jumps from the line to the PDF.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openPdf } from "../ui/PdfReader";
 import { EditorView, basicSetup } from "codemirror";
 import { keymap } from "@codemirror/view";
 import { ChangeSet, Prec, type Text } from "@codemirror/state";
@@ -303,7 +304,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
     },
     done: (r) => {
       took(r);
-      if (r.ok) return { title: `${name}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`, actions: [{ label: "Open PDF", primary: true, run: () => r.pdf && openPath(r.pdf) }] };
+      if (r.ok) return { title: `${name}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`, actions: [{ label: "Open PDF", primary: true, run: () => r.pdf && openPdf(r.pdf, `${name}.pdf`) }] };
       notify({ type: "error", title: "The LaTeX still has a problem", desc: r.errors[0]?.msg, actions: [fixAction(r)] });
       return null;
     },
@@ -406,7 +407,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
           </div>
         )}
         {canSync && <button className="btn ghost" onClick={showInPdf} title="Show the cursor's line in the PDF (Ctrl+J). Double-click the PDF to go the other way." aria-label="Find in PDF"><Icon name="target" size="sm" /><span className="lbl">Find in PDF</span></button>}
-        {pdf && <button className="btn" onClick={() => openPath(pdf)}><Icon name="download" size="sm" />PDF</button>}
+        {pdf && <button className="btn" onClick={() => openPdf(pdf, `${name}.pdf`)} title="Open the PDF in the reader"><Icon name="eye" size="sm" />PDF</button>}
         {pdf && <button className="btn ghost" title="Show in folder" onClick={() => revealItemInDir(pdf)}><Icon name="folder" size="sm" /></button>}
         <button className={`btn ghost ed-auto${auto ? " on" : ""}`} onClick={toggleAuto} aria-pressed={auto} disabled={content == null}
           title={auto ? "Compiling by itself 1.5 s after you stop typing. Click to switch off." : "Click to compile by itself 1.5 s after you stop typing."}>

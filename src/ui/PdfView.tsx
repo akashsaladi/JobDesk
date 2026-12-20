@@ -1,12 +1,12 @@
-// The editor's PDF preview, drawn with pdf.js instead of the browser's PDF viewer so
-// it can tell where you double-click (for jumping to the source) and mark a spot
+// PDFs drawn with pdf.js instead of the browser's PDF viewer: the editor preview, the job
+// page and the reader. In the editor it can tell where you double-click (for jumping to
+// the source) and mark a spot
 // (for jumping from the source). A new PDF is drawn off screen and swapped in at the
 // same scroll position, so recompiling while typing doesn't flicker or jump.
 import { useEffect, useRef, useState } from "react";
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { Icon } from "../icons";
-import { PdfFrame } from "./bits";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -16,9 +16,11 @@ type Zoom = "fit" | number;
 const STEPS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const GAP = 16;
 
-export function PdfView({ src, stamp, mark, onPick }: {
+export function PdfView({ src, stamp, mark, onPick, selectable }: {
   src: string; stamp: number; mark?: PdfMark | null;
   onPick?: (p: { page: number; x: number; y: number }) => void;
+  /** Lay pdf.js's text layer over each page so text can be selected and copied. */
+  selectable?: boolean;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const pagesBox = useRef<HTMLDivElement>(null);
@@ -94,6 +96,14 @@ export function PdfView({ src, stamp, mark, onPick }: {
         frag.appendChild(box);
         await page.render({ canvas, viewport: page.getViewport({ scale: s * dpr }) }).promise;
         if (gone) return;
+        if (selectable) {
+          const layer = document.createElement("div");
+          layer.className = "textLayer";
+          box.style.setProperty("--total-scale-factor", String(s));
+          box.appendChild(layer);
+          await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport: vp }).render();
+          if (gone) return;
+        }
       }
       if (gone || !pagesBox.current || !scroller.current) return;
       // Keep the reader's place: same spot on the page, even if the zoom changed.
@@ -108,7 +118,7 @@ export function PdfView({ src, stamp, mark, onPick }: {
       retire(doc);
     })().catch(() => { if (!gone) setFailed(true); });
     return () => { gone = true; };
-  }, [doc, zoom, width]);
+  }, [doc, zoom, width, selectable]);
 
   // Show a spot the editor asked for: scroll it into view and flash a box around it.
   useEffect(() => {
@@ -142,8 +152,7 @@ export function PdfView({ src, stamp, mark, onPick }: {
     if (next) setZoom(next);
   };
 
-  // If pdf.js can't read the file, the built-in viewer still can.
-  if (failed && !doc) return <PdfFrame src={src} stamp={stamp} title="PDF preview" />;
+  if (failed && !doc) return <div className="pdfv-fail"><Icon name="alert" /><b>Job Desk couldn't open this PDF.</b><span className="small">The file may be missing, still being written, or damaged. Try again in a moment.</span></div>;
 
   return (
     <div className="pdfv">

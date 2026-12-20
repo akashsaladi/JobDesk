@@ -50,6 +50,7 @@ const PATHS: Record<string, string> = {
   "pen": `<path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/>`,
   "play": `<path d="M6 4l14 8-14 8z"/>`,
   "min": `<path d="M5 12h14"/>`,
+  "print": `<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3"/><path d="M7 14h10v7H7z"/>`,
   "history": `<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>`,
   "target": `<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>`,
   "max": `<rect x="5" y="5" width="14" height="14" rx="1"/>`,

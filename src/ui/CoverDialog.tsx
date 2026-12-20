@@ -2,7 +2,7 @@
 // then career-ops' cover mode writes the letter and its own script makes the PDF.
 // Used from a job's page (job fixed) and from the shelf's Cover letters tab (pick a job).
 import { useEffect, useState } from "react";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { openPdf } from "./PdfReader";
 import { latex } from "../engine";
 import { task, cliId } from "../runs";
 import { Dialog } from "./bits";
@@ -23,7 +23,7 @@ export function writeCover(o: { person: string; report: string; company: string;
       if (!r.ok) throw new Error(r.error ?? "The cover letter could not be made.");
       return r;
     },
-    done: (r) => { o.onDone?.(); return { title: `Cover letter for ${o.company} is ready`, desc: "Saved next to your resumes.", actions: [{ label: "Open", primary: true, run: () => r.pdf && openPath(r.pdf) }] }; },
+    done: (r) => { o.onDone?.(); return { title: `Cover letter for ${o.company} is ready`, desc: "Saved next to your resumes.", actions: [{ label: "Open", primary: true, run: () => r.pdf && openPdf(r.pdf) }] }; },
   });
 }
 
