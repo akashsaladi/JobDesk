@@ -1,0 +1,285 @@
+import { createPortal } from "react-dom";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { BrandMark, Icon } from "./icons";
+import { useApp, store, type Page } from "./state";
+import { Avatar } from "./ui/bits";
+import { Bell, Drawer, Notifications, notify } from "./ui/notify";
+import { useRuns } from "./runs";
+import Home from "./pages/Home";
+import Jobs from "./pages/Jobs";
+import Job from "./pages/Job";
+import Settings from "./pages/Settings";
+import Setup from "./pages/Setup";
+
+// Screens used less often load only when opened, to keep start-up quick.
+const Find = lazy(() => import("./pages/Find"));
+const Followups = lazy(() => import("./pages/Followups"));
+const Prep = lazy(() => import("./pages/Prep"));
+const Shelf = lazy(() => import("./pages/Shelf"));
+const Editor = lazy(() => import("./pages/Editor"));
+const Insights = lazy(() => import("./pages/Insights"));
+const Me = lazy(() => import("./pages/Me"));
+const Tools = lazy(() => import("./pages/Tools"));
+
+export const REPO = "https://github.com/akashsaladi/JobDesk";
+
+const TITLES: Record<string, string> = {
+  home: "Home", find: "Find jobs", jobs: "My jobs", job: "Job", followups: "Follow-ups", prep: "Interview prep",
+  shelf: "Resume shelf", editor: "Resume editor", insights: "Insights", me: "My profile", tools: "More tools", settings: "Settings", setup: "Welcome",
+};
+
+export default function App() {
+  const { page, go, back, canBack, root } = useApp();
+  const [drawer, setDrawer] = useState(false);
+  const [palette, setPalette] = useState(false);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => !p); }
+      if (e.altKey && e.key === "ArrowLeft") back();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [back]);
+
+  if (!root || page.name === "setup") return <><Setup /><Notifications /></>;
+
+  return (
+    <div className="window" data-os="win">
+      <Sidebar />
+      <section className="content">
+        <div className="toolbar" data-tauri-drag-region>
+          <button className="tb-btn" title="Back (Alt + Left)" onClick={back} disabled={!canBack} style={{ opacity: canBack ? 1 : 0.35 }}><Icon name="left" /></button>
+          <span className="tb-title" data-tauri-drag-region>{TITLES[page.name]}</span>
+          <div className="drag" data-tauri-drag-region />
+          <button className="search-cap" onClick={() => setPalette(true)}><Icon name="find" size="sm" /><span>Search or jump to</span><span className="kbd">Ctrl K</span></button>
+          <Bell onClick={() => setDrawer((d) => !d)} />
+          <button className="tb-btn" title="Help" onClick={() => openUrl(REPO + "#how-to-use")}><Icon name="help" /></button>
+          <WindowButtons />
+        </div>
+        <main className="main" id="main">
+          <Suspense fallback={<div className="page on"><div className="sk" style={{ height: 120 }} /></div>}>
+            <Screen page={page} />
+          </Suspense>
+        </main>
+      </section>
+      <Drawer open={drawer} onClose={() => setDrawer(false)} />
+      <Notifications />
+      {palette && <Palette onClose={() => setPalette(false)} go={(p) => { setPalette(false); go(p); }} />}
+    </div>
+  );
+}
+
+function Screen({ page }: { page: Page }) {
+  switch (page.name) {
+    case "home": return <Home />;
+    case "find": return <Find />;
+    case "jobs": return <Jobs />;
+    case "job": return <Job n={page.n} />;
+    case "followups": return <Followups />;
+    case "prep": return <Prep />;
+    case "shelf": return <Shelf />;
+    case "editor": return <Editor file={page.file} n={page.n} />;
+    case "insights": return <Insights />;
+    case "me": return <Me />;
+    case "tools": return <Tools />;
+    case "settings": return <Settings />;
+    default: return <Home />;
+  }
+}
+
+function WindowButtons() {
+  const w = getCurrentWindow();
+  return (
+    <div className="wincontrols">
+      <button title="Minimise" onClick={() => w.minimize()}><Icon name="min" size="sm" /></button>
+      <button title="Maximise" onClick={() => w.toggleMaximize()}><Icon name="max" size="sm" /></button>
+      <button title="Close" onClick={() => w.close()}><Icon name="x" size="sm" /></button>
+    </div>
+  );
+}
+
+function Sidebar() {
+  const { page, go, data } = useApp();
+  const runs = useRuns();
+  const active = runs.filter((r) => r.state === "running").length;
+  const ready = data.applications.filter((a) => a.status === "Evaluated").length;
+  const Nav = ({ to, icon, label, count, tone }: { to: Page["name"]; icon: string; label: string; count?: string | number; tone?: string }) => (
+    <button className={`nav${page.name === to || (to === "jobs" && page.name === "job") || (to === "shelf" && page.name === "editor") ? " on" : ""}`} onClick={() => go({ name: to } as Page)}>
+      <Icon name={icon} />{label}
+      {count != null && count !== 0 && <span className="count" style={tone ? { color: tone } : undefined}>{count}</span>}
+    </button>
+  );
+  return (
+    <nav className="side">
+      <div className="side-top" data-tauri-drag-region />
+      <div className="brand" data-tauri-drag-region><div className="logo brand-logo"><BrandMark size={17} /></div><span className="wordmark">JobDesk</span></div>
+      <PersonSwitch />
+      <div className="group">Job search</div>
+      <Nav to="home" icon="home" label="Home" count={active ? `${active} running` : undefined} tone="var(--brand)" />
+      <Nav to="find" icon="find" label="Find jobs" count={data.inbox.filter((j) => !j.done).length} />
+      <Nav to="jobs" icon="list" label="My jobs" count={data.applications.length} />
+      <Nav to="followups" icon="bell" label="Follow-ups" />
+      <Nav to="prep" icon="mic" label="Interview prep" />
+      <div className="group">Library</div>
+      <Nav to="shelf" icon="shelf" label="Resume shelf" count={ready ? undefined : undefined} />
+      <Nav to="insights" icon="chart" label="Insights" />
+      <div className="group">You</div>
+      <Nav to="me" icon="user" label="My profile" />
+      <Nav to="tools" icon="grid" label="More tools" />
+      <div className="grow" />
+      <Nav to="settings" icon="gear" label="Settings" />
+      <div className="appear-row"><span>Appearance</span><Appearance /></div>
+      <div className="credit">
+        <a href="#" onClick={(e) => { e.preventDefault(); openUrl(REPO); }} title="Open source on GitHub"><Icon name="github" size="sm" />An app by&nbsp;<b style={{ color: "var(--text)", fontWeight: 600 }}>Akash Saladi</b></a>
+      </div>
+    </nav>
+  );
+}
+
+/* ===== Appearance: Light, Dark, or the same as the computer ===== */
+type Mode = "light" | "dark" | "auto";
+export function Appearance() {
+  const [mode, setMode] = useState<Mode>(() => store.get("appearance", "auto"));
+  useEffect(() => {
+    const mq = matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const dark = mode === "dark" || (mode === "auto" && mq.matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "";
+      // Tint the window glass to match.
+      getCurrentWindow().setTheme(mode === "auto" ? null : mode).catch(() => {});
+    };
+    apply();
+    try { localStorage.setItem("jd.appearance", JSON.stringify(mode)); localStorage.setItem("jd.appearance.raw", mode); } catch { /* */ }
+    window.dispatchEvent(new CustomEvent("jd-appearance", { detail: mode }));
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [mode]);
+  useEffect(() => {
+    const on = (e: Event) => setMode((e as CustomEvent).detail);
+    window.addEventListener("jd-appearance", on);
+    return () => window.removeEventListener("jd-appearance", on);
+  }, []);
+  const order: Mode[] = ["light", "dark", "auto"];
+  return (
+    <div className="appear" role="radiogroup" aria-label="Appearance">
+      <span className="thumb" style={{ transform: `translateX(${order.indexOf(mode) * 36}px)` }} />
+      {([["light", "sun", "Light"], ["dark", "moon", "Dark"], ["auto", "monitor", "Same as computer"]] as const).map(([m, ic, label]) => (
+        <button key={m} role="radio" aria-checked={mode === m} aria-label={label} title={label} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>
+          <Icon name={ic} size="sm" />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ===== Switch person ===== */
+function PersonSwitch() {
+  const { people, person, personName, switchPerson } = useApp();
+  const [open, setOpen] = useState(false);
+  const [anim, setAnim] = useState(0);
+  const btn = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const other = people.find((p) => p.id !== person);
+
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", down);
+    setTimeout(() => (box.current?.querySelector<HTMLElement>(".pi.cur") ?? box.current?.querySelector<HTMLElement>(".pi"))?.focus(), 60);
+    return () => document.removeEventListener("mousedown", down);
+  }, [open]);
+
+  const pick = useCallback((id: string) => {
+    setOpen(false);
+    if (id === person) return;
+    const main = document.getElementById("main");
+    main?.classList.remove("swap-in"); main?.classList.add("swap-out");
+    setTimeout(() => {
+      switchPerson(id);
+      setAnim((a) => a + 1);
+      main?.classList.remove("swap-out"); void main?.offsetWidth; main?.classList.add("swap-in");
+      const p = people.find((x) => x.id === id);
+      notify({ type: "ok", title: `Now working as ${p?.name ?? id}`, desc: "Resume, jobs and documents switched.", dur: 3500 });
+    }, 200);
+  }, [person, people, switchPerson]);
+
+  const keys = (e: React.KeyboardEvent) => {
+    const items = [...(box.current?.querySelectorAll<HTMLElement>(".pi") ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
+    if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
+    if (e.key === "Escape") { setOpen(false); btn.current?.focus(); }
+  };
+  const r = btn.current?.getBoundingClientRect();
+
+  return (
+    <>
+      <button ref={btn} className="person" onClick={() => setOpen((o) => !o)} title="Switch person" aria-haspopup="menu" aria-expanded={open}>
+        <span className="stack">
+          {other && <Avatar id={other.id} name={other.name} className="back" />}
+          <Avatar key={`f${anim}`} id={person} name={personName} className={`front${anim ? " pop" : ""}`} />
+          <span key={`r${anim}`} className={`ring${anim ? " go" : ""}`} />
+        </span>
+        <span className="who"><div><div style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{personName}</div><div className="small">Switch person</div></div></span>
+        <Icon name="down" size="sm" className="chev" />
+      </button>
+      {createPortal(
+      <div ref={box} className={`pswitch${open ? " on" : ""}`} role="menu" aria-label="Switch person" onKeyDown={keys} style={{ left: r?.left ?? 10, top: (r?.bottom ?? 120) + 6 }}>
+        <div className="ph">Whose job search?</div>
+        {people.map((p, i) => (
+          <button key={p.id} className={`pi${p.id === person ? " cur" : ""}`} role="menuitemradio" aria-checked={p.id === person} style={{ animationDelay: `${40 + i * 45}ms` }} onClick={() => pick(p.id)}>
+            <Avatar id={p.id} name={p.name} size="lg" />
+            <span style={{ minWidth: 0 }}><div className="t">{p.name}</div><div className="s">people/{p.id}</div></span>
+            {p.id === person && <Icon name="check" size="sm" className="tick" />}
+          </button>
+        ))}
+        {people.length === 0 && <div className="hint" style={{ padding: "6px 10px" }}>One person. Add a folder under people/ to add more.</div>}
+      </div>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+/* ===== Ctrl K: jump to any screen, job or action ===== */
+function Palette({ onClose, go }: { onClose: () => void; go: (p: Page) => void }) {
+  const { data } = useApp();
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(0);
+  const items = useMemo(() => {
+    const pages = (Object.keys(TITLES) as Page["name"][]).filter((k) => !["job", "editor", "setup"].includes(k)).map((k) => ({ label: TITLES[k], hint: "Go to", run: () => go({ name: k } as Page) }));
+    const jobs = data.applications.map((a) => ({ label: `${a.company}: ${a.role}`, hint: "Job", run: () => go({ name: "job", n: a.n }) }));
+    const all = [...pages, ...jobs];
+    const s = q.trim().toLowerCase();
+    return (s ? all.filter((i) => i.label.toLowerCase().includes(s)) : all).slice(0, 12);
+  }, [q, data, go]);
+  useEffect(() => setSel(0), [q]);
+  return (
+    <div className="scrim sheet-mode on" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="dialog palette" role="dialog" aria-label="Search">
+        <div className="row" style={{ padding: "12px 14px", borderBottom: "1px solid var(--hair)" }}>
+          <Icon name="find" />
+          <input autoFocus className="input" style={{ boxShadow: "none", padding: 0, background: "none" }} placeholder="Search screens and jobs" value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") onClose();
+              if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(s + 1, items.length - 1)); }
+              if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
+              if (e.key === "Enter") items[sel]?.run();
+            }} />
+        </div>
+        <div style={{ padding: 6, maxHeight: 380, overflowY: "auto" }}>
+          {items.map((it, i) => (
+            <button key={it.label + i} className={`pi${i === sel ? " cur" : ""}`} style={{ display: "flex", width: "100%", justifyContent: "space-between", padding: "8px 10px", border: 0, borderRadius: 8, background: i === sel ? "var(--brand-soft)" : "none", cursor: "pointer", textAlign: "left" }} onMouseEnter={() => setSel(i)} onClick={it.run}>
+              <span>{it.label}</span><span className="hint">{it.hint}</span>
+            </button>
+          ))}
+          {items.length === 0 && <div className="hint" style={{ padding: 12 }}>Nothing matches.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}

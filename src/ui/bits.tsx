@@ -1,0 +1,87 @@
+// Small shared pieces: dialogs, avatars, status chips, score, empty states.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Icon } from "../icons";
+import { colorsFor, initials } from "../state";
+
+/** A pop-up. "sheet" slides down from the toolbar (forms); "alert" sits in the middle (yes/no). */
+export function Dialog({ open, onClose, kind = "sheet", wide, children, label }: { open: boolean; onClose: () => void; kind?: "sheet" | "alert"; wide?: boolean; children: ReactNode; label: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.activeElement as HTMLElement | null;
+    const t = setTimeout(() => box.current?.querySelector<HTMLElement>("input, textarea, select, button.primary, button")?.focus(), 30);
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", key);
+    return () => { clearTimeout(t); window.removeEventListener("keydown", key); prev?.focus?.(); };
+  }, [open, onClose]);
+  return (
+    <div className={`scrim${kind === "sheet" ? " sheet-mode" : ""}${open ? " on" : ""}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`dialog${wide ? " wide" : ""}`} ref={box} role="dialog" aria-modal="true" aria-label={label}>
+        {open && children}
+      </div>
+    </div>
+  );
+}
+
+export function Avatar({ id, name, size, className = "" }: { id: string; name: string; size?: "lg"; className?: string }) {
+  const [a, b] = colorsFor(id || name);
+  return <span className={`avatar${size ? " " + size : ""} ${className}`} style={{ background: `linear-gradient(135deg, ${a}, ${b})`, color: "#fff" }}>{initials(name)}</span>;
+}
+
+const STATUS: Record<string, [string, string]> = {
+  Evaluated: ["c-ready", "Ready to apply"], Applied: ["c-applied", "Applied"], Responded: ["c-info", "They replied"],
+  Assessment: ["c-info", "Test or task"], Interview: ["c-info", "Interview"], Offer: ["c-applied", "Offer"], Hired: ["c-applied", "Hired"],
+  Rejected: ["c-bad", "Not selected"], Discarded: ["c-neutral", "Closed"], SKIP: ["c-neutral", "Skipped"], Speculative: ["c-info", "Pitch sent"],
+};
+/** Tracker states in plain words. The engine's own name stays in the tooltip. */
+export function StatusChip({ status }: { status: string }) {
+  const [cls, label] = STATUS[status] ?? ["c-neutral", status || "Unknown"];
+  return <span className={`chip ${cls}`} title={status}>{label}</span>;
+}
+export const statusLabel = (s: string) => STATUS[s]?.[1] ?? s;
+
+export function Score({ value }: { value: number | null }) {
+  if (value == null) return <span className="score" style={{ color: "var(--faint)" }}>–</span>;
+  const tone = value >= 4 ? "var(--ok)" : value >= 3.5 ? "var(--warn)" : "var(--bad)";
+  return <span className="score" style={{ color: tone }} title={`Fit ${value} out of 5`}>{value.toFixed(1)}</span>;
+}
+
+export function Empty({ icon, title, children }: { icon: string; title: string; children?: ReactNode }) {
+  return (
+    <div className="empty-state">
+      <div className="badge b-brand"><Icon name={icon} size="lg" /></div>
+      <h2>{title}</h2>
+      {children}
+    </div>
+  );
+}
+
+export function Skeleton({ rows = 3 }: { rows?: number }) {
+  return <div className="stack" style={{ gap: 10 }}>{Array.from({ length: rows }, (_, i) => <div key={i} className="sk" />)}</div>;
+}
+
+export const companyMark = (c: string) => initials(c).slice(0, 2);
+
+/**
+ * A PDF in the built-in viewer, opened at the zoom that fits the page to the frame's width.
+ * The viewer ignores fit-width hints, but always honours a number, so measure and compute it.
+ * An A4 or Letter page is about 800 CSS px wide at 100%; the viewer keeps ~40 px of margin and scrollbar.
+ */
+export function PdfFrame({ src, title, stamp }: { src: string; title: string; stamp?: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let t = 0;
+    const fit = () => { const w = el.clientWidth; if (w > 0) setZoom((z) => { const n = Math.max(25, Math.floor(((w - 44) / 800) * 100)); return Math.abs(n - z) >= 4 ? n : z; }); };
+    const ro = new ResizeObserver(() => { clearTimeout(t); t = window.setTimeout(fit, 150); });
+    ro.observe(el); fit();
+    return () => { ro.disconnect(); clearTimeout(t); };
+  }, []);
+  return (
+    <div ref={box} style={{ width: "100%", height: "100%" }}>
+      {zoom > 0 && <iframe key={`${zoom}-${stamp ?? 0}`} className="pdf-frame" src={`${src}#zoom=${zoom}&navpanes=0`} title={title} />}
+    </div>
+  );
+}

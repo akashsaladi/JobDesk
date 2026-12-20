@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Job Desk – light/dark switch options</title>
+<style>
+:root { --bg:#F7F6F3; --surface:#fff; --subtle:#F0EEE9; --border:#E4E1DA; --hair:rgba(28,27,24,.08); --text:#1C1B18; --muted:#66635B; --faint:#98948A; --brand:#1E5F74; --brand-soft:#E2EDF0; --side:#F2F0EB; --spring:cubic-bezier(.2,.9,.25,1.12);
+  --font:"SF Pro Text","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+[data-theme="dark"] { --bg:#1A1917; --surface:#22211E; --subtle:#2C2B27; --border:#36342F; --hair:rgba(255,255,255,.08); --text:#EDEBE6; --muted:#A9A59B; --faint:#7B776E; --brand:#5FB3C9; --brand-soft:#1B3640; --side:#24231F; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 var(--font); padding:32px; transition:background .4s, color .4s; }
+h1 { font-size:24px; margin:0 0 4px; } h2 { font-size:16px; margin:0 0 4px; } p { margin:0; color:var(--muted); }
+.wrap { max-width:1060px; margin:0 auto; display:flex; flex-direction:column; gap:22px; }
+.opt { display:grid; grid-template-columns:300px 1fr; gap:24px; align-items:center; background:var(--surface); border-radius:16px; padding:22px; box-shadow:0 0 0 1px var(--hair),0 6px 18px rgba(28,27,24,.05); }
+.tag { display:inline-block; font-size:12px; font-weight:700; color:var(--brand); background:var(--brand-soft); border-radius:99px; padding:1px 9px; margin-bottom:8px; }
+.ic { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+
+/* Mini window pieces to show placement */
+.mini { border-radius:12px; overflow:hidden; box-shadow:0 0 0 1px var(--hair),0 12px 30px rgba(0,0,0,.08); background:var(--bg); }
+.mtool { height:52px; display:flex; align-items:center; gap:8px; padding:0 12px 0 16px; border-bottom:1px solid var(--hair); }
+.mtool b { margin-left:4px; } .mtool .sp { flex:1; }
+.search { display:flex; align-items:center; gap:8px; width:230px; height:30px; padding:0 10px; border-radius:99px; background:var(--subtle); color:var(--faint); font-size:13px; }
+.mside { width:250px; background:var(--side); padding:10px; display:flex; flex-direction:column; gap:2px; }
+.nav { display:flex; align-items:center; gap:10px; padding:6px 10px; border-radius:7px; }
+.nav .ic { color:var(--brand); }
+.foot { border-top:1px solid var(--hair); margin-top:8px; padding:10px 10px 2px; display:flex; align-items:center; justify-content:space-between; font-size:12.5px; color:var(--muted); }
+.mbody { display:flex; height:200px; } .mcontent { flex:1; padding:18px; color:var(--faint); }
+
+/* ===== A: Appearance control, like macOS System Settings ===== */
+.appear { display:inline-flex; background:var(--subtle); border-radius:10px; padding:3px; gap:2px; position:relative; }
+.appear button { position:relative; z-index:1; width:34px; height:28px; border:0; background:none; border-radius:8px; display:grid; place-items:center; color:var(--muted); cursor:pointer; transition:color .2s; }
+.appear button.on { color:var(--text); }
+.appear .thumb { position:absolute; top:3px; left:3px; width:34px; height:28px; border-radius:8px; background:var(--surface); box-shadow:0 0 0 .5px var(--hair),0 1px 3px rgba(0,0,0,.15); transition:transform .35s var(--spring); }
+
+/* ===== B: Icon button that morphs sun into moon ===== */
+.morph { width:32px; height:32px; border-radius:9px; border:0; background:none; display:grid; place-items:center; color:var(--muted); cursor:pointer; transition:background .15s, color .15s; }
+.morph:hover { background:var(--subtle); color:var(--text); }
+.morph svg { width:19px; height:19px; overflow:visible; }
+.morph .core { transition:r .45s var(--spring), transform .45s var(--spring); transform-origin:12px 12px; }
+.morph .rays { transition:transform .5s var(--spring), opacity .3s; transform-origin:12px 12px; }
+.morph .bite { transition:transform .45s var(--spring); }
+[data-theme="dark"] .morph .core { r:8px; }
+[data-theme="dark"] .morph .rays { transform:rotate(90deg) scale(.4); opacity:0; }
+[data-theme="dark"] .morph .bite { transform:translate(-7px,7px); }
+
+/* ===== C: Landscape orb, round, with hills ===== */
+.orbt { position:relative; width:34px; height:34px; border-radius:50%; border:2px solid #fff; padding:0; overflow:hidden; cursor:pointer; background:linear-gradient(180deg,#7EC3EC,#BFE2F6); box-shadow:0 0 0 1px var(--hair),0 3px 8px rgba(0,0,0,.18),inset 0 -3px 6px rgba(0,0,0,.12); transition:transform .15s; }
+[data-theme="dark"] .orbt { border-color:#3A3833; }
+.orbt:hover { transform:scale(1.06); } .orbt:active { transform:scale(.94); }
+.orbt::before { content:""; position:absolute; inset:0; background:linear-gradient(180deg,#1A1440,#33246A); opacity:0; transition:opacity .45s; }
+.orbt .body { position:absolute; left:50%; top:7px; width:11px; height:11px; margin-left:-5.5px; border-radius:50%; background:#FFE38A; box-shadow:0 0 8px #FFD25A; transition:transform .45s var(--spring), background .4s, box-shadow .4s; }
+.orbt .hill1, .orbt .hill2 { position:absolute; left:-20%; width:140%; border-radius:50% 50% 0 0; transition:background .45s; }
+.orbt .hill1 { bottom:-8px; height:16px; background:#7CC08A; } .orbt .hill2 { bottom:-12px; height:16px; left:-50%; background:#5FA972; }
+[data-theme="dark"] .orbt::before { opacity:1; }
+[data-theme="dark"] .orbt .body { background:#F2F0FF; box-shadow:inset -3px -1px 0 0 #C8C4E6,0 0 8px rgba(220,215,255,.6); transform:rotate(-25deg); }
+[data-theme="dark"] .orbt .hill1 { background:#6A58C4; } [data-theme="dark"] .orbt .hill2 { background:#4B3C9A; }
+[data-theme="dark"] .orbt::before { background:linear-gradient(180deg,#0E0B2A,#241A55); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="auto" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="find" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+</defs></svg>
+
+<div class="wrap">
+  <div><h1>Light and dark switch: pick one</h1><p>Every switch on this page is live and changes the whole page, so you can try them.</p></div>
+
+  <div class="opt">
+    <div><span class="tag">Option A</span><h2>Light · Dark · Auto, at the bottom of the sidebar</h2><p>Like the Appearance setting on a Mac. Three clear choices, and "Auto" follows your computer. Sits next to your name credit, out of the way.</p></div>
+    <div class="mini"><div class="mbody">
+      <div class="mside">
+        <div class="nav"><svg class="ic"><use href="#gear"/></svg>Settings</div>
+        <div class="nav"><svg class="ic"><use href="#help"/></svg>Help and tour</div>
+        <div style="flex:1"></div>
+        <div class="foot"><span>Appearance</span>
+          <div class="appear" id="appear"><span class="thumb"></span>
+            <button data-m="light" title="Light"><svg class="ic"><use href="#sun"/></svg></button>
+            <button data-m="dark" title="Dark"><svg class="ic"><use href="#moon"/></svg></button>
+            <button data-m="auto" class="on" title="Same as computer"><svg class="ic"><use href="#auto"/></svg></button>
+          </div></div>
+        <div style="font-size:12.5px;color:var(--muted);padding:4px 10px 0">An app by <b style="color:var(--text)">Akash Saladi</b></div>
+      </div>
+      <div class="mcontent">Page content</div>
+    </div></div>
+  </div>
+
+  <div class="opt">
+    <div><span class="tag">Option B</span><h2>Sun that turns into a moon, in the top toolbar</h2><p>One small icon beside the search box, like Linear and GitHub. On click the sun's rays fold in and it becomes a crescent moon.</p></div>
+    <div class="mini"><div class="mtool"><span style="color:var(--faint)">‹ ›</span><b>Home</b><span class="sp"></span>
+      <div class="search"><svg class="ic"><use href="#find"/></svg>Search or jump to</div>
+      <button class="morph" onclick="flip()" title="Light or dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+        <mask id="m"><rect x="0" y="0" width="24" height="24" fill="#fff"/><circle class="bite" cx="24" cy="0" r="7" fill="#000"/></mask>
+        <circle class="core" cx="12" cy="12" r="4.5" fill="currentColor" stroke="none" mask="url(#m)"/>
+        <g class="rays"><path d="M12 1.5v2.5M12 20v2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M1.5 12H4M20 12h2.5M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></g>
+      </svg></button>
+    </div><div class="mcontent" style="height:138px">Page content</div></div>
+  </div>
+
+  <div class="opt">
+    <div><span class="tag">Option C</span><h2>Little landscape globe, in the top toolbar</h2><p>Closest to Rewamp UI's landscape orb: a round window onto a sky with hills. Day has a sun on blue sky, night has a moon over purple hills.</p></div>
+    <div class="mini"><div class="mtool"><span style="color:var(--faint)">‹ ›</span><b>Home</b><span class="sp"></span>
+      <div class="search"><svg class="ic"><use href="#find"/></svg>Search or jump to</div>
+      <button class="orbt" onclick="flip()" title="Light or dark"><span class="body"></span><span class="hill2"></span><span class="hill1"></span></button>
+    </div><div class="mcontent" style="height:138px">Page content</div></div>
+  </div>
+</div>
+
+<script>
+const root = document.documentElement, mq = matchMedia('(prefers-color-scheme: dark)');
+let mode = 'auto';
+function apply() { const dark = mode === 'dark' || (mode === 'auto' && mq.matches); root.dataset.theme = dark ? 'dark' : '';
+  const ap = document.getElementById('appear'), btns = [...ap.querySelectorAll('button')], i = btns.findIndex(b => b.dataset.m === mode);
+  btns.forEach(b => b.classList.toggle('on', b.dataset.m === mode)); ap.querySelector('.thumb').style.transform = `translateX(${i * 36}px)`; }
+document.getElementById('appear').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { mode = b.dataset.m; apply(); } });
+function flip() { mode = root.dataset.theme === 'dark' ? 'light' : 'dark'; apply(); }
+mq.addEventListener('change', apply); apply();
+</script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+// Talks to the career-ops engine. Each person has their own engine process
+// (started by the native side on first use); a reply comes back as an "engine" event.
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+export type Reply = { status: number; json?: any; text?: string; base64?: string; type?: string };
+export type RunEvent =
+  | { type: "text"; text: string }
+  | { type: "tool"; name: string }
+  | { type: "status"; label: string }
+  | { type: "error"; msg: string }
+  | { type: "done"; tokens?: number; costUsd?: number | null; reportN?: number };
+
+type Pending = {
+  resolve: (r: Reply) => void;
+  reject: (e: Error) => void;
+  onEvent?: (e: RunEvent) => void;
+  person: string;
+  lastStatus: number;
+  line: string;
+  heard: boolean;
+};
+const idleExit = new Set<string>();
+
+let nextId = 1;
+const pending = new Map<number, Pending>();
+let root = "";
+let started: Promise<unknown> | null = null;
+
+export function setRoot(r: string) { root = r; }
+export function getRoot() { return root; }
+
+function start() {
+  if (!started) {
+    started = listen<{ person: string; line: string }>("engine", ({ payload }) => {
+      let m: any;
+      try { m = JSON.parse(payload.line); } catch { return; }
+      if (m.idle) { idleExit.add(payload.person); return; }
+      if (m.fatal || m.exited) {
+        const idle = idleExit.delete(payload.person) && !m.fatal;
+        for (const [id, p] of pending) if (p.person === payload.person) {
+          // An engine that left for being idle never read these: send them to a fresh one.
+          if (idle && !p.heard) { invoke("engine_send", { person: p.person, root, line: p.line }).catch((e) => { pending.delete(id); p.reject(new Error(String(e))); }); continue; }
+          pending.delete(id);
+          p.reject(new Error(m.fatal || "The engine stopped. Try again."));
+        }
+        return;
+      }
+      if (typeof m.id !== "number") return;
+      const p = pending.get(m.id);
+      if (!p) return;
+      p.heard = true;
+      if (m.error) { pending.delete(m.id); p.reject(new Error(m.error)); return; }
+      if (m.event) { p.lastStatus = m.status; p.onEvent?.(m.event); return; }
+      if (m.end) { pending.delete(m.id); p.resolve({ status: m.status ?? p.lastStatus }); return; }
+      pending.delete(m.id);
+      p.resolve({ status: m.status, json: m.json, text: m.text, base64: m.base64, type: m.type });
+    });
+  }
+  return started;
+}
+
+async function send(person: string, msg: object, onEvent?: (e: RunEvent) => void) {
+  await start();
+  const id = nextId++;
+  const line = JSON.stringify({ id, ...msg });
+  const done = new Promise<Reply>((resolve, reject) => pending.set(id, { resolve, reject, onEvent, person, lastStatus: 200, line, heard: false }));
+  try {
+    await invoke("engine_send", { person, root, line });
+  } catch (e) {
+    pending.delete(id);
+    throw new Error(String(e));
+  }
+  return { id, done };
+}
+
+type CallOpts = { method?: "GET" | "POST" | "PUT" | "DELETE"; query?: Record<string, string | number | undefined>; body?: unknown; params?: Record<string, string> };
+
+/** Call a career-ops API route for a person and get its JSON. */
+export async function call<T = any>(person: string, route: string, opts: CallOpts = {}): Promise<T> {
+  const { done } = await send(person, { route, method: opts.method ?? "GET", query: opts.query ?? {}, body: opts.body ?? null, params: opts.params ?? {} });
+  const r = await done;
+  if (r.status >= 400) {
+    const msg = r.json?.error ?? r.json?.message ?? r.text ?? `The engine said no (${r.status}).`;
+    throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  }
+  return (r.json ?? r.text) as T;
+}
+
+/** Call one of career-ops' read-only library functions. */
+export async function lib<T = any>(person: string, libName: string, fn: string, ...args: unknown[]): Promise<T> {
+  const { done } = await send(person, { lib: libName, fn, args });
+  return (await done).json as T;
+}
+
+/** Start a long AI run (evaluate, tailor a resume, research...). Events arrive as they happen. */
+export async function run(person: string, route: string, body: unknown, onEvent: (e: RunEvent) => void) {
+  const { id, done } = await send(person, { route, method: "POST", body }, onEvent);
+  return {
+    done: done.then(async (r) => {
+      if (r.status >= 400 && r.json) onEvent({ type: "error", msg: r.json.error ?? "The run could not start." });
+      return r;
+    }),
+    cancel: () => invoke("engine_send", { person, root, line: JSON.stringify({ id, cancel: true }) }).catch(() => {}),
+  };
+}
+
+export type TexResult = { ok: boolean; name: string; pdf: string | null; ms: number; log: string; errors: { line: number | null; msg: string }[]; tex?: string; factBlocked?: boolean };
+export type TexFile = { name: string; tex: string; pdf: string | null; mtime: number };
+
+/** LaTeX resumes: list, read, compile, or have the AI write one (see engine/latex.mjs). */
+export async function latex<T = any>(person: string, args: Record<string, unknown>, onEvent?: (e: RunEvent) => void) {
+  const { id, done } = await send(person, { latex: args }, onEvent);
+  return {
+    done: done.then((r) => r.json as T),
+    cancel: () => invoke("engine_send", { person, root, line: JSON.stringify({ id, cancel: true }) }).catch(() => {}),
+  };
+}
+export const latexNow = async <T = any,>(person: string, args: Record<string, unknown>) => (await latex<T>(person, args)).done;
+
+export const stopEngine = (person: string) => invoke("engine_stop", { person }).catch(() => {});

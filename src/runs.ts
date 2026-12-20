@@ -1,0 +1,128 @@
+// AI runs (check a job, tailor a resume, write a cover letter, research a company).
+// They go on in the background while you use the rest of the app. Progress shows
+// in a side notification; the whole log is kept so a failure can be explained.
+import { useSyncExternalStore } from "react";
+import { run as engineRun, type RunEvent } from "./engine";
+import { notify, type NoteAction } from "./ui/notify";
+import { store } from "./state";
+
+export type RunKind = "evaluate" | "pdf" | "cover" | "research";
+export type Run = {
+  id: number; person: string; kind: RunKind; input: string; label: string;
+  state: "running" | "done" | "failed" | "stopped"; step: string; log: string; error?: string;
+  reportN?: number; started: number; ended?: number; cancel?: () => void;
+};
+
+let runs: Run[] = [];
+let seq = 1;
+const subs = new Set<() => void>();
+const emit = () => { runs = [...runs]; subs.forEach((f) => f()); };
+export const useRuns = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => runs);
+const patch = (id: number, p: Partial<Run>) => { runs = runs.map((r) => (r.id === id ? { ...r, ...p } : r)); emit(); };
+
+const VERB: Record<RunKind, string> = { evaluate: "Checking", pdf: "Making your resume for", cover: "Writing a cover letter for", research: "Researching" };
+// Typical length of each kind, used only to move the progress bar sensibly.
+const TYPICAL_S: Record<RunKind, number> = { evaluate: 180, pdf: 150, cover: 90, research: 150 };
+
+export function cliId() { return store.get("cli", "claude"); }
+
+export function startRun(o: { person: string; kind: RunKind; input: string; label: string; extra?: Record<string, unknown>; onDone?: (r: Run) => void; actions?: (r: Run) => NoteAction[] }) {
+  const id = seq++;
+  const r: Run = { id, person: o.person, kind: o.kind, input: o.input, label: o.label, state: "running", step: "Starting…", log: "", started: Date.now() };
+  runs = [r, ...runs].slice(0, 40); emit();
+  const note = notify({ type: "work", title: `${VERB[o.kind]} ${o.label}`, desc: "Starting…", pct: 3 });
+
+  // The bar creeps towards 95% over the typical time, and jumps when real steps arrive.
+  let pct = 3;
+  const tick = setInterval(() => {
+    const t = (Date.now() - r.started) / 1000;
+    pct = Math.max(pct, Math.min(95, 100 * (1 - Math.exp(-t / (TYPICAL_S[o.kind] / 2.2)))));
+    note.update({ pct });
+  }, 1000);
+
+  const onEvent = (e: RunEvent) => {
+    const cur = runs.find((x) => x.id === id);
+    if (!cur) return;
+    if (e.type === "text") patch(id, { log: (cur.log + e.text).slice(-60_000) });
+    else if (e.type === "status") { patch(id, { step: e.label, log: cur.log + `\n• ${e.label}\n` }); note.update({ desc: e.label }); }
+    else if (e.type === "tool") { const step = toolStep(e.name); if (step) { patch(id, { step }); note.update({ desc: step }); } }
+    else if (e.type === "error") patch(id, { error: e.msg });
+    else if (e.type === "done") patch(id, { reportN: e.reportN, state: cur.error ? "failed" : "done" });
+  };
+
+  engineRun(o.person, "run", { kind: o.kind, input: o.input, cliId: cliId(), ...o.extra }, onEvent)
+    .then(({ done, cancel }) => {
+      patch(id, { cancel: () => { cancel(); patch(id, { state: "stopped", ended: Date.now() }); } });
+      return done;
+    })
+    .catch((e) => patch(id, { error: e instanceof Error ? e.message : String(e) }))
+    .finally(() => {
+      clearInterval(tick);
+      note.close();
+      const fin = runs.find((x) => x.id === id)!;
+      const state = fin.state === "stopped" ? "stopped" : fin.error ? "failed" : "done";
+      patch(id, { state, ended: Date.now(), cancel: undefined });
+      const done = runs.find((x) => x.id === id)!;
+      if (state === "done") {
+        notify({ type: "ok", title: doneTitle(o.kind, o.label), desc: secs(done), dur: 9000, actions: o.actions?.(done) });
+        o.onDone?.(done);
+      } else if (state === "failed") {
+        notify({
+          type: "error", title: `${failTitle(o.kind)} ${o.label}`, desc: plain(done.error),
+          actions: [{ label: "Try again", primary: true, run: () => startRun(o) }, ...(o.actions?.(done).filter((a) => a.label === "Show the log") ?? [])],
+        });
+      } else {
+        notify({ type: "info", title: "Stopped", desc: `${VERB[o.kind]} ${o.label} was stopped.` });
+      }
+    });
+  return id;
+}
+
+function toolStep(name: string) {
+  if (/fetch|browser|navigate/i.test(name)) return "Reading the posting…";
+  if (/search/i.test(name)) return "Looking up the company…";
+  if (/read/i.test(name)) return "Reading your resume and profile…";
+  if (/bash|write|edit/i.test(name)) return "Working…";
+  return null;
+}
+const doneTitle = (k: RunKind, l: string) => ({ evaluate: `Checked: ${l}`, pdf: `Your resume for ${l} is ready`, cover: `Cover letter for ${l} is ready`, research: `Research on ${l} is ready` }[k]);
+const failTitle = (k: RunKind) => ({ evaluate: "Could not check", pdf: "Could not make the resume for", cover: "Could not write the cover letter for", research: "Could not research" }[k]);
+const secs = (r: Run) => `Took ${Math.round(((r.ended ?? Date.now()) - r.started) / 1000)} s.`;
+/** Engine errors are written for developers; keep the first sentence and drop paths. */
+function plain(msg?: string) {
+  if (!msg) return "Something went wrong.";
+  const first = msg.split(/(?<=\.)\s/)[0];
+  return first.replace(/[A-Z]:\\[^\s)]+/g, "a file").slice(0, 220);
+}
+
+/**
+ * A background job that is not a career-ops run (write LaTeX, make a prep guide).
+ * Same side notification as a run: a creeping bar, live steps, then done or failed.
+ */
+export function task<T>(o: {
+  title: string; typical?: number;
+  work: (step: (label: string) => void, onCancel: (f: () => void) => void) => Promise<T>;
+  done: (r: T) => { title: string; desc?: string; actions?: NoteAction[] } | null;
+  failTitle: string; retry?: boolean;
+}): Promise<T | null> {
+  const note = notify({ type: "work", title: o.title, desc: "Starting…", pct: 3 });
+  const t0 = Date.now();
+  let pct = 3, cancel: (() => void) | null = null, stopped = false;
+  const tick = setInterval(() => {
+    pct = Math.max(pct, Math.min(95, 100 * (1 - Math.exp(-(Date.now() - t0) / 1000 / ((o.typical ?? 90) / 2.2)))));
+    note.update({ pct });
+  }, 1000);
+  note.update({ actions: [{ label: "Stop", run: () => { stopped = true; cancel?.(); } }] });
+  return o.work((label) => note.update({ desc: label }), (f) => { cancel = f; })
+    .then((r) => {
+      const d = o.done(r);
+      if (d) notify({ type: "ok", dur: 9000, ...d });
+      return r;
+    })
+    .catch((e) => {
+      if (stopped) notify({ type: "info", title: "Stopped", desc: o.title });
+      else notify({ type: "error", title: o.failTitle, desc: plain(e instanceof Error ? e.message : String(e)), actions: o.retry === false ? undefined : [{ label: "Try again", primary: true, run: () => { task(o); } }] });
+      return null;
+    })
+    .finally(() => { clearInterval(tick); note.close(); });
+}

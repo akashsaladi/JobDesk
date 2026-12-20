@@ -1,0 +1,237 @@
+// First launch on any laptop. Everything Job Desk needs to run (the career-ops engine
+// and Node.js) comes inside the installer, so setup is only about the person:
+//   1. Where to keep your data   (found automatically, or Documents\JobDesk)
+//   2. Who you are               (name and resume; skipped if people already exist)
+//   3. Connect the AI            (Claude Code: install and sign in, both in a window you see)
+//   4. LaTeX, optional           (MiKTeX, for Overleaf-style resumes)
+import { useEffect, useState, type ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { BrandMark, Icon } from "../icons";
+import { useApp, type Person } from "../state";
+import { latexNow } from "../engine";
+import { plainError } from "../ui/notify";
+import { Field, FormNote, rules, useForm } from "../ui/form";
+
+type Tools = { node: string | null; pdflatex: string | null; claude: string | null };
+type Step = "where" | "you" | "ai" | "latex";
+const STEPS: [Step, string][] = [["where", "Your folder"], ["you", "About you"], ["ai", "Connect the AI"], ["latex", "LaTeX"]];
+
+const slug = (name: string) => name.normalize("NFKD").replace(/[^\w\s-]/g, "").trim().split(/\s+/)[0]?.toLowerCase().replace(/[^a-z0-9_-]/g, "") || "me";
+
+export default function Setup() {
+  const { setRoot, reloadPeople, switchPerson, go, person, root } = useApp();
+  const [step, setStep] = useState<Step>("where");
+  const [home, setHome] = useState("");
+  const [found, setFound] = useState<string | null>(null);
+  // The folder that already holds people, so picking an empty one can be flagged.
+  const [existing, setExisting] = useState<{ dir: string; names: string[] } | null>(null);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [newId, setNewId] = useState<string | null>(null);
+  const [tools, setTools] = useState<Tools | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      // Existing data first (the folder used before, even if a later click moved away
+      // from it), then a folder already in use, then a new one in Documents.
+      const prev = await invoke<string | null>("guess_root");
+      const hasPeople = async (r: string | null) => !!r && (await invoke<Person[]>("list_people", { root: r })).length > 0;
+      const g = (await hasPeople(prev)) ? prev : root || prev;
+      if (prev && (await hasPeople(prev))) setExisting({ dir: prev, names: (await invoke<Person[]>("list_people", { root: prev })).map((p) => p.name) });
+      if (g && (await invoke<boolean>("check_root", { root: g }))) { setFound(g); setHome(g); }
+      else setHome((await invoke<string | null>("default_home")) ?? "");
+    })();
+  }, [root]);
+  const recheck = () => invoke<Tools>("find_tools").then(setTools);
+  useEffect(() => { if (step === "ai" || step === "latex") recheck(); }, [step]);
+
+  const useFolder = async (dir: string) => {
+    setBusy(true); setErr("");
+    try {
+      await invoke("create_home", { root: dir });
+      if (!(await setRoot(dir))) throw new Error("JobDesk cannot use that folder. Choose another one.");
+      const list = await invoke<Person[]>("list_people", { root: dir });
+      setPeople(list);
+      setStep(list.length ? "ai" : "you");
+    } catch (e) { setErr(plainError(e) ?? "Something went wrong."); }
+    finally { setBusy(false); }
+  };
+  const pick = async () => {
+    const dir = await open({ directory: true, title: "Choose where JobDesk keeps your data" });
+    if (typeof dir === "string") { setHome(dir); setFound(null); }
+  };
+
+  const finish = async () => {
+    await reloadPeople().catch(() => {});
+    // A new profile, else whoever was in use, else the first person in the folder.
+    const id = newId ?? (people.some((p) => p.id === person) ? person : people[0]?.id);
+    if (id) switchPerson(id);
+    go({ name: "home" });
+  };
+  const w = getCurrentWindow();
+  const at = STEPS.findIndex(([s]) => s === step);
+
+  return (
+    <div className="window" style={{ display: "block", background: "var(--bg)", overflowY: "auto" }}>
+      <div className="toolbar" data-tauri-drag-region style={{ borderBottom: 0 }}>
+        <div className="drag" data-tauri-drag-region />
+        <div className="wincontrols">
+          <button title="Minimise" onClick={() => w.minimize()}><Icon name="min" size="sm" /></button>
+          <button title="Maximise" onClick={() => w.toggleMaximize()}><Icon name="max" size="sm" /></button>
+          <button title="Close" onClick={() => w.close()}><Icon name="x" size="sm" /></button>
+        </div>
+      </div>
+      <div className="page on" style={{ maxWidth: 640, paddingTop: 20 }}>
+        <div className="logo brand-logo" style={{ width: 56, height: 56, borderRadius: 16, marginBottom: 18 }}><BrandMark size={34} /></div>
+        <h1 style={{ fontSize: 30 }}>Welcome to JobDesk</h1>
+        <p className="lead">Check how well a job fits you, make a resume for it, apply, and follow up. Your data stays on this computer.</p>
+
+        <div className="row" style={{ gap: 8, marginBottom: 18, flexWrap: "wrap" }}>
+          {STEPS.map(([s, label], i) => (
+            <div key={s} className="row" style={{ gap: 6, opacity: i <= at ? 1 : 0.45 }}>
+              <span className="badge" style={{ width: 22, height: 22, margin: 0, borderRadius: 99, fontSize: 12, fontWeight: 700, background: i < at ? "var(--ok)" : i === at ? "var(--brand)" : "var(--subtle)", color: i <= at ? "#fff" : "var(--muted)" }}>{i < at ? <Icon name="check" size="sm" /> : i + 1}</span>
+              <span className="small" style={{ fontWeight: i === at ? 650 : 400, color: i === at ? "var(--text)" : undefined }}>{label}</span>
+              {i < STEPS.length - 1 && <span style={{ width: 18, height: 1, background: "var(--hair)" }} />}
+            </div>
+          ))}
+        </div>
+
+        {step === "where" && (
+          <Card title={found ? "We found your job search" : "Where should JobDesk keep your data?"}
+            text={found ? "JobDesk will use your existing folder. Nothing in it moves." : "Your resume, the jobs you check and your tailored resumes are saved here. You can pick another folder, for example one that syncs to OneDrive."}>
+            <div className="input" style={{ display: "flex", alignItems: "center", gap: 8, overflowWrap: "anywhere" }}><Icon name="folder" size="sm" />{home || "…"}</div>
+            {existing && home === existing.dir && <p className="small" style={{ marginTop: 8 }}>Profiles in it: {existing.names.join(", ")}.</p>}
+            {existing && home !== existing.dir && (
+              <p className="small" role="alert" style={{ marginTop: 8, color: "var(--warn)" }}>
+                This folder doesn't have your profiles. They are in {existing.dir} ({existing.names.join(", ")}).{" "}
+                <button className="link-btn" onClick={() => { setHome(existing.dir); setFound(existing.dir); }}>Use that folder</button>
+              </p>
+            )}
+            <div className="row" style={{ gap: 8, marginTop: 14 }}>
+              <button className="btn primary pill big" disabled={!home || busy} onClick={() => useFolder(home)}>{busy ? "One moment…" : "Continue"}<span className="arr"><Icon name="arrow" size="sm" /></span></button>
+              <button className="btn ghost" onClick={pick}>Choose another folder</button>
+            </div>
+          </Card>
+        )}
+
+        {step === "you" && <About home={home} onDone={(id) => { setNewId(id); setStep("ai"); }} />}
+
+        {step === "ai" && (
+          <Card title="Connect the AI" text="JobDesk uses Claude Code to read job postings and write resumes. It runs on your own Claude account, so you sign in once.">
+            <div className="stack" style={{ gap: 12 }}>
+              <Check ok={!!tools?.claude} title="Claude Code" detail={!tools ? "Checking…" : tools.claude ? "Installed." : "Not installed yet. Takes about a minute."}>
+                {tools && !tools.claude && <button className="btn" onClick={() => invoke("open_setup_terminal", { kind: "install-claude" }).catch((e) => setErr(String(e)))}>Install</button>}
+              </Check>
+              <Check ok={false} optional title="Sign in to Claude" detail="A window opens. Sign in with your Claude account, then type /exit in it.">
+                <button className="btn" disabled={!tools?.claude} onClick={() => invoke("open_setup_terminal", { kind: "login-claude" }).catch((e) => setErr(String(e)))}>Sign in</button>
+              </Check>
+            </div>
+            <div className="row" style={{ gap: 8, marginTop: 16 }}>
+              <button className="btn primary pill big" disabled={!tools?.claude} onClick={() => setStep("latex")}>I've signed in<span className="arr"><Icon name="arrow" size="sm" /></span></button>
+              <button className="btn ghost" onClick={recheck}><Icon name="refresh" size="sm" />Check again</button>
+              <button className="btn ghost" onClick={() => setStep("latex")}>Later</button>
+            </div>
+          </Card>
+        )}
+
+        {step === "latex" && (
+          <Card title="LaTeX resumes (optional)" text="For resumes in the Overleaf style, compiled on this computer with no time limit. Everything else works without it.">
+            <Check ok={!!tools?.pdflatex} optional title="MiKTeX" detail={!tools ? "Checking…" : tools.pdflatex ? "Installed." : "Not installed. Free, about 5 minutes."}>
+              {tools && !tools.pdflatex && <button className="btn" onClick={() => invoke("open_setup_terminal", { kind: "install-latex" }).catch((e) => setErr(String(e)))}>Install</button>}
+            </Check>
+            <div className="row" style={{ gap: 8, marginTop: 16 }}>
+              <button className="btn primary pill big" onClick={finish}>Start using JobDesk<span className="arr"><Icon name="arrow" size="sm" /></span></button>
+              {tools && !tools.pdflatex && <button className="btn ghost" onClick={recheck}><Icon name="refresh" size="sm" />Check again</button>}
+            </div>
+          </Card>
+        )}
+
+        {err && <div className="small" style={{ color: "var(--bad)", marginTop: 12 }}>{err}</div>}
+        <p className="small" style={{ marginTop: 18 }}>You can change any of this later in Settings.</p>
+      </div>
+    </div>
+  );
+}
+
+// Guess country and currency from the computer's time zone; the person can change them.
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const GUESS: [RegExp, string, string][] = [
+  [/Calcutta|Kolkata/, "India", "INR"], [/^America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Detroit)/, "United States", "USD"],
+  [/^Europe\/London/, "United Kingdom", "GBP"], [/^Europe\/Berlin/, "Germany", "EUR"], [/^Asia\/Singapore/, "Singapore", "SGD"],
+  [/^Asia\/Dubai/, "United Arab Emirates", "AED"], [/^America\/Toronto/, "Canada", "CAD"], [/^Australia\//, "Australia", "AUD"],
+];
+const [, COUNTRY, CURRENCY] = GUESS.find(([r]) => r.test(TZ)) ?? [null, "", ""];
+
+function About({ home, onDone }: { home: string; onDone: (id: string) => void }) {
+  const [f, setF] = useState({ name: "", email: "", city: "", country: COUNTRY, roles: "", salary: "", currency: CURRENCY, cv: "" });
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const form = useForm(f, {
+    name: [rules.required("your full name"), rules.name(), rules.max(80)],
+    email: [rules.required("your email"), rules.email(), rules.max(120)],
+    city: [rules.max(60)],
+    country: [rules.required("your country"), rules.min(2, "Write the country's name."), rules.max(60)],
+    roles: [rules.required("at least one job title"), rules.list("job titles"), rules.max(300)],
+    salary: [rules.salary(), rules.max(60)],
+    currency: [rules.currency()],
+    cv: [rules.min(150, "This looks too short to be a resume. Paste the whole thing, or leave it empty and add it later."), rules.max(60000)],
+  });
+  const create = async () => {
+    setBusy(true); setErr("");
+    try {
+      const clean = { ...f, name: f.name.trim(), email: f.email.trim(), currency: f.currency.trim().toUpperCase() };
+      const taken = new Set((await invoke<Person[]>("list_people", { root: home })).map((p) => p.id));
+      let id = slug(clean.name); for (let i = 2; taken.has(id); i++) id = `${slug(clean.name)}-${i}`;
+      await invoke("create_person", { root: home, id });
+      await latexNow(id, { action: "new-person", ...clean, timezone: TZ });
+      onDone(id);
+    } catch (e) { setErr(plainError(e) ?? "Could not create your profile."); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Card title="About you" text="JobDesk only ever uses what you write here. It may reword your resume for a job, but never adds to it.">
+      <form className="stack" style={{ gap: 12 }} noValidate onSubmit={(e) => { e.preventDefault(); form.submit(create)(); }}>
+        <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
+          <Field label="Full name" required error={form.error("name")}><input className="input" autoComplete="name" placeholder="As it goes on your resume" value={f.name} onChange={set("name")} {...form.bind("name")} /></Field>
+          <Field label="Email" required error={form.error("email")}><input className="input" type="email" autoComplete="email" placeholder="name@example.com" value={f.email} onChange={set("email")} {...form.bind("email")} /></Field>
+        </div>
+        <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
+          <Field label="City" error={form.error("city")}><input className="input" autoComplete="address-level2" value={f.city} onChange={set("city")} {...form.bind("city")} /></Field>
+          <Field label="Country" required error={form.error("country")}><input className="input" autoComplete="country-name" value={f.country} onChange={set("country")} {...form.bind("country")} /></Field>
+        </div>
+        <Field label="Jobs you want" required error={form.error("roles")} hint="Separate them with commas, for example: Data Analyst, Business Analyst">
+          <input className="input" value={f.roles} onChange={set("roles")} {...form.bind("roles")} /></Field>
+        <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
+          <Field label="Salary you want" error={form.error("salary")} hint="Optional, for example 6-8 LPA"><input className="input" value={f.salary} onChange={set("salary")} {...form.bind("salary")} /></Field>
+          <Field label="Currency" error={form.error("currency")} style={{ maxWidth: 140 }}><input className="input" maxLength={3} value={f.currency} onChange={set("currency")} {...form.bind("currency")} /></Field>
+        </div>
+        <Field label="Your resume" error={form.error("cv")} hint="Optional. Paste it from Word, a PDF or LinkedIn, or add it later in My profile.">
+          <textarea className="input" rows={8} value={f.cv} onChange={set("cv")} {...form.bind("cv")} /></Field>
+        {err && <div className="small" role="alert" style={{ color: "var(--bad)" }}>{err}</div>}
+        <div className="row" style={{ gap: 10 }}>
+          <button type="submit" className="btn primary pill big" disabled={busy}>{busy ? "Setting up… under a minute" : "Create my profile"}<span className="arr"><Icon name="arrow" size="sm" /></span></button>
+          <FormNote form={form} />
+          {!form.tried && <span className="small"><span style={{ color: "var(--bad)" }}>*</span> needed</span>}
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+function Card({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+  return <div className="card fade-in"><h2 style={{ marginTop: 0 }}>{title}</h2><p className="small" style={{ marginTop: -4, marginBottom: 14 }}>{text}</p>{children}</div>;
+}
+
+function Check({ ok, optional, title, detail, children }: { ok: boolean; optional?: boolean; title: string; detail: string; children?: ReactNode }) {
+  return (
+    <div className="row" style={{ alignItems: "flex-start", gap: 12 }}>
+      <div className={`badge ${ok ? "b-ok" : optional ? "b-star" : "b-warn"}`} style={{ width: 32, height: 32, margin: 0 }}><Icon name={ok ? "check" : optional ? "bulb" : "alert"} size="sm" /></div>
+      <div style={{ flex: 1, minWidth: 0 }}><b>{title}</b><div className="small" style={{ overflowWrap: "anywhere" }}>{detail}</div></div>
+      {children}
+    </div>
+  );
+}

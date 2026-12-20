@@ -1,0 +1,21 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+*.log
+.DS_Store
+Thumbs.db
+
+# Never commit anyone's personal data
+people/
+*.pdf
+*.tex.bak
+.env
+.env.*
+
+# The brand kit is unpacked under design/brand-kit; the zip is a duplicate
+*.zip
+
+# Built by scripts/bundle-engine.mjs
+src-tauri/engine-core/
+src-tauri/node/
