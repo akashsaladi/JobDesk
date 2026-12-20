@@ -105,7 +105,17 @@ export async function run(person: string, route: string, body: unknown, onEvent:
   };
 }
 
-export type TexResult = { ok: boolean; name: string; pdf: string | null; ms: number; log: string; errors: { line: number | null; msg: string }[]; tex?: string; factBlocked?: boolean };
+/** context: TeX's "l.<n>" text; token: the command it was running when it stopped. */
+export type TexProblem = { line: number | null; msg: string; context?: string; token?: string };
+export type TexResult = {
+  ok: boolean; name: string; pdf: string | null; ms: number; log: string;
+  errors: TexProblem[]; warnings?: TexProblem[]; pages?: number | null;
+  tex?: string; factBlocked?: boolean; factWarning?: string;
+  /** SyncTeX data was kept, so the PDF and the source can be linked. */
+  synctex?: boolean;
+};
+export type TexVersion = { id: string; time: number; bytes: number; lines: number };
+export type SyncSpot = { page: number; line: number; x: number; y: number; w: number; h: number };
 export type TexFile = { name: string; tex: string; pdf: string | null; mtime: number };
 
 /** LaTeX resumes: list, read, compile, or have the AI write one (see engine/latex.mjs). */

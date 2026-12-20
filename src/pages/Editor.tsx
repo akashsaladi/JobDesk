@@ -1,24 +1,34 @@
 // Resume editor: LaTeX on the left, the compiled PDF on the right, like Overleaf,
 // but compiled on this computer with pdfLaTeX and no time limit.
 // Opened with a file (a .tex on the shelf) or a job (its tailored resume, turned into LaTeX).
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+//
+// pdfLaTeX's errors and warnings are marked on their lines. It compiles by itself a
+// moment after you stop typing (this can be switched off), keeps the last good PDF when
+// a compile fails, and saves a version after each successful compile. Double-click the
+// PDF to jump to that line; Ctrl+J jumps from the line to the PDF.
+import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { EditorView, basicSetup } from "codemirror";
 import { keymap } from "@codemirror/view";
+import { ChangeSet, Prec, type Text } from "@codemirror/state";
 import { StreamLanguage } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
+import { setDiagnostics, lintGutter, type Diagnostic } from "@codemirror/lint";
 import { useApp, resumeName, reportNum } from "../state";
-import { call, latex, latexNow, type TexResult } from "../engine";
+import { call, latex, latexNow, type TexResult, type TexProblem, type TexVersion, type SyncSpot } from "../engine";
 import { cliId, task } from "../runs";
 import { Icon } from "../icons";
-import { notify, fail } from "../ui/notify";
-import { PdfFrame } from "../ui/bits";
+import { notify, fail, info } from "../ui/notify";
 import { ProgressRing, useEstimatedProgress } from "../ui/ProgressRing";
+import { PdfView, type PdfMark } from "../ui/PdfView";
 
 // How long the last compile took, so the progress ring's estimate fits this computer.
 const COMPILE_MS_KEY = "jobdesk.compileMs";
 const lastCompileMs = () => Number(localStorage.getItem(COMPILE_MS_KEY)) || 8000;
+// Compile by itself this long after the last keystroke.
+const AUTO_KEY = "jobdesk.autoCompile";
+const AUTO_DELAY_MS = 1500;
 
 type Doc = { filename: string; kind: string; reportId?: string };
 const theme = EditorView.theme({
@@ -29,7 +39,57 @@ const theme = EditorView.theme({
   "&.cm-focused": { outline: "none" },
   ".cm-cursor": { borderLeftColor: "var(--text)" },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { background: "var(--brand-soft) !important" },
+  ".cm-lintRange-error": { backgroundImage: "none", textDecoration: "underline wavy var(--bad)", textUnderlineOffset: "3px" },
+  ".cm-lintRange-warning": { backgroundImage: "none", textDecoration: "underline wavy var(--warn)", textUnderlineOffset: "3px" },
+  ".cm-tooltip-lint": { background: "var(--surface)", border: "1px solid var(--hair)", borderRadius: "8px" },
 });
+
+/** "Today 14:32", "Yesterday 09:10", "18 Dec 14:32" */
+function when(t: number) {
+  const d = new Date(t), now = new Date();
+  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return `Today ${hm}`;
+  if (d.toDateString() === new Date(now.getTime() - 864e5).toDateString()) return `Yesterday ${hm}`;
+  return `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${hm}`;
+}
+
+/** Lines in `b` that aren't in `a` and the other way round (counted, order ignored). */
+function lineDiff(a: string, b: string) {
+  const count = new Map<string, number>();
+  for (const l of a.split("\n")) count.set(l, (count.get(l) ?? 0) + 1);
+  let added = 0;
+  for (const l of b.split("\n")) { const c = count.get(l) ?? 0; if (c > 0) count.set(l, c - 1); else added++; }
+  let removed = 0;
+  for (const c of count.values()) removed += c;
+  return { added, removed };
+}
+
+/**
+ * Where a problem sits in `doc`: the command TeX named, the token it stopped at, or
+ * the whole line when neither can be placed.
+ */
+function problemRange(doc: Text, p: TexProblem) {
+  const ln = doc.line(p.line!);
+  const lead = ln.text.length - ln.text.trimStart().length;
+  const whole = { from: ln.from + lead, to: ln.to };
+  // The command TeX was running ("\textbyar"), when it appears on the line.
+  if (p.token) {
+    const re = new RegExp(`${p.token.replace(/\\/g, "\\\\")}(?![A-Za-z@])`, "g");
+    const hits = [...ln.text.matchAll(re)];
+    if (hits.length === 1) return { from: ln.from + hits[0].index!, to: ln.from + hits[0].index! + p.token.length };
+  }
+  // Otherwise TeX's "l.<n>" text stops at the token it was reading. It starts with
+  // "..." when long. If it runs to the end of the line, TeX read the whole line first
+  // (a macro's argument), so the line is all we know.
+  const ctx = p.context?.replace(/^\.\.\./, "").trimEnd();
+  const at = ctx ? ln.text.lastIndexOf(ctx) : -1;
+  if (ctx && at >= 0 && at + ctx.length < ln.text.trimEnd().length) {
+    const tok = /(\\[A-Za-z@]+|\S+)$/.exec(ctx)?.[0] ?? ctx;
+    const end = ln.from + at + ctx.length;
+    return { from: end - tok.length, to: end };
+  }
+  return whole;
+}
 
 export default function Editor({ file, n }: { file?: string; n?: string }) {
   const { person, personName, data, go } = useApp();
@@ -44,8 +104,30 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   const [stamp, setStamp] = useState(0);
   const [res, setRes] = useState<TexResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [busyAuto, setBusyAuto] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [source, setSource] = useState<{ kind: "cv" } | { kind: "html"; file: string }>({ kind: "cv" });
+  const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) !== "0");
+  const [mark, setMark] = useState<PdfMark | null>(null);
+  // Whether the PDF on screen came with SyncTeX data. A failed compile leaves both as they were.
+  const [linked, setLinked] = useState<boolean | null>(null);
+  const [problemsOpen, setProblemsOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const [histOpen, setHistOpen] = useState(false);
+  const [versions, setVersions] = useState<TexVersion[] | null>(null);
+  const [picked, setPicked] = useState<{ id: string; time: number; content: string } | null>(null);
+
+  // Compile bookkeeping lives in refs so the editor's key bindings and timers always see the latest.
+  const busyRef = useRef(false);
+  const queued = useRef<null | "auto" | "manual">(null);
+  const timer = useRef(0);
+  const autoRef = useRef(auto);
+  autoRef.current = auto;
+  // The text a running compile started from, and every edit made since, so its
+  // problems land on the right lines even if you kept typing.
+  const since = useRef<{ start: Text; changes: ChangeSet } | null>(null);
+  // Problems from a rebuild that replaced the whole text, shown once the editor is rebuilt.
+  const pendingProblems = useRef<TexResult | null>(null);
 
   // The tailored resume career-ops already made (and fact-checked) for this job, if any.
   useEffect(() => {
@@ -58,27 +140,109 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   }, [app?.n, person]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    setContent(undefined);
+    setContent(undefined); setRes(null); setMark(null); setLinked(null); setVersions(null); setHistOpen(false); setProblemsOpen(false);
     latexNow<{ content: string | null; pdf: string | null }>(person, { action: "read", name })
       .then((r) => { setContent(r.content); setPdf(r.pdf); setStamp(Date.now()); })
       .catch((e) => { setContent(null); fail("Could not open the resume", e); });
   }, [person, name]);
 
-  const compile = useCallback(async () => {
-    const text = view.current?.state.doc.toString();
-    if (text == null || busy) return;
-    setBusy(true);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  /** Mark a result's errors and warnings on their lines. */
+  function showProblems(r: TexResult) {
+    const v = view.current;
+    if (!v) return;
+    const base = since.current?.start ?? v.state.doc;
+    const moved = since.current?.changes;
+    const list: Diagnostic[] = [];
+    const add = (items: TexProblem[] | undefined, severity: "error" | "warning") => {
+      for (const p of items ?? []) {
+        if (!p.line || p.line > base.lines) continue;
+        let { from, to } = problemRange(base, p);
+        if (moved) { from = moved.mapPos(from, 1); to = Math.max(from, moved.mapPos(to, -1)); }
+        list.push({ from, to, severity, source: "pdfLaTeX", message: p.context ? `${p.msg}\n${p.context}` : p.msg });
+      }
+    };
+    add(r.errors, "error");
+    add(r.warnings, "warning");
+    v.dispatch(setDiagnostics(v.state, list));
+  }
+
+  async function compile({ auto: isAuto = false } = {}) {
+    const v = view.current;
+    if (!v) return;
+    clearTimeout(timer.current);
+    if (busyRef.current) { queued.current = !isAuto || queued.current === "manual" ? "manual" : "auto"; return; }
+    busyRef.current = true;
+    setBusy(true); setBusyAuto(isAuto);
+    since.current = { start: v.state.doc, changes: ChangeSet.empty(v.state.doc.length) };
     try {
-      const r = await latexNow<TexResult>(person, { action: "compile", name, content: text });
+      const r = await latexNow<TexResult>(person, { action: "compile", name, content: v.state.doc.toString(), auto: isAuto });
       if (r.ok && r.ms > 0) localStorage.setItem(COMPILE_MS_KEY, String(r.ms));
-      setRes(r); setDirty(false);
-      if (r.ok) { setPdf(r.pdf); setStamp(Date.now()); }
-      else notify({ type: "error", title: r.factBlocked ? "The fact check stopped this resume" : "pdfLaTeX found a problem", desc: r.errors[0] ? `${r.errors[0].line ? `Line ${r.errors[0].line}: ` : ""}${r.errors[0].msg}` : "See the log below.", actions: [fixAction(r)] });
-    } catch (e) { fail("Could not compile", e); }
-    finally { setBusy(false); }
-  }, [person, name, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+      setRes(r);
+      if (since.current?.changes.empty) setDirty(false);
+      if (r.ok) { setPdf(r.pdf); setStamp(Date.now()); setLinked(r.synctex ?? null); }
+      if (r.ok && !r.warnings?.length) setProblemsOpen(false);
+      showProblems(r);
+      if (!r.ok && !isAuto) {
+        setProblemsOpen(true);
+        notify({ type: "error", title: r.factBlocked ? "The fact check stopped this resume" : "pdfLaTeX found a problem", desc: r.errors[0] ? `${r.errors[0].line ? `Line ${r.errors[0].line}: ` : ""}${r.errors[0].msg}` : "See the log below.", actions: [fixAction(r)] });
+      }
+    } catch (e) { if (!isAuto) fail("Could not compile", e); }
+    finally {
+      busyRef.current = false;
+      since.current = null;
+      setBusy(false);
+      const next = queued.current;
+      queued.current = null;
+      if (next) compileRef.current({ auto: next === "auto" });
+    }
+  }
   const compileRef = useRef(compile);
   compileRef.current = compile;
+
+  const scheduleAuto = () => {
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => compileRef.current({ auto: true }), AUTO_DELAY_MS);
+  };
+  const toggleAuto = () => {
+    const on = !auto;
+    setAuto(on);
+    localStorage.setItem(AUTO_KEY, on ? "1" : "0");
+    if (!on) clearTimeout(timer.current);
+    else if (dirty) scheduleAuto();
+  };
+
+  /** Put the cursor on a line, select it and bring it to the middle of the editor. */
+  const goLine = (line: number) => {
+    const v = view.current;
+    if (!v) return;
+    const ln = v.state.doc.line(Math.min(Math.max(1, line), v.state.doc.lines));
+    v.dispatch({ selection: { anchor: ln.from, head: ln.to }, effects: EditorView.scrollIntoView(ln.from, { y: "center" }) });
+    v.focus();
+  };
+
+  /** Source -> PDF: the cursor's line, marked in the preview. */
+  const showInPdf = async () => {
+    const v = view.current;
+    if (!v || !pdf) return;
+    const line = v.state.doc.lineAt(v.state.selection.main.head).number;
+    try {
+      const spot = await latexNow<SyncSpot | null>(person, { action: "sync-view", name, line });
+      if (spot) setMark({ ...spot, key: Date.now() });
+      else info("That line doesn't show in the PDF", "It may be a setting or a comment. Try a line with text.");
+    } catch (e) { info("Can't find it in the PDF yet", e instanceof Error ? e.message : String(e)); }
+  };
+  const showInPdfRef = useRef(showInPdf);
+  showInPdfRef.current = showInPdf;
+
+  /** PDF -> source: the line behind a double-clicked spot. */
+  const pickInPdf = async (p: { page: number; x: number; y: number }) => {
+    try {
+      const hit = await latexNow<{ line: number } | null>(person, { action: "sync-edit", name, ...p });
+      if (hit) goLine(hit.line);
+    } catch (e) { info("Can't find that spot in the source yet", e instanceof Error ? e.message : String(e)); }
+  };
 
   // Build the editor once the text is known.
   useEffect(() => {
@@ -87,21 +251,38 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
       doc: content,
       parent: host.current,
       extensions: [
-        basicSetup, StreamLanguage.define(stex), theme, EditorView.lineWrapping,
-        keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { compileRef.current(); return true; } }]),
-        EditorView.updateListener.of((u) => { if (u.docChanged) setDirty(true); }),
+        basicSetup, StreamLanguage.define(stex), theme, EditorView.lineWrapping, lintGutter(),
+        Prec.high(keymap.of([
+          { key: "Mod-s", preventDefault: true, run: () => { compileRef.current({ auto: false }); return true; } },
+          { key: "Mod-j", preventDefault: true, run: () => { showInPdfRef.current(); return true; } },
+        ])),
+        EditorView.updateListener.of((u) => {
+          if (!u.docChanged) return;
+          if (since.current) since.current.changes = since.current.changes.compose(u.changes);
+          setDirty(true);
+          if (autoRef.current) scheduleAuto();
+        }),
       ],
     });
     view.current = v;
+    if (pendingProblems.current) { showProblems(pendingProblems.current); pendingProblems.current = null; }
     return () => { v.destroy(); view.current = null; };
-  }, [content]);
+  }, [content]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A rebuild or AI run replaced the whole file: show its result.
+  const took = (r: TexResult) => {
+    setRes(r);
+    // Same text as before: the editor isn't rebuilt, so mark the problems now.
+    if (r.tex && r.tex !== content) { pendingProblems.current = r; setContent(r.tex); setDirty(false); } else showProblems(r);
+    if (r.ok) { setPdf(r.pdf); setStamp(Date.now()); setLinked(r.synctex ?? null); }
+  };
 
   // What fixes a failed compile: the main resume and a job's resume are rebuilt from their
   // content by code (always valid LaTeX, facts from your resume); anything else goes to the AI.
   const rebuildJob = () => n && task<TexResult>({
     title: `Rebuilding ${name}.pdf`, typical: 20, failTitle: "Could not rebuild the resume",
     work: async () => { const h = await latex<TexResult>(person, { action: "tailored", report: reportNum(app!), name }); return h.done; },
-    done: (r) => { setRes(r); if (r.tex) setContent(r.tex); if (r.ok) { setPdf(r.pdf); setStamp(Date.now()); return { title: `${name}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.` }; } return null; },
+    done: (r) => { took(r); if (r.ok) return { title: `${name}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.` }; return null; },
   });
   const fixAction = (r: TexResult) =>
     source.kind === "cv" ? { label: "Rebuild from my resume", primary: true, run: () => aiWrite() }
@@ -121,22 +302,70 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
       return h.done;
     },
     done: (r) => {
-      setRes(r);
-      if (r.tex) setContent(r.tex);
-      if (r.ok) { setPdf(r.pdf); setStamp(Date.now()); return { title: `${name}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`, actions: [{ label: "Open PDF", primary: true, run: () => r.pdf && openPath(r.pdf) }] }; }
+      took(r);
+      if (r.ok) return { title: `${name}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`, actions: [{ label: "Open PDF", primary: true, run: () => r.pdf && openPath(r.pdf) }] };
       notify({ type: "error", title: "The LaTeX still has a problem", desc: r.errors[0]?.msg, actions: [fixAction(r)] });
       return null;
     },
   });
 
+  /* ----- History ----- */
+  // Escape or a click elsewhere closes the History panel.
+  useEffect(() => {
+    if (!histOpen) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setHistOpen(false); };
+    const down = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest(".ed-hist-wrap")) setHistOpen(false); };
+    window.addEventListener("keydown", key);
+    window.addEventListener("mousedown", down);
+    return () => { window.removeEventListener("keydown", key); window.removeEventListener("mousedown", down); };
+  }, [histOpen]);
+  const toggleHistory = async () => {
+    if (histOpen) { setHistOpen(false); return; }
+    setHistOpen(true); setPicked(null); setVersions(null);
+    try { setVersions(await latexNow<TexVersion[]>(person, { action: "versions", name })); }
+    catch (e) { setVersions([]); fail("Could not list the saved versions", e); }
+  };
+  const pick = async (ver: TexVersion) => {
+    try {
+      const r = await latexNow<{ id: string; content: string }>(person, { action: "version", name, id: ver.id });
+      setPicked({ id: ver.id, time: ver.time, content: r.content });
+    } catch (e) { fail("Could not open that version", e); }
+  };
+  const restore = () => {
+    const v = view.current;
+    if (!v || !picked) return;
+    // One edit, so Ctrl+Z brings back what was there.
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: picked.content } });
+    setHistOpen(false);
+    notify({ type: "ok", title: `Restored the version saved ${when(picked.time).replace(/^(Today|Yesterday) /, (_, d: string) => `${d.toLowerCase()} at `)}`, desc: `Ctrl+Z undoes it.${autoRef.current ? "" : " Compile to update the PDF."}` });
+  };
+  const pickedDiff = useMemo(() => (picked && view.current ? lineDiff(view.current.state.doc.toString(), picked.content) : null), [picked]);
+
   const pct = useEstimatedProgress(busy, lastCompileMs());
+  const warnCount = res?.warnings?.length ?? 0;
+  const canSync = !!pdf && content != null && linked !== false;
 
   const status = useMemo(() => {
+    const later = dirty ? (auto ? " · compiling after you pause" : " · changes not compiled yet") : "";
     if (busy) return <span className="row" style={{ gap: 6 }}><ProgressRing value={pct} size={14} /> Compiling with pdfLaTeX… {pct}%</span>;
-    if (!res) return <span>{pdf ? <><span className="okdot" />Ready</> : "Not compiled yet"}{dirty ? " · unsaved changes" : ""}</span>;
-    if (res.ok) return <span><span className="okdot" />Compiled with pdfLaTeX in {(res.ms / 1000).toFixed(1)} s · no errors{dirty ? " · unsaved changes" : ""}</span>;
-    return <span style={{ color: "var(--bad)" }}>{res.errors.length} {res.errors.length === 1 ? "problem" : "problems"}: {res.errors[0]?.line ? `line ${res.errors[0].line}, ` : ""}{res.errors[0]?.msg ?? "see the log"}</span>;
-  }, [busy, res, pdf, dirty, pct]);
+    if (!res) return <span>{pdf ? <><span className="okdot" />Ready</> : "Not compiled yet"}{later}</span>;
+    if (res.ok) return (
+      <span>
+        <span className="okdot" />Compiled in {(res.ms / 1000).toFixed(1)} s{res.pages ? ` · ${res.pages} ${res.pages === 1 ? "page" : "pages"}` : ""} · no errors
+        {warnCount > 0 && <> · <button className="linkish warn" onClick={() => setProblemsOpen(true)}>{warnCount} {warnCount === 1 ? "warning" : "warnings"}</button></>}
+        {res.factWarning && <> · <span title={res.factWarning} style={{ color: "var(--warn)" }}>fact check warning</span></>}
+        {later}
+      </span>
+    );
+    const first = res.errors[0];
+    return (
+      <button className="linkish bad" onClick={() => { setProblemsOpen(true); if (first?.line) goLine(first.line); }}>
+        {res.errors.length} {res.errors.length === 1 ? "problem" : "problems"}: {first?.line ? `line ${first.line}, ` : ""}{first?.msg ?? "see the log"}
+      </button>
+    );
+  }, [busy, res, pdf, dirty, pct, auto, warnCount]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const problems = res ? [...res.errors.map((p) => ({ ...p, sev: "error" as const })), ...(res.warnings ?? []).map((p) => ({ ...p, sev: "warning" as const }))] : [];
 
   return (
     <div className="page full on">
@@ -144,10 +373,46 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
         <button className="btn ghost" onClick={() => go({ name: "shelf" })}><Icon name="left" size="sm" />Shelf</button>
         <b style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</b>
         <div style={{ flex: 1 }} />
-        {content != null && <button className="btn ghost" onClick={() => aiWrite()} title="Have the AI rewrite this file from your resume"><Icon name="zap" size="sm" />Rewrite with AI</button>}
+        {content != null && <button className="btn ghost" onClick={() => aiWrite()} title="Have the AI rewrite this file from your resume" aria-label="Rewrite with AI"><Icon name="zap" size="sm" /><span className="lbl">Rewrite with AI</span></button>}
+        {content != null && (
+          <div className="ed-hist-wrap">
+            <button className="btn ghost" onClick={toggleHistory} aria-expanded={histOpen} title="Versions saved by earlier compiles" aria-label="History"><Icon name="history" size="sm" /><span className="lbl">History</span></button>
+            {histOpen && (
+              <div className="ed-hist" role="dialog" aria-label="Saved versions">
+                <div className="ed-hist-head"><b>Saved versions</b><span className="small">One is saved each time it compiles without errors.</span></div>
+                {versions === null ? <div style={{ padding: 14 }}><div className="sk" /></div>
+                  : versions.length === 0 ? <div className="small" style={{ padding: 14 }}>No versions yet. The first is saved after the next successful compile.</div>
+                  : (
+                    <ul className="ed-hist-list">
+                      {versions.map((ver) => (
+                        <li key={ver.id}>
+                          <button className={picked?.id === ver.id ? "on" : ""} onClick={() => pick(ver)}>
+                            <span>{when(ver.time)}</span><span className="small">{ver.lines} lines</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                {picked && pickedDiff && (
+                  <div className="ed-hist-foot">
+                    <span className="small">
+                      {pickedDiff.added === 0 && pickedDiff.removed === 0 ? "Same as the text now." : <>Compared with now: <span style={{ color: "var(--ok)" }}>+{pickedDiff.added}</span> <span style={{ color: "var(--bad)" }}>−{pickedDiff.removed}</span> lines</>}
+                    </span>
+                    <button className="btn primary" disabled={pickedDiff.added === 0 && pickedDiff.removed === 0} onClick={restore}>Restore</button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {canSync && <button className="btn ghost" onClick={showInPdf} title="Show the cursor's line in the PDF (Ctrl+J). Double-click the PDF to go the other way." aria-label="Find in PDF"><Icon name="target" size="sm" /><span className="lbl">Find in PDF</span></button>}
         {pdf && <button className="btn" onClick={() => openPath(pdf)}><Icon name="download" size="sm" />PDF</button>}
         {pdf && <button className="btn ghost" title="Show in folder" onClick={() => revealItemInDir(pdf)}><Icon name="folder" size="sm" /></button>}
-        <button className="btn primary" disabled={content == null || busy} onClick={compile} style={{ minWidth: 150 }}>
+        <button className={`btn ghost ed-auto${auto ? " on" : ""}`} onClick={toggleAuto} aria-pressed={auto} disabled={content == null}
+          title={auto ? "Compiling by itself 1.5 s after you stop typing. Click to switch off." : "Click to compile by itself 1.5 s after you stop typing."}>
+          <span className="ed-switch" aria-hidden="true" />Auto
+        </button>
+        <button className="btn primary" disabled={content == null || busy} onClick={() => compile()} style={{ minWidth: 150 }}>
           {busy || pct === 100
             ? <><ProgressRing value={pct} size={16} />{pct === 100 ? "Done" : `Compiling ${pct}%`}</>
             : <><Icon name="play" size="sm" />Compile<span className="kbd" style={{ background: "transparent", color: "inherit", borderColor: "rgba(255,255,255,.35)" }}>Ctrl S</span></>}
@@ -169,21 +434,39 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
             ) : <div ref={host} style={{ height: "100%" }} />}
         </div>
         <div className="preview" style={{ padding: 0, position: "relative" }}>
-          {busy && (
+          {/* Compiles that run while you type keep the PDF in view; the small ring in the status bar shows them. */}
+          {busy && (!busyAuto || !pdf) && (
             <div className="ed-compiling" aria-live="polite">
               <ProgressRing value={pct} size={84} stroke={6} showLabel className="big" />
               <div className="small">Compiling with pdfLaTeX…</div>
             </div>
           )}
-          {pdf ? <PdfFrame src={convertFileSrc(pdf)} stamp={stamp} title="PDF preview" />
+          {pdf ? <PdfView src={convertFileSrc(pdf)} stamp={stamp} mark={mark} onPick={canSync ? pickInPdf : undefined} />
             : <div className="small" style={{ alignSelf: "center" }}>The PDF shows here after you compile.</div>}
         </div>
       </div>
-      {res && !res.ok && res.log && (
-        <details style={{ borderTop: "1px solid var(--hair)", background: "var(--surface)", maxHeight: 180, overflow: "auto" }}>
-          <summary className="small" style={{ padding: "6px 14px", cursor: "pointer" }}>Compiler log</summary>
-          <pre className="log" style={{ margin: 0, padding: "0 14px 10px" }}>{res.log.slice(-6000)}</pre>
-        </details>
+      {problemsOpen && res && (problems.length > 0 || res.log) && (
+        <div className="ed-problems">
+          <div className="ed-problems-head">
+            <b>{res.errors.length ? `${res.errors.length} ${res.errors.length === 1 ? "error" : "errors"}` : "No errors"}{warnCount ? `, ${warnCount} ${warnCount === 1 ? "warning" : "warnings"}` : ""}</b>
+            {!res.ok && pdf && <span className="small">The PDF shows the last version that compiled.</span>}
+            <div style={{ flex: 1 }} />
+            {res.log && <button className="btn ghost" onClick={() => setLogOpen((o) => !o)}>{logOpen ? "Hide the log" : "Full log"}</button>}
+            <button className="btn ghost" aria-label="Close" onClick={() => setProblemsOpen(false)}><Icon name="x" size="sm" /></button>
+          </div>
+          <ul className="ed-problems-list">
+            {problems.map((p, i) => (
+              <li key={i}>
+                <button className={p.sev} disabled={!p.line} onClick={() => p.line && goLine(p.line)}>
+                  <span className="sev" aria-label={p.sev} />
+                  <span className="where">{p.line ? `Line ${p.line}` : "File"}</span>
+                  <span className="msg">{p.msg}{p.context && <code>{p.context}</code>}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {logOpen && <pre className="log" style={{ margin: 0, padding: "0 14px 10px" }}>{res.log.slice(-6000)}</pre>}
+        </div>
       )}
       <div className="ed-status">{status}<span>pdfLaTeX · same engine as Overleaf · no time limit</span><span className="row" style={{ gap: 6 }}><Icon name="doc" size="sm" />{name}.pdf</span></div>
     </div>
