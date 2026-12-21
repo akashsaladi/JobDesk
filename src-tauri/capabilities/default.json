@@ -27,6 +27,144 @@
           "path": "**/*.md"
         },
         {
+          "path": "**/*.markdown"
+        },
+        {
+          "path": "**/*.bib"
+        },
+        {
+          "path": "**/*.sty"
+        },
+        {
+          "path": "**/*.cls"
+        },
+        {
+          "path": "**/*.docx"
+        },
+        {
+          "path": "**/*.doc"
+        },
+        {
+          "path": "**/*.xlsx"
+        },
+        {
+          "path": "**/*.xls"
+        },
+        {
+          "path": "**/*.pptx"
+        },
+        {
+          "path": "**/*.ppt"
+        },
+        {
+          "path": "**/*.rtf"
+        },
+        {
+          "path": "**/*.odt"
+        },
+        {
+          "path": "**/*.ods"
+        },
+        {
+          "path": "**/*.odp"
+        },
+        {
+          "path": "**/*.csv"
+        },
+        {
+          "path": "**/*.tsv"
+        },
+        {
+          "path": "**/*.txt"
+        },
+        {
+          "path": "**/*.log"
+        },
+        {
+          "path": "**/*.json"
+        },
+        {
+          "path": "**/*.yml"
+        },
+        {
+          "path": "**/*.yaml"
+        },
+        {
+          "path": "**/*.xml"
+        },
+        {
+          "path": "**/*.ini"
+        },
+        {
+          "path": "**/*.cfg"
+        },
+        {
+          "path": "**/*.css"
+        },
+        {
+          "path": "**/*.ts"
+        },
+        {
+          "path": "**/*.tsx"
+        },
+        {
+          "path": "**/*.html"
+        },
+        {
+          "path": "**/*.htm"
+        },
+        {
+          "path": "**/*.png"
+        },
+        {
+          "path": "**/*.jpg"
+        },
+        {
+          "path": "**/*.jpeg"
+        },
+        {
+          "path": "**/*.gif"
+        },
+        {
+          "path": "**/*.webp"
+        },
+        {
+          "path": "**/*.bmp"
+        },
+        {
+          "path": "**/*.svg"
+        },
+        {
+          "path": "**/*.ico"
+        },
+        {
+          "path": "**/*.avif"
+        },
+        {
+          "path": "**/*.mp4"
+        },
+        {
+          "path": "**/*.webm"
+        },
+        {
+          "path": "**/*.mov"
+        },
+        {
+          "path": "**/*.m4v"
+        },
+        {
+          "path": "**/*.mp3"
+        },
+        {
+          "path": "**/*.wav"
+        },
+        {
+          "path": "**/*.ogg"
+        },
+        {
+          "path": "**/*.m4a"
+        },
+        {
           "path": "**/people/*"
         },
         {

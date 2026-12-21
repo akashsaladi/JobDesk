@@ -23,6 +23,7 @@
     "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-shell": "^2",
     "codemirror": "^6.0.2",
+    "mammoth": "^1.13.1",
     "marked": "^16.4.2",
     "pdfjs-dist": "^6.5.438",
     "react": "^19",

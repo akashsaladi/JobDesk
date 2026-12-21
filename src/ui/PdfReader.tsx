@@ -1,6 +1,7 @@
-// Job Desk's own PDF reader. Any screen calls openPdf(path) and the PDF opens over
-// the app, drawn with pdf.js, instead of in the browser or another program.
-// pdf.js is loaded the first time a PDF is opened.
+// Job Desk's own file viewer. Any screen calls openFile(path) and the file opens over
+// the app (PDFs, Word documents, pictures, text, tables, video and more) instead of in
+// the browser or another program. openPdf is the older name and does the same.
+// The viewer, and pdf.js inside it, load the first time something is opened.
 import { lazy, Suspense, useSyncExternalStore } from "react";
 
 export type ReaderDoc = { path: string; title: string; stamp: number };
@@ -12,10 +13,12 @@ const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() || p;
 
-export function openPdf(path: string, title?: string) {
+/** Opens any file in the viewer. `title` defaults to the file name. */
+export function openFile(path: string, title?: string) {
   current = { path, title: title || fileName(path), stamp: Date.now() };
   emit();
 }
+export const openPdf = openFile;
 export function closePdf() { current = null; emit(); }
 
 const View = lazy(() => import("./PdfReaderView"));

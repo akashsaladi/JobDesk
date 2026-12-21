@@ -1,29 +1,44 @@
-// The reader's window: a bar with the file name, Print and Show in folder, and the
-// pages below (zoom and page count sit on the pages, as in the editor's preview).
-// Esc or the back arrow closes it. Text can be selected and copied.
-import { useEffect, useState } from "react";
+// The viewer's window: a bar with the file name, Print, Open in another app and Show in
+// folder, and the file below, shown by the viewer that suits its type (picked by extension).
+// Esc or the back arrow closes it. Types Job Desk can't show get a note instead; programs
+// and scripts are never handed to Windows to open, only shown in their folder.
+import { lazy, Suspense, useEffect, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import * as pdfjs from "pdfjs-dist";
 import { Icon } from "../icons";
-import { PdfView } from "./PdfView";
 import { fail } from "./notify";
 import type { ReaderDoc } from "./PdfReader";
+import { assetUrl, extOf, KIND_ICON, kindOf, type Kind } from "./viewers/kinds";
+import { canOpenElsewhere, FailBox, isProgram, Loading, openElsewhere, showInFolder } from "./viewers/common";
+import { ImageView } from "./viewers/ImageView";
+import { DocxView, HtmlView, MarkdownView, TableView, TextView } from "./viewers/DocViews";
+import { printImage } from "./viewers/print";
+import "./viewers.css";
+
+const PdfPane = lazy(() => import("./viewers/pdf"));
 
 export default function PdfReaderView({ doc, onClose }: { doc: ReaderDoc; onClose: () => void }) {
-  const src = convertFileSrc(doc.path);
+  const kind = kindOf(doc.path);
+  const canPrint = kind === "pdf" || kind === "image";
+  // PDFs and pictures are fully handled here, and the "can't show" page has its own button.
+  const canOpenOut = kind !== "pdf" && kind !== "image" && kind !== "other" && canOpenElsewhere(doc.path);
   const [printing, setPrinting] = useState(false);
 
   const print = async () => {
-    if (printing) return;
+    if (printing || !canPrint) return;
     setPrinting(true);
-    try { await printPdf(src); } catch (e) { fail("Could not print the PDF", e); }
+    try {
+      if (kind === "pdf") await (await import("./viewers/pdf")).printPdf(convertFileSrc(doc.path));
+      else await printImage(assetUrl(doc.path, doc.stamp));
+    } catch (e) {
+      fail(kind === "pdf" ? "Could not print the PDF" : "Could not print the picture", e);
+    }
     setPrinting(false);
   };
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.preventDefault(); onClose(); }
+      // Esc in a full-screen video leaves full screen first.
+      if (e.key === "Escape" && !document.fullscreenElement) { e.preventDefault(); onClose(); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") { e.preventDefault(); print(); }
     };
     window.addEventListener("keydown", key);
@@ -34,54 +49,86 @@ export default function PdfReaderView({ doc, onClose }: { doc: ReaderDoc; onClos
     <div className="pdfr" role="dialog" aria-label={doc.title}>
       <div className="pdfr-bar">
         <button className="btn ghost icon-btn" onClick={onClose} title="Close (Esc)" aria-label="Close"><Icon name="left" size="sm" /></button>
-        <Icon name="doc" size="sm" />
+        <Icon name={KIND_ICON[kind]} size="sm" />
         <b className="pdfr-title" title={doc.path}>{doc.title}</b>
         <span className="pdfr-gap" />
-        <button className="btn ghost" onClick={print} disabled={printing} title="Print (Ctrl + P)"><Icon name={printing ? "loader" : "print"} size="sm" />{printing ? "Preparing…" : "Print"}</button>
-        <button className="btn ghost" onClick={() => revealItemInDir(doc.path).catch((e) => fail("Could not show the file", e))}><Icon name="folder" size="sm" />Show in folder</button>
+        {canPrint && <button className="btn ghost" onClick={print} disabled={printing} title="Print (Ctrl + P)"><Icon name={printing ? "loader" : "print"} size="sm" />{printing ? "Preparing…" : "Print"}</button>}
+        {canOpenOut && <button className="btn ghost" onClick={() => openElsewhere(doc.path)} title="Open with the app your computer uses for this file"><Icon name="ext" size="sm" />Open in another app</button>}
+        <button className="btn ghost" onClick={() => showInFolder(doc.path)}><Icon name="folder" size="sm" />Show in folder</button>
         <button className="btn ghost icon-btn" onClick={onClose} title="Close (Esc)" aria-label="Close"><Icon name="x" size="sm" /></button>
       </div>
       <div className="pdfr-body">
-        <PdfView src={src} stamp={doc.stamp} selectable />
+        <Body key={`${doc.path}|${doc.stamp}`} kind={kind} doc={doc} />
       </div>
     </div>
   );
 }
 
-// Printing draws each page again at print resolution (about 200 dpi), puts the images
-// in a print-only box and opens the system print dialog.
-async function printPdf(src: string) {
-  const res = await fetch(`${src}?v=${Date.now()}`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Could not read the PDF (HTTP ${res.status}).`);
-  const task = pdfjs.getDocument({ data: new Uint8Array(await res.arrayBuffer()) });
-  const box = document.createElement("div");
-  box.className = "pdfr-print";
-  try {
-    const d = await task.promise;
-    for (let n = 1; n <= d.numPages; n++) {
-      const page = await d.getPage(n);
-      const size = page.getViewport({ scale: 1 });
-      const vp = page.getViewport({ scale: 200 / 72 });
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
-      await page.render({ canvas, viewport: vp }).promise;
-      const img = new Image();
-      img.src = canvas.toDataURL("image/png");
-      await img.decode();
-      img.style.width = `${size.width}pt`;
-      box.appendChild(img);
-    }
-    document.body.appendChild(box);
-    document.body.classList.add("printing-pdf");
-    // Clean up after the dialog closes, whether print() waits for it or not.
-    await new Promise<void>((done) => {
-      window.addEventListener("afterprint", () => done(), { once: true });
-      window.print();
-      window.setTimeout(done, 10 * 60_000);
-    });
-  } finally {
-    document.body.classList.remove("printing-pdf");
-    box.remove();
-    task.destroy();
+function Body({ kind, doc }: { kind: Kind; doc: ReaderDoc }) {
+  const { path, stamp } = doc;
+  switch (kind) {
+    case "pdf": return <Suspense fallback={<Loading what="PDF" />}><PdfPane src={convertFileSrc(path)} stamp={stamp} /></Suspense>;
+    case "image": return <ImageView src={assetUrl(path, stamp)} path={path} />;
+    case "docx": return <DocxView path={path} stamp={stamp} />;
+    case "markdown": return <MarkdownView path={path} stamp={stamp} />;
+    case "text": return <TextView path={path} stamp={stamp} />;
+    case "table": return <TableView path={path} stamp={stamp} />;
+    case "html": return <HtmlView path={path} stamp={stamp} />;
+    case "video":
+    case "audio": return <MediaView kind={kind} path={path} stamp={stamp} />;
+    default: return <Unsupported path={path} />;
   }
+}
+
+function MediaView({ kind, path, stamp }: { kind: "video" | "audio"; path: string; stamp: number }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <FailBox path={path} title={`Job Desk couldn't play this ${kind === "video" ? "video" : "recording"}.`} detail="The file may be missing, or use a codec the built-in player doesn't support." />;
+  const src = assetUrl(path, stamp);
+  return (
+    <div className={`fv-media fv-${kind}`}>
+      {kind === "video"
+        ? <video src={src} controls autoPlay={false} onError={() => setFailed(true)} />
+        : <><Icon name="mic" size="lg" /><audio src={src} controls onError={() => setFailed(true)} /></>}
+    </div>
+  );
+}
+
+const OLD_OFFICE: Record<string, string> = {
+  doc: "Old Word files (.doc) can't be shown here. Save it as .docx in Word to read it in Job Desk.",
+  xls: "Excel files can't be shown here yet. Save the sheet as .csv to read it in Job Desk.",
+  xlsx: "Excel files can't be shown here yet. Save the sheet as .csv to read it in Job Desk.",
+  ppt: "PowerPoint files can't be shown here yet. Save it as PDF to read it in Job Desk.",
+  pptx: "PowerPoint files can't be shown here yet. Save it as PDF to read it in Job Desk.",
+  rtf: "Rich text files (.rtf) can't be shown here yet. Save it as .docx or PDF to read it in Job Desk.",
+};
+
+function Unsupported({ path }: { path: string }) {
+  const ext = extOf(path);
+  const what = ext ? <>.{ext} files</> : "this kind of file";
+  // Programs and scripts: no "Open with another app", only the folder.
+  if (isProgram(path)) {
+    return (
+      <div className="fv-center">
+        <Icon name="shield" size="lg" />
+        <b>Job Desk doesn't open {what}.</b>
+        <span className="small fv-detail">Job Desk won't run programs or scripts. If you need this file, find it in its folder.</span>
+        <div className="fv-actions">
+          <button className="btn" onClick={() => showInFolder(path)}><Icon name="folder" size="sm" />Show in folder</button>
+        </div>
+      </div>
+    );
+  }
+  const canOpen = canOpenElsewhere(path);
+  const detail = OLD_OFFICE[ext] ?? (canOpen ? "You can open it with another app on your computer instead." : "You can find it in its folder and open it from there.");
+  return (
+    <div className="fv-center">
+      <Icon name="doc" size="lg" />
+      <b>Job Desk can't show {what} yet.</b>
+      <span className="small fv-detail">{detail}</span>
+      <div className="fv-actions">
+        {canOpen && <button className="btn" onClick={() => openElsewhere(path)}><Icon name="ext" size="sm" />Open with another app</button>}
+        <button className={canOpen ? "btn ghost" : "btn"} onClick={() => showInFolder(path)}><Icon name="folder" size="sm" />Show in folder</button>
+      </div>
+    </div>
+  );
 }
