@@ -10,7 +10,11 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "app": "tauri dev",
-    "release": "tauri build"
+    "release": "tauri build",
+    "engine:bundle": "node scripts/bundle-engine.mjs",
+    "engine:status": "node scripts/engine-update.mjs --status",
+    "engine:update": "node scripts/engine-update.mjs",
+    "engine:deps": "npm install --prefix career-ops --omit=dev --ignore-scripts --no-audit --no-fund"
   },
   "dependencies": {
     "@codemirror/language": "^6.13.1",
