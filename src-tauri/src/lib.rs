@@ -117,12 +117,17 @@ fn shipped(app: &AppHandle, name: &str) -> Option<PathBuf> {
     [res, Some(dev)].into_iter().flatten().find(|p| p.exists())
 }
 
-/// The engine to run for a data folder. A data folder that is itself a career-ops
-/// checkout (a developer's, with their own changes) runs its own code; everyone else
-/// runs the engine bundled in the installer.
-fn code_root(app: &AppHandle, home: &Path) -> Option<PathBuf> {
-    if is_career_ops(home) {
-        return Some(home.to_path_buf());
+/// The engine Job Desk runs: always its own copy, never code from the data folder.
+/// Release builds run the bundled engine-core. Dev builds run the repo's career-ops/
+/// folder directly once `npm run engine:deps` has installed its packages.
+fn code_root(app: &AppHandle) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    {
+        if let Some(dev) = Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(|p| p.join("career-ops")) {
+            if is_career_ops(&dev) && dev.join("node_modules").is_dir() {
+                return Some(dev);
+            }
+        }
     }
     shipped(app, "engine-core").filter(|p| is_career_ops(p))
 }
@@ -154,7 +159,7 @@ fn find_node() -> Option<PathBuf> {
 
 fn spawn_bridge(app: &AppHandle, person: &str, root: &str) -> Result<Bridge, String> {
     let home = PathBuf::from(root);
-    let code = code_root(app, &home).ok_or("The Job Desk engine is missing. Reinstall Job Desk.")?;
+    let code = code_root(app).ok_or("The Job Desk engine is missing. Reinstall Job Desk.")?;
     let data_root = if person.is_empty() { home.clone() } else { home.join("people").join(person) };
     if !data_root.is_dir() {
         return Err(format!("No folder for this person: {}", data_root.display()));
@@ -281,7 +286,7 @@ async fn engine_stop(app: AppHandle, person: String) {
 #[tauri::command(async)]
 fn check_root(app: AppHandle, root: String) -> bool {
     let p = Path::new(&root);
-    let ok = p.is_dir() && (p.join("people").is_dir() || is_career_ops(p)) && code_root(&app, p).is_some();
+    let ok = p.is_dir() && (p.join("people").is_dir() || is_career_ops(p)) && code_root(&app).is_some();
     if ok {
         let _ = app.asset_protocol_scope().allow_directory(&root, true);
         remember(&app, p);
@@ -361,9 +366,9 @@ struct EngineInfo {
 /// Which engine and which Node.js a data folder runs with (for Settings and Setup).
 #[tauri::command(async)]
 fn engine_info(app: AppHandle, root: String) -> EngineInfo {
-    let home = Path::new(&root);
-    let code = code_root(&app, home);
-    let bundled = code.as_ref().is_some_and(|c| !is_career_ops(home) || c != home);
+    let _ = root; // every data folder runs the same engine now
+    let code = code_root(&app);
+    let bundled = code.as_ref().is_some_and(|c| c.ends_with("engine-core"));
     let version = code.as_ref().and_then(|c| std::fs::read_to_string(c.join("ENGINE.json")).ok()).and_then(|t| {
         serde_json::from_str::<serde_json::Value>(&t).ok().map(|v| format!("{} @ {}", v["ref"].as_str().unwrap_or("?"), v["sha"].as_str().unwrap_or("?")))
     });
