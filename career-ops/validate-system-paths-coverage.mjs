@@ -114,7 +114,9 @@ const REPO_ONLY = ['SIGNATURES.md'];
 // employers/boards/. The registry itself ships with each release (SYSTEM_PATHS),
 // with its manifests and licence; the inbox is a PR's staging area and stays in
 // the repo.
-const EXCLUDE_PREFIXES = ['web/', 'employers/inbox/'];
+// desktop/ is the Windows app shell around web/ (this fork only): it runs from
+// the checkout and is never shipped by the updater.
+const EXCLUDE_PREFIXES = ['web/', 'employers/inbox/', 'desktop/'];
 
 function covered(file) {
   // If explicitly excluded, it is covered

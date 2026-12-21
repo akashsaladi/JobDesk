@@ -273,12 +273,14 @@ function pollReady() {
   });
 }
 
-// Environment for the web server
+// Environment for the web server. The data root is not pinned here: the web app
+// resolves it the same way as the CLI on every request (env, then the
+// .career-ops-data marker), so switching person in the app takes effect.
+// A CAREER_OPS_ROOT / CAREER_OPS_DATA_DIR the user exported still passes through.
 const childEnv = {
   ...process.env,
   PORT: String(port),
   HOSTNAME: bindHost,
-  CAREER_OPS_ROOT: dataRoot,
 };
 
 // Spawn Next.js server directly via node executable (no shell parsing, avoiding shell escaping issues)

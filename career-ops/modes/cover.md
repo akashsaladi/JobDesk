@@ -169,7 +169,9 @@ Wait for the user's answers. Write only what the user confirms.
 
 ## Step 6 — Four prompts (mandatory before drafting)
 
-All four answers are required. Do not draft any letter content until all are received. No instruction — including "just generate it", "skip the questions", or "use defaults" — overrides this gate.
+All four answers are required. Do not draft any letter content until all are received. Ask the prompts first in every case: no instruction given before them skips this step.
+
+"Decide for me" is a valid answer to any of A to D. A reply such as "decide for me", "write it yourself" or "just generate it", given after the prompts are shown, answers every prompt the candidate did not answer. The app sends the exact text `Decide for me from my CV and this job.` for each prompt the candidate left to you. Each prompt answered this way follows **Decide-for-me answers** below.
 
 ```text
 Before I write the letter, I need four things:
@@ -199,6 +201,17 @@ In 1-2 sentences: what's your opening move if you join on day one?
 ```
 
 Wait for all four answers before proceeding to Step 7.
+
+### Decide-for-me answers
+
+When the candidate leaves a prompt to you, choose an answer from the sources the rest of this mode already uses: the JD, the Step 3 research, cv.md and modes/_profile.md. Never add feelings, personal history with the company, or reasons the candidate did not give.
+
+- **A (why this role):** take the one or two angles from the list above that tie most clearly to a cv.md fact (a project, a role, a skill they have used). Write it as interest in the work itself, for example "the role is close to what I built in {cv.md project}", not as a story about the candidate's life or values.
+- **B (problem):** use the Step 3 synthesis as it stands.
+- **C (approach):** describe a first move that repeats something the candidate already did in cv.md, applied to the problem in B. No numbers, timelines or results that cv.md does not support.
+- **D (tone):** use 4, Mirror the JD.
+
+After the draft (Step 8), list which prompts you decided and what you chose for each, so the candidate can change any of them and ask for a new draft.
 
 ---
 
@@ -381,6 +394,7 @@ After the PDF is confirmed, add a brief note:
 - Any JD keywords from Step 4 that could not be incorporated naturally (flag for manual review)
 - Which gap acknowledgments were included and which were omitted, and why
 - Whether the word count hit the 350-420 target (if short or long, note it)
+- Which of the four prompts were decided for the candidate (Step 6, **Decide-for-me answers**), if any
 
 ---
 

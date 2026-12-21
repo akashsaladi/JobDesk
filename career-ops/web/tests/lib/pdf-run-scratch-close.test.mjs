@@ -1,12 +1,14 @@
-// The PDF path in src/app/api/run/route.ts deletes its scratch dir in a
-// finally, then close()s the stream. close() also drops the tracker-write
-// guard. fs.rmSync({ force: true }) still throws on EPERM and EBUSY, so an
-// unguarded delete skips close() and the next PDF run waits on a guard that
-// never comes back.
+// The PDF build in src/lib/tailored-cv-run.ts deletes its scratch dir in a
+// finally. The route then close()s the stream, which also drops the
+// tracker-write guard. fs.rmSync({ force: true }) still throws on EPERM and
+// EBUSY, so an unguarded delete would reject the build, and a close() wired to
+// success only would leave the next PDF run waiting on a guard that never
+// comes back.
 //
-// The handler's start() closure is not importable, so this reads the source
-// and asserts the shape. Same discipline as drive-stream-close.test.mjs:
-// every anchor is asserted to exist first.
+// Neither the route's start() closure nor the helper's finally is reachable
+// without a real render, so this reads the source and asserts the shape. Same
+// discipline as drive-stream-close.test.mjs: every anchor is asserted to exist
+// first.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,19 +16,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-const SRC = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "src",
-  "app",
-  "api",
-  "run",
-  "route.ts",
-);
-const src = readFileSync(SRC, "utf8");
+const SRC_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src");
+const route = readFileSync(join(SRC_DIR, "app", "api", "run", "route.ts"), "utf8");
+const helper = readFileSync(join(SRC_DIR, "lib", "tailored-cv-run.ts"), "utf8");
 
-function blockBody(openBraceAt) {
+function blockBody(src, openBraceAt) {
   let depth = 0;
   for (let i = openBraceAt; i < src.length; i++) {
     const ch = src[i];
@@ -39,31 +33,34 @@ function blockBody(openBraceAt) {
   return "";
 }
 
-function pdfScratchFinally() {
-  const rmAt = src.indexOf("fs.rmSync(scratchDir");
-  assert.ok(rmAt > 0, "route.ts no longer deletes scratchDir");
-  const finallyAt = src.lastIndexOf("} finally {", rmAt);
+function scratchFinally() {
+  const rmAt = helper.indexOf("fs.rmSync(scratchDir");
+  assert.ok(rmAt > 0, "tailored-cv-run.ts no longer deletes scratchDir");
+  const finallyAt = helper.lastIndexOf("} finally {", rmAt);
   assert.ok(finallyAt > 0, "scratch delete is not inside a finally");
-  const body = blockBody(src.indexOf("{", finallyAt));
-  assert.ok(body.includes("close()"), "that finally no longer calls close()");
-  return body;
+  return blockBody(helper, helper.indexOf("{", finallyAt));
 }
 
-test("self-check: the PDF scratch finally still exists", () => {
-  assert.match(src, /fs\.rmSync\(scratchDir/, "route.ts no longer deletes scratchDir");
-  assert.match(src, /pdfRenderPromise = withSharedPdfPath/, "route.ts no longer renders inside the shared PDF path");
-  pdfScratchFinally();
+test("self-check: the PDF build and its scratch finally still exist", () => {
+  assert.match(helper, /fs\.rmSync\(scratchDir/, "tailored-cv-run.ts no longer deletes scratchDir");
+  assert.match(helper, /return withSharedPdfPath\(pdfPaths\.html/, "the build no longer runs inside the shared PDF path");
+  assert.match(route, /pdfRenderPromise = buildAndRenderTailoredCv\(/, "route.ts no longer tracks the build as pdfRenderPromise");
+  scratchFinally();
 });
 
-test("a scratch delete that throws still reaches close()", () => {
-  const body = pdfScratchFinally();
+test("a scratch delete that throws cannot reject the build", () => {
+  const body = scratchFinally();
   const rmAt = body.indexOf("fs.rmSync(scratchDir");
   const tryAt = body.lastIndexOf("try {", rmAt);
   const catchAt = body.indexOf("} catch", rmAt);
   assert.ok(tryAt >= 0 && tryAt < rmAt, "rmSync(scratchDir) must sit inside its own try");
-  assert.ok(catchAt > rmAt, "the scratch try must have a catch, or a throw still skips close()");
-  const guarded = body.slice(tryAt, catchAt);
-  assert.equal(guarded.includes("close("), false, "close() inside the scratch try is skipped when rmSync throws");
-  const afterCatch = body.slice(catchAt);
-  assert.match(afterCatch, /finally\s*\{[^}]*close\(\)/, "close() must sit in a nested finally after the scratch catch");
+  assert.ok(catchAt > rmAt, "the scratch try must have a catch, or a throw rejects the build");
+});
+
+test("the route closes the stream however the build ends", () => {
+  const start = route.indexOf("pdfRenderPromise = buildAndRenderTailoredCv(");
+  const end = route.indexOf("return;", start);
+  assert.ok(start > 0 && end > start, "the build call is no longer followed by its return");
+  const chain = route.slice(start, end);
+  assert.match(chain, /\.finally\(close\)/, "close() must run in a finally on the build, not only after success");
 });

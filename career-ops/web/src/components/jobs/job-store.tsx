@@ -40,7 +40,8 @@ export type Job = {
   endedAt?: number;
 };
 
-type StartOpts = { title: string; subtitle?: string; kind: string; input: string; page?: string; batchId?: string; brief?: Record<string, string>; evaluationSections?: string[] };
+// rebuild (kind "pdf" only): render the AI's kept draft again, no AI run.
+type StartOpts = { title: string; subtitle?: string; kind: string; input: string; page?: string; batchId?: string; brief?: Record<string, string>; evaluationSections?: string[]; rebuild?: boolean };
 
 type Ctx = {
   jobs: Job[];
@@ -190,7 +191,9 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
           // the job log so a transient "not installed" can't rewrite the user's
           // choice without a record.
           let cliError = "";
-          const cliId = await resolveCliId((stale, replacement) => {
+          // A rebuild renders the AI's kept draft again (/api/cv-rebuild): no
+          // AI tool runs, so none has to be installed or chosen.
+          const cliId = opts.rebuild ? null : await resolveCliId((stale, replacement) => {
             const label = replacement
               ? `Saved CLI '${stale}' is not installed — using '${replacement}'`
               : `Saved CLI '${stale}' is not installed`;
@@ -201,10 +204,10 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
             cliError = reason === "missing"
               ? t("No AI CLI found on the server. Open Config for installation links.")
               : reason === "choose"
-                ? t("Choose an installed CLI in Config, then try again.")
+                ? t("Several AI tools are installed and none is chosen yet. Pick one in Config → Provider (Claude Code is recommended), then try again.")
                 : t("Could not check which CLIs are installed. Open Config to try again.");
           });
-          if (!cliId) {
+          if (!cliId && !opts.rebuild) {
             feedback.current?.push({ ...job, status: "error" });
             patch(id, (j) => ({
               ...j,
@@ -252,11 +255,17 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
           };
 
           try {
-            const res = await fetch("/api/run", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ kind: opts.kind, input: opts.input, cliId, brief: opts.brief, evaluationSections: opts.evaluationSections }),
-            });
+            const res = opts.rebuild
+              ? await fetch("/api/cv-rebuild", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ input: opts.input }),
+              })
+              : await fetch("/api/run", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ kind: opts.kind, input: opts.input, cliId, brief: opts.brief, evaluationSections: opts.evaluationSections }),
+              });
             if (!res.ok || !res.body) {
               const e = await res.json().catch(() => ({}));
               finish("error", e.error || "Failed to start");

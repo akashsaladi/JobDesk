@@ -2,6 +2,8 @@
 
 <p align="center">The open-source AI job search agent.</p>
 
+> **This is [akashsaladi](https://github.com/akashsaladi)'s fork of [career-ops](https://github.com/career-ops-hq/career-ops).** It adds a person switcher to the web dashboard (one checkout, several people) and **Job Desk**, a Windows app that opens the dashboard without a terminal. New here? **[Start with the setup guide](desktop/README.md)**: one PowerShell command sets up a new laptop.
+
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.es.md">Español</a> |

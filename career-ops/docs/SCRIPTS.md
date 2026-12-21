@@ -18,6 +18,7 @@ All scripts live in the project root as `.mjs` modules. Most are exposed via
 | `npm run jd:similarity` | `jd-similarity.mjs` | Compare a new JD with a previous JD/CV and recommend reuse, edits, or regeneration |
 | `npm run img-to-pdf` | `img-to-pdf.mjs` | Convert a single screenshot/image into a single-page PDF |
 | `node build-cv-latex.mjs` | `build-cv-latex.mjs` | Build .tex from structured JSON payload |
+| `node cv-to-latex.mjs` | `cv-to-latex.mjs` | Convert a CV career-ops made (HTML, or its PDF) to .tex, no AI |
 | `npm run sync-check` | `cv-sync-check.mjs` | Validate CV/profile consistency. Use `npm run sync-check -- --review-brief-comp` to review an existing triage brief alongside the configured compensation policy. |
 | `npm run cv:verify-facts` | `verify-cv-facts.mjs` | Check a generated CV against `cv.md` and `article-digest.md` (read-only) |
 | `npm run cv:verify-ats` | `verify-ats.mjs` | Score a generated CV HTML for ATS parseability, 0–100 (read-only) |
@@ -371,6 +372,21 @@ node build-cv-latex.mjs --test
 ```
 
 **Exit codes:** `0` file generated, `1` missing inputs, invalid JSON, unresolved placeholders, or template not found.
+
+---
+
+## cv-to-latex.mjs
+
+Converts a CV that career-ops already made into LaTeX, with no AI: it reads the CV's HTML back by its class names (`lib/cv-html-model.mjs`) and writes every section in the same order and with the same headings, links and bullets (`lib/cv-latex-writer.mjs`, using the preamble of `templates/cv-template.tex`). A PDF works when its `.html` is beside it, as career-ops saves them in `output/`.
+
+```bash
+node cv-to-latex.mjs output/001-acme-cv-jane-2026-12-20.html
+node cv-to-latex.mjs output/001-acme-cv-jane-2026-12-20.pdf out.tex --compile
+```
+
+`--compile` builds the PDF with `generate-latex.mjs --compile-only` (CV fact check first) and rebuilds at 10pt when 11pt takes more than one page. Prints the .tex path, then one JSON line `{tex, sections, skipped, fontSize, pdf?, pages?}`. The web app serves the same conversion at `/api/cv-latex` (the **Download LaTeX** button).
+
+**Exit codes:** `0` converted, `1` bad arguments, a PDF with no HTML beside it, a file that is not a career-ops CV, or a failed compile.
 
 ---
 

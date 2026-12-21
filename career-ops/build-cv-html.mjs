@@ -621,6 +621,14 @@ function buildEducation(entries, partial) {
   }).join('\n  ');
 }
 
+// A certificate or award title, linked when the entry carries a safe `url`
+// (a credential badge, an event page), the way a project name is.
+function linkedTitle(e) {
+  const titleText = escapeHtml(e.title || '');
+  const url = sanitizeUrl(e.url);
+  return url ? `<a href="${url}">${titleText}</a>` : titleText;
+}
+
 function buildCertifications(entries, partial) {
   if (!Array.isArray(entries) || entries.length === 0) return '';
   if (!partial) {
@@ -628,7 +636,7 @@ function buildCertifications(entries, partial) {
       const org = e.org ? `<span class="cert-org">${escapeHtml(e.org)}</span>` : '<span class="cert-org"></span>';
       const year = e.year ? `<span class="cert-year">${escapeHtml(e.year)}</span>` : '<span class="cert-year"></span>';
       return `<div class="cert-item">
-      <span class="cert-title">${escapeHtml(e.title)}</span>
+      <span class="cert-title">${linkedTitle(e)}</span>
       ${org}
       ${year}
     </div>`;
@@ -644,7 +652,7 @@ function buildCertifications(entries, partial) {
       ['YEAR_BLOCK', { value: escapeHtml(e.year || ''), present: Boolean(e.year) }],
     ]);
     return fillEntry(entryTemplate, blocks, {
-      TITLE: escapeHtml(e.title || ''),
+      TITLE: linkedTitle(e),
       ORG:   escapeHtml(e.org || ''),
       YEAR:  escapeHtml(e.year || ''),
     }, blockValues);
@@ -662,7 +670,7 @@ function buildAwards(entries, partial) {
       const org = e.org ? `<span class="award-org">${escapeHtml(e.org)}</span>` : '<span class="award-org"></span>';
       const year = e.year ? `<span class="award-year">${escapeHtml(e.year)}</span>` : '<span class="award-year"></span>';
       return `<div class="award-item">
-      <span class="award-title">${escapeHtml(e.title)}</span>
+      <span class="award-title">${linkedTitle(e)}</span>
       ${org}
       ${year}
     </div>`;
@@ -678,7 +686,7 @@ function buildAwards(entries, partial) {
       ['YEAR_BLOCK', { value: escapeHtml(e.year || ''), present: Boolean(e.year) }],
     ]);
     return fillEntry(entryTemplate, blocks, {
-      TITLE: escapeHtml(e.title || ''),
+      TITLE: linkedTitle(e),
       ORG:   escapeHtml(e.org || ''),
       YEAR:  escapeHtml(e.year || ''),
     }, blockValues);
@@ -1021,8 +1029,11 @@ function renderMarkdown(payload, template) {
   section('education', edu);
 
   for (const key of ['certifications', 'awards']) {
-    const rows = list(payload[key]).filter(e => hasRequiredFields(e, key, 'html')).map(e =>
-      `- **${mdLine(e.title)}**${mdLine(e.org) ? ` — ${mdLine(e.org)}` : ''}${mdLine(e.year) ? ` · ${mdLine(e.year)}` : ''}`);
+    const rows = list(payload[key]).filter(e => hasRequiredFields(e, key, 'html')).map(e => {
+      const url = mdUrl(e.url);
+      const title = url ? `[${mdLine(e.title).replace(/[\\[\]]/g, '\\$&')}](${url})` : mdLine(e.title);
+      return `- **${title}**${mdLine(e.org) ? ` — ${mdLine(e.org)}` : ''}${mdLine(e.year) ? ` · ${mdLine(e.year)}` : ''}`;
+    });
     section(key, rows.length ? [...rows, ''] : []);
   }
 

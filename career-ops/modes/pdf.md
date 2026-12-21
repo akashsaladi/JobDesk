@@ -276,7 +276,7 @@ Write a JSON file with this structure, then run `node build-cv-html.mjs <input.j
     { "title": "B.S. Computer Science", "org": "University Name", "location": "City, ST", "year": "2022", "description": "Optional line." }
   ],
   "certifications": [
-    { "title": "Certified Kubernetes Administrator", "org": "CNCF", "year": "2024" }
+    { "title": "Certified Kubernetes Administrator", "org": "CNCF", "year": "2024", "url": "https://www.credly.com/badges/..." }
   ],
   "awards": [
     { "title": "Gold Medal, International Olympiad in Informatics", "org": "IOI", "year": "2021" }
@@ -309,10 +309,10 @@ Write a JSON file with this structure, then run `node build-cv-html.mjs <input.j
 | `summary` | string | Personalized summary with keywords. Supports `**…**` emphasis (see **Markdown bold** below). |
 | `competencies` | string[] | 6-8 keyword phrases → competency tags. |
 | `experience[]` | object | `company`, `role`, `location` (optional), `context` (optional), `dates`, `bullets` (reordered, keyword-injected; `**…**` emphasis supported). `context` is an un-bulleted italic line rendered directly under the role, for one line of background about the company (stage, size, an acquisition), not an achievement. Use only facts already in `cv.md`: when it states none for that role, omit `context` rather than write one. Keep it short; keep achievements in `bullets`. Optional section — omit the key or pass `[]` and the whole block is dropped, header included. Only for candidates with no professional history to list (students, new graduates, career changers); never drop it to hide a gap. |
-| `projects[]` | object | `name`, `url` (optional project/repo link), `badge` (optional), `tech` (optional), `description` (a `bullets` array is also accepted and joined into the description line). |
+| `projects[]` | object | `name`, `url` (optional project/repo link; set it whenever `cv.md` gives one for the project), `badge` (optional), `tech` (optional), `description` (a `bullets` array is also accepted and joined into the description line). |
 | `education[]` | object | `title` (degree), `org` (institution), `location` (optional, city/state), `year`, `description` (optional). |
-| `certifications[]` | object | `title`, `org`, `year`. |
-| `awards[]` | object | `title` (award name), `org` (issuing body, optional), `year` (optional). Optional section — omit the key or pass `[]` and the whole block is dropped, header included. Use it for competitive or academic distinctions (olympiad medals, hackathon wins, dean's list) that carry more signal than a thin experience section. |
+| `certifications[]` | object | `title`, `org`, `year`, `url` (optional credential or badge link; the title becomes a link). Copy the link from `cv.md` when it has one: a CV that drops a link the candidate wrote loses proof a reader can click. |
+| `awards[]` | object | `title` (award name), `org` (issuing body, optional), `year` (optional), `url` (optional event or proof link from `cv.md`; the title becomes a link). Optional section — omit the key or pass `[]` and the whole block is dropped, header included. Use it for competitive or academic distinctions (olympiad medals, hackathon wins, dean's list) that carry more signal than a thin experience section. |
 | `skills[]` | object | `items` (**required**): a non-blank comma-separated string, or a non-empty array of non-blank strings — every element must be text, since the builder joins the whole array. `category` (optional): omitted, the line renders without its prefix. |
 | `consent` | string | Opt-in GDPR/RODO consent footer text. Empty/absent emits **no visible footer** (the `.cv-consent:empty { display: none }` CSS rule hides the empty div and its border-top), so existing CVs are unchanged. Mirrors the `{{PHOTO}}` opt-in slot pattern (#264). |
 

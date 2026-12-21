@@ -21,6 +21,28 @@ export const COVER_QUESTIONS = Object.freeze([
 ]);
 
 /**
+ * The answer sent for a question the candidate leaves to the AI. modes/cover.md
+ * Step 6 names this exact text and says how to choose each answer from the CV
+ * and the posting.
+ */
+export const COVER_AUTO_ANSWER = "Decide for me from my CV and this job.";
+
+/**
+ * The form's answers with every blank one filled by COVER_AUTO_ANSWER when the
+ * candidate asked the AI to decide. Typed answers are kept as written.
+ *
+ * @param {Record<string, string>} brief
+ * @param {boolean} auto
+ * @returns {Record<string, string>}
+ */
+export function withAutoAnswers(brief, auto) {
+  if (!auto) return brief;
+  const out = { ...brief };
+  for (const q of COVER_QUESTIONS) if (!String(out[q.name] ?? "").trim()) out[q.name] = COVER_AUTO_ANSWER;
+  return out;
+}
+
+/**
  * @typedef {{why: string, problem: string, approach: string, tone: keyof typeof COVER_TONES | null}} StoredCoverBrief
  */
 

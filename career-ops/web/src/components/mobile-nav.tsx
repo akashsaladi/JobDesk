@@ -17,6 +17,8 @@ import type { T } from "@/lib/i18n";
 
 export function translateNavLabel(t: T, label: string): string {
   switch (label) {
+    case "Getting started":
+      return t("Getting started");
     case "Today":
       return t("Today");
     case "Explore":
@@ -52,6 +54,8 @@ export function translateNavChip(t: T, chip: string): string {
       return t("New");
     case "Easy":
       return t("Easy");
+    case "Start":
+      return t("Start");
     default:
       return chip;
   }

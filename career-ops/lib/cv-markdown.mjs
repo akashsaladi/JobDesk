@@ -260,19 +260,33 @@ export function parseCompanyHeading(line) {
  * @returns {string[][]}
  */
 export function findExperienceSections(cvText) {
+  return findExperienceSectionRanges(cvText).map((section) => section.lines);
+}
+
+/**
+ * findExperienceSections(), with where each section starts: `start` is the
+ * 0-based index, in cv.md split on its line breaks, of the section's first
+ * line, so `start + i` is the file line that `lines[i]` came from. An editor
+ * that changes one entry (the web app's date fix) finds it this way instead of
+ * parsing cv.md with rules of its own.
+ *
+ * @param {string} cvText raw cv.md content
+ * @returns {{ start: number, lines: string[] }[]}
+ */
+export function findExperienceSectionRanges(cvText) {
   const lines = String(cvText ?? '').replace(/\r\n/g, '\n').split('\n').map(normalizePandocLine);
   const sections = [];
   let current = null;
-  for (const line of lines) {
+  lines.forEach((line, index) => {
     // A linked heading ("## [Experience](#experience)", as a table-of-contents
     // export writes it) is read as its link text.
     const h2 = headingTextWithoutLinks(line, 2);
     if (h2 !== null) {
-      current = isExperienceHeading(h2) ? [] : null;
+      current = isExperienceHeading(h2) ? { start: index + 1, lines: [] } : null;
       if (current) sections.push(current);
-      continue;
+      return;
     }
-    if (current) current.push(line);
-  }
+    if (current) current.lines.push(line);
+  });
   return sections;
 }

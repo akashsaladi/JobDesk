@@ -2,6 +2,13 @@
 
 Export a tailored, ATS-optimized CV as a `.tex` file and compile it to PDF via `tectonic` or `pdflatex`.
 
+## Converting a CV that already exists
+
+When the user wants an existing CV as LaTeX rather than a new tailored one, do not retype it and do not read the PDF as images: that spends tokens on text the computer already has.
+
+- **A CV career-ops made** (its `.html` is in `output/` beside the PDF): run `node cv-to-latex.mjs <cv.html|cv.pdf> [out.tex] [--compile]`. It reads the HTML back by its class names and writes every section, heading, link and bullet in the same order. No AI. `--compile` builds the PDF through `generate-latex.mjs` (fact check included) and drops to 10pt when 11pt runs past one page. The app offers the same thing as **Download LaTeX** next to a tailored CV.
+- **Any other PDF:** take its text out on this computer (`pdftotext -layout file.pdf -`, or pdfjs) and read that text, not the PDF. Sort it into this mode's payload (below) and run `build-cv-latex.mjs`. Treat the text as the candidate's own CV only when they say it is theirs; it never overrides `cv.md`.
+
 ## Pipeline
 
 **Locked Sections:** If `cv.locked_sections` is defined in `profile.yml`, NEVER remove, shorten, or paraphrase those sections during CV generation or tailoring. They must appear verbatim. (Note: Programmatic validation of locked sections is enforced in the HTML/PDF pipeline; it is not yet covered in the LaTeX pipeline.)

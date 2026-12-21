@@ -130,7 +130,13 @@ function buildAwards(entries) {
   for (const e of entries) {
     if (!hasRequiredFields(e, 'awards', 'tex')) continue;
     const org = e.org ? ` \\emph{$|$ ${escapeLatex(e.org)}}` : '';
-    blocks.push(`    \\resumeProjectHeading\n      {\\textbf{${escapeLatex(e.title)}}${org}}{${escapeLatex(e.year)}}`);
+    // A safe `url` (a credential badge, an event page) links the title, as a
+    // project name is linked in buildProjects().
+    const url = sanitizeUrl(e.url);
+    const title = url
+      ? `\\href{${escapeLatex(url, 'url')}}{\\textbf{${escapeLatex(e.title)}}}`
+      : `\\textbf{${escapeLatex(e.title)}}`;
+    blocks.push(`    \\resumeProjectHeading\n      {${title}${org}}{${escapeLatex(e.year)}}`);
   }
   return blocks.join('\n\n');
 }

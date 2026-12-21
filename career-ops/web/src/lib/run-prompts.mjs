@@ -14,6 +14,7 @@ import { cvEnvelopeInstruction } from "./cv-envelope.mjs";
 import { REPORT_ENVELOPE_INSTRUCTION } from "./report-envelope.mjs";
 import { EVALUATION_GATE_INSTRUCTION } from "./evaluation-gate.mjs";
 import { COVER_TONES } from "./cover-brief.mjs";
+import { COVER_AUTO_ANSWER } from "./cover-answers.mjs";
 import { DEFAULT_PROFILE_REF, profileNote } from "./core/profile-path.mjs";
 
 /**
@@ -351,6 +352,7 @@ After the envelope, end with EXACTLY one final line: VERDICT: {5 if the complete
    B. Problem to solve: ${JSON.stringify(problem)}
    C. Approach: ${JSON.stringify(approach)}
    D. Tone: ${COVER_TONES[tone]}
+   An answer that reads exactly ${JSON.stringify(COVER_AUTO_ANSWER)} means the candidate left that prompt to you: follow cover.md Step 6, **Decide-for-me answers**, for it, and list what you chose after the draft.
 3. Run Steps 3 and 4 (research and keywords) and show their results in your reply instead of waiting for confirmation. For each Step 5 gap, take option b (do not mention it in the letter) and list the gap after the draft, so the candidate can address it and draft again.
 4. Stop after Step 8: write the full letter in your reply, then the Step 10 notes. The run log renders Markdown, so put a blank line between the letter's header lines and between its paragraphs. Skip Step 8's closing question about the PDF. Do not run Step 9. Do not save or edit any file, write no payload, and render no PDF. The letter is a draft for the candidate to review. Never submit, send, or attach it anywhere.
 ${mem}

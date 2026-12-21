@@ -21,6 +21,7 @@ import { FirstScoreView } from "@/components/explore/first-score-view";
 import { BetaBanner } from "@/components/beta/beta-banner";
 import { WorkerPills } from "@/components/jobs/worker-pills";
 import { UsageMeter } from "@/components/usage-meter";
+import { ProfileSwitcher } from "@/components/profile-switcher";
 import { instrumentSerif } from "@/lib/fonts";
 import { visibleNavItems, isActivePath } from "@/lib/nav-items";
 
@@ -72,6 +73,7 @@ export function AppShell({ children, followupsEnabled }: { children: React.React
               <MoveHorizontal className="size-4" />
             </button>
           </div>
+          <ProfileSwitcher />
           <CommandPalette followupsEnabled={followupsEnabled} />
           <nav className="flex flex-col gap-1">
             {visibleNavItems(followupsEnabled).map(({ href, label, icon: Icon, chip }) => {

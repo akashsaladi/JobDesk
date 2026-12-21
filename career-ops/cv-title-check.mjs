@@ -67,7 +67,7 @@ import { isMainModule } from './lib/is-main-module.mjs';
 import { validateFlags } from './lib/cli-flags.mjs';
 import { getCareerOpsRoot } from './path-resolver.mjs';
 import {
-  boldLineText, findExperienceSections, headingText, toPlainText, EXPERIENCE_HEADING_NAMES,
+  boldLineText, findExperienceSectionRanges, headingText, toPlainText, EXPERIENCE_HEADING_NAMES,
 } from './lib/cv-markdown.mjs';
 
 const CV_PATH = join(getCareerOpsRoot(), 'cv.md');
@@ -101,12 +101,35 @@ function stripMarkdownLinks(text) {
 }
 
 export function parseCvExperience(cvText) {
+  return parseCvExperienceEntries(cvText)
+    .filter((entry) => entry.title && entry.dates)
+    .map(({ company, title, dates }) => ({ company, title, dates }));
+}
+
+/**
+ * Every company heading parseCvExperience() walks, kept even when its title or
+ * dates line is missing, with the file lines it read them from. `title` and
+ * `dates` are null when not found; `datesRaw` is the dates line as written,
+ * so a caller can tell a real dates line from a bullet that sat in its place
+ * (`- Built …` directly under the title is read as `dates` here, exactly as
+ * parseCvExperience() reads it). Line numbers are 0-based indexes into cv.md
+ * split on its line breaks; `datesLine` is null for dates written inline on
+ * the title line.
+ *
+ * parseCvExperience() is this list filtered to complete entries, so the two
+ * never disagree about what counts as an entry.
+ *
+ * @param {string} cvText
+ * @returns {{ company: string, title: string|null, dates: string|null, datesRaw: string|null,
+ *   headingLine: number, titleLine: number|null, datesLine: number|null }[]}
+ */
+export function parseCvExperienceEntries(cvText) {
   const entries = [];
 
   // Only scan inside a recognized Experience section (lib/cv-markdown.mjs's
   // EXPERIENCE_HEADING_NAMES), so an unrelated "### " heading elsewhere in
   // the CV (e.g. under Projects) never gets misread as a job.
-  for (const lines of findExperienceSections(cvText)) {
+  for (const { start, lines } of findExperienceSectionRanges(cvText)) {
     for (let i = 0; i < lines.length; i++) {
       const heading = headingText(lines[i], 3);
       if (heading === null) continue;
@@ -123,6 +146,9 @@ export function parseCvExperience(cvText) {
       // the following one.
       let title = null;
       let dates = null;
+      let datesRaw = null;
+      let titleLine = null;
+      let datesLine = null;
       for (let j = i + 1; j < lines.length; j++) {
         const next = lines[j];
         if (/^#{2,3}\s+/.test(next)) break;
@@ -131,6 +157,7 @@ export function parseCvExperience(cvText) {
           const bold = boldLineText(next);
           if (bold) {
             title = bold;
+            titleLine = start + j;
             continue;
           }
           // A cv.md entry may keep its dates on the title line instead of a
@@ -141,17 +168,21 @@ export function parseCvExperience(cvText) {
           if (inline) {
             title = toPlainText(inline[2]);
             dates = toPlainText(inline[3]);
+            datesRaw = inline[3];
+            titleLine = start + j;
             break;
           }
           break; // first non-blank line after the heading must be the title
         }
         if (dates === null) {
           dates = toPlainText(next);
+          datesRaw = next;
+          datesLine = start + j;
         }
         break;
       }
 
-      if (title && dates) entries.push({ company, title, dates });
+      entries.push({ company, title, dates: dates || null, datesRaw, headingLine: start + i, titleLine, datesLine });
     }
   }
 

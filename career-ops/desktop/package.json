@@ -1,0 +1,46 @@
+{
+  "name": "career-ops-desktop",
+  "productName": "Job Desk",
+  "version": "0.1.1",
+  "description": "Job Desk: a desktop window for career-ops (based on career-ops, not affiliated)",
+  "private": true,
+  "main": "main.cjs",
+  "author": "akashsaladi",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "prepare-app": "node prepare.mjs",
+    "dist": "node prepare.mjs && electron-builder --win nsis",
+    "release": "node prepare.mjs --release && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "dev.saladi.jobdesk",
+    "productName": "Job Desk",
+    "files": [
+      "main.cjs",
+      "splash.html",
+      "build/icon.png",
+      "checkout.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Job Desk"
+    },
+    "artifactName": "Job-Desk-Setup-${version}.${ext}"
+  }
+}

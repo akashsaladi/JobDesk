@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { pdfDownloadHref, pdfRevealHref } from "@/lib/cv-pdf-query.mjs";
+import { latexDownloadHref, pdfDownloadHref, pdfRevealHref } from "@/lib/cv-pdf-query.mjs";
 
 export function CvPdfFileActions({ viewHref, className }: { viewHref: string; className: string }) {
   const [error, setError] = useState("");
@@ -19,11 +19,18 @@ export function CvPdfFileActions({ viewHref, className }: { viewHref: string; cl
     }
   }
 
+  const latexHref = latexDownloadHref(viewHref);
+
   return (
     <>
       <a href={pdfDownloadHref(viewHref)} className={className}>
         Download PDF
       </a>
+      {latexHref ? (
+        <a href={latexHref} className={className} title="This CV as a LaTeX (.tex) file for Overleaf or a LaTeX editor. Made on this computer, no AI.">
+          Download LaTeX
+        </a>
+      ) : null}
       <button type="button" className={className} title="Reveal the file" onClick={reveal}>
         Show in Finder
       </button>

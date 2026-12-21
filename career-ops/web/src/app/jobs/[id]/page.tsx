@@ -16,6 +16,8 @@ import { HeroGlow } from "@/components/hero-glow";
 import { Badge } from "@/components/ui/badge";
 import { CoverAnswers } from "@/components/jobs/cover-answers";
 import { JobResultActions } from "@/components/jobs/job-result-actions";
+import Link from "next/link";
+import { explainPdfFailure } from "@/lib/cv-run-plan.mjs";
 import { useT } from "@/components/i18n-provider";
 
 export default function JobPage({ params }: { params: Promise<{ id: string }> }) {
@@ -64,6 +66,23 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
       </section>
 
       {job.kind === "evaluate" && job.status === "done" && <JobResultActions key={job.id} job={job} query={query} />}
+
+      {job.kind === "pdf" && job.status === "error" && (() => {
+        const last = job.steps.findLast((s) => s.kind === "status")?.label ?? "";
+        const explained = explainPdfFailure(last);
+        if (!explained.known) return null;
+        return (
+          <section aria-label={t("Why the CV was not made")} className="mt-5 rounded-2xl border border-red-500/30 bg-red-500/5 p-5">
+            <h2 className="font-medium text-foreground">{t("Why the CV was not made")}</h2>
+            <p className="mt-1 text-sm text-muted">{t(explained.text)}</p>
+            {explained.fix && job.input && /^\d+$/.test(job.input) && (
+              <Link href={`/pipeline/${job.input}${query ? `?${query}` : ""}`} className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-2 text-sm font-medium text-brand-foreground transition-colors hover:bg-brand-200">
+                {t("Fix it and retry")}
+              </Link>
+            )}
+          </section>
+        );
+      })()}
 
       {gate && (
         <section aria-label={t("Evaluation needs review")} className="mt-5 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-5">

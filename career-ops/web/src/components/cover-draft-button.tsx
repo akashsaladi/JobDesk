@@ -8,7 +8,7 @@ import { useJobs } from "@/components/jobs/job-store";
 import { CostBadge } from "@/components/cost/cost-badge";
 import { coverDraftButtonState } from "@/lib/pdf-button-state.mjs";
 import { COVER_TONES } from "@/lib/cover-tones.mjs";
-import { COVER_QUESTIONS, storedCoverBrief } from "@/lib/cover-answers.mjs";
+import { COVER_AUTO_ANSWER, COVER_QUESTIONS, storedCoverBrief, withAutoAnswers } from "@/lib/cover-answers.mjs";
 import { pipelineQuery } from "@/lib/pipeline-navigation.mjs";
 
 // Fires the real career-ops `cover` mode (worker kind "cover") for THIS
@@ -33,11 +33,17 @@ export function CoverDraftButton({ n, company }: { n: string; company: string })
   // savedBrief is lost when the user leaves the page, typically to read a failed
   // run's log, so fall back to the answers that run kept (#7441).
   const prefill = savedBrief ?? storedCoverBrief(job?.brief);
+  // "Let the AI answer" is on when the last run left any question to the AI;
+  // those answers show as blank boxes, not as the placeholder text.
+  const prefillAuto = COVER_QUESTIONS.some((q) => prefill?.[q.name] === COVER_AUTO_ANSWER);
+  const [auto, setAuto] = useState<boolean | null>(null);
+  const autoOn = auto ?? prefillAuto;
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
-    const brief = Object.fromEntries(["why", "problem", "approach", "tone"].map((k) => [k, String(data.get(k) ?? "")]));
+    const typed = Object.fromEntries(["why", "problem", "approach", "tone"].map((k) => [k, String(data.get(k) ?? "")]));
+    const brief = withAutoAnswers(typed, autoOn);
     setSavedBrief(brief);
     startJob({ title: `Cover letter · ${company}`, subtitle: "draft for this role", kind: "cover", input: n, page: `/pipeline/${n}`, brief });
     setOpen(false);
@@ -92,11 +98,33 @@ export function CoverDraftButton({ n, company }: { n: string; company: string })
       )}
       {open && (
         <form onSubmit={submit} aria-label="Cover letter questions" className="basis-full rounded-2xl border border-border bg-surface/50 p-4">
+          <label className="mb-3 flex items-start gap-2 rounded-xl border border-brand/30 bg-brand-soft/40 px-3 py-2 text-sm text-foreground">
+            <input
+              type="checkbox"
+              checked={autoOn}
+              onChange={(e) => setAuto(e.target.checked)}
+              className="mt-0.5 size-4 accent-brand"
+            />
+            <span>
+              <span className="font-medium">Let the AI answer these from my CV and this job</span>
+              <span className="block text-xs text-muted">
+                Leave any box empty and the AI picks that answer from your CV and the posting. Anything you type is used as written. The draft lists what it chose, so you can change it.
+              </span>
+            </span>
+          </label>
           {COVER_QUESTIONS.map((q) => (
             <label key={q.name} className="mb-3 block text-sm font-medium text-foreground">
               {q.label}
               <span className="block text-xs font-normal text-muted">{q.hint}</span>
-              <textarea name={q.name} required maxLength={1000} rows={2} defaultValue={prefill?.[q.name] ?? ""} className={fieldClass} />
+              <textarea
+                name={q.name}
+                required={!autoOn}
+                maxLength={1000}
+                rows={2}
+                placeholder={autoOn ? "Optional: the AI decides if you leave this empty" : undefined}
+                defaultValue={prefill?.[q.name] === COVER_AUTO_ANSWER ? "" : (prefill?.[q.name] ?? "")}
+                className={fieldClass}
+              />
             </label>
           ))}
           <label className="mb-4 block text-sm font-medium text-foreground">

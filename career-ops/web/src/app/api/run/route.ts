@@ -1,7 +1,8 @@
 // Both spawners are needed here, and the distinction matters: the agent CLI goes
 // through spawnHeadlessCli (which closes stdin so `codex exec` can't hang waiting
 // on it, #2085), while the PDF render is a plain Node child process with no CLI
-// sandbox in the way (#2172) and so passes `spawn` itself to renderAndMarkPdf.
+// sandbox in the way (#2172) and so passes `spawn` itself to renderAndMarkPdf
+// (in lib/tailored-cv-run.ts) and persistEvaluation.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,9 +14,10 @@ import { careerOpsRoot, readMemory, findReportFile, readInbox, readLanguageConfi
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 import { dataFolderMissingMessage, unsafeDataRootMessage } from "@/lib/core/data-root.mjs";
 import { resolvePdfPaths, type PdfPaths } from "@/lib/pdf-paths.mjs";
-import { renderAndMarkPdf, writeCvHtml, pdfRunOutcome } from "@/lib/pdf-render.mjs";
-import { materializeTailoredCv, withSharedPdfPath } from "@/lib/cv-from-json.mjs";
-import { saveBuiltCv } from "@/lib/pdf-run-save.mjs";
+import { pdfRunOutcome } from "@/lib/pdf-render.mjs";
+import { buildAndRenderTailoredCv } from "@/lib/tailored-cv-run";
+import { clearCvDraft, saveCvDraft } from "@/lib/cv-draft-store.mjs";
+import { CV_DRAFT_KEPT_LABEL, readReportText } from "@/lib/cv-draft-report.mjs";
 import { createCvEnvelopeFilter } from "@/lib/cv-envelope.mjs";
 import { createReportEnvelopeFilter } from "@/lib/report-envelope.mjs";
 import { persistEvaluation, evaluateRunOutcome, evaluationOutcomeEvent } from "@/lib/report-persist.mjs";
@@ -29,7 +31,7 @@ import { fencingReport, isCliAllowedForCapabilities } from "@/lib/cli-fencing.mj
 import { claudeCliArgs } from "@/lib/claude-invocation.mjs";
 import { resolveCvTemplate, resolveUserTemplatesDir } from "@/lib/core/cv-template.mjs";
 import { getProfilePath, profileRef } from "@/lib/core/profile-path.mjs";
-import { readPageFormatSetting, resolveRenderPageFormat, type PageFormatSetting } from "@/lib/core/page-format.mjs";
+import { readPageFormatSetting, type PageFormatSetting } from "@/lib/core/page-format.mjs";
 import { acquireTrackerWrite, releaseTrackerWrite } from "@/lib/core/run-registry";
 import { createRunFinalizer } from "@/lib/run-finalizer.mjs";
 import { readJsonObject } from "@/lib/json-body";
@@ -497,13 +499,6 @@ export async function POST(req: Request) {
       const sendWarnings = (warnings: string[]) => {
         for (const w of warnings) send({ type: "text", text: `⚠️ ${w}\n` });
       };
-      /** Persist the emitted CV; streams the reason and returns false on failure. */
-      const saveCv = (paths: PdfPaths, cv: { html: string }) => {
-        const written = writeCvHtml({ pdfPaths: paths, html: cv.html });
-        if (!written.ok) send({ type: "error", msg: written.error.slice(0, 200) });
-        return written.ok;
-      };
-
       // One dispatch for every structured CLI: the per-CLI knowledge (which event
       // means text/tool/status/usage) lives in run-cli-support.mjs behind
       // spec.parseEvent, so adding the next such CLI needs no change here.
@@ -604,33 +599,6 @@ export async function POST(req: Request) {
           close();
         }
       };
-      const renderPdf = async (paths: PdfPaths, format: "letter" | "a4", ats?: { html: string; finalPdf: string } | null) => {
-        send({ type: "status", label: "Rendering PDF…" });
-        try {
-          const result = await renderAndMarkPdf({
-            spawnFn: spawn,
-            execPath: process.execPath,
-            coreRoot: resolveCodeRoot(process.cwd(), process.env),
-            dataRoot: careerOpsRoot(),
-            pdfPaths: paths,
-            format,
-            reportNum: paths.reportNum,
-            ats,
-          });
-          if (result.kind === "render-failed") {
-            send({ type: "error", msg: result.error.slice(0, 1500) });
-            return;
-          }
-          // Non-fatal issues (a defaulted page format, a tracker row not marked) still
-          // surface here rather than only in a server log nobody sees.
-          sendWarnings(result.warnings);
-          send({ type: "done", tokens: lastTokens, costUsd: lastCostUsd });
-        } catch (e) {
-          send({ type: "error", msg: `PDF rendering crashed unexpectedly: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200) });
-        } finally {
-          close();
-        }
-      };
 
       child.on("error", (e) => { send({ type: "error", msg: e.message }); close(); });
       child.on("close", (code) => {
@@ -696,62 +664,31 @@ export async function POST(req: Request) {
             send({ type: "error", msg: "Internal error: the pdf run passed its gate with no CV to save — please report this." });
           } else {
             sendWarnings(envelope.warnings);
+            // Keep the agent's work before any gate can end the run, so a
+            // failure below is fixed and rebuilt without the AI (/api/cv-rebuild)
+            // instead of paying for the whole run again.
+            const dataRoot = careerOpsRoot();
+            const draft = saveCvDraft({ dataRoot, reportNum: pdfPaths.reportNum, envelope, reportText: readReportText(dataRoot, pdfPaths.reportFile) });
+            if (!draft.ok) console.error(`[career-ops] could not keep the CV draft: ${draft.error}`);
+            const paths = pdfPaths;
             // Tracked so cancel() can defer releasing writeToken until this
             // settles. close() happens once rendering finishes, not here.
-            pdfRenderPromise = withSharedPdfPath(pdfPaths.html, async () => {
-              let scratchDir = "";
-              try {
-                // The profile outranks the agent's pick, and auto maps the
-                // country it named, both through the core (core/page-format.mjs).
-                // The builder copies this sheet onto the JSON payload so the
-                // HTML width and the PDF page are the same size.
-                const sheet = await resolveRenderPageFormat(codeRoot, {
-                  setting: pageFormat?.setting ?? null,
-                  declared: envelope.format,
-                  country: envelope.country,
-                  // A reader that could not load the core reports it here, so the
-                  // run can say the profile was never read instead of letting a
-                  // null look like "nothing stated".
-                  coreUnavailable: pageFormat?.coreUnavailable ?? false,
-                });
-                sendWarnings(sheet.warnings);
-                await saveBuiltCv({
-                  build: async () => {
-                    const built = await materializeTailoredCv({
-                      envelope: { ...envelope, format: sheet.format },
-                      coreRoot: resolveCodeRoot(process.cwd(), process.env),
-                      dataRoot: careerOpsRoot(),
-                      cvTemplate,
-                      userTemplatesDir,
-                      reportFile: pdfPaths.reportFile,
-                      htmlPath: pdfPaths.html,
-                      finalPdf: pdfPaths.finalPdf,
-                      ats: body.ats === true,
-                    });
-                    if (built.ok && built.scratchDir) scratchDir = built.scratchDir;
-                    return built;
-                  },
-                  isClosed: () => closed,
-                  onError: (error) => send({ type: "error", msg: error.slice(0, 200) }),
-                  onWarnings: sendWarnings,
-                  save: (built) => saveCv(pdfPaths, { html: built.html }),
-                  render: (built) => renderPdf(pdfPaths, sheet.format, built.ats),
-                });
-              } catch (e) {
-                send({ type: "error", msg: `PDF rendering crashed unexpectedly: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200) });
-              } finally {
-                // force:true only skips a missing dir. EPERM and EBUSY still throw,
-                // and a throw here used to skip close(), which holds the stream
-                // and the tracker-write guard after the PDF is already done.
-                try {
-                  if (scratchDir) fs.rmSync(scratchDir, { recursive: true, force: true });
-                } catch {
-                  // The run already reported its outcome. A leftover scratch dir is the smaller failure.
-                } finally {
-                  close();
-                }
-              }
-            });
+            pdfRenderPromise = buildAndRenderTailoredCv({
+              envelope,
+              pdfPaths: paths,
+              codeRoot,
+              dataRoot,
+              cvTemplate,
+              userTemplatesDir,
+              pageFormat,
+              ats: body.ats === true,
+              send,
+              isClosed: () => closed,
+              doneFields: () => ({ tokens: lastTokens, costUsd: lastCostUsd }),
+              failureNote: draft.ok ? CV_DRAFT_KEPT_LABEL : undefined,
+            }).then((result) => {
+              if (result === "done") clearCvDraft(dataRoot, paths.reportNum);
+            }).finally(close);
             return;
           }
           return close();
