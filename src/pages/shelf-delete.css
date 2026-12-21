@@ -1,0 +1,13 @@
+/* Resume shelf: Delete on each card and its confirm dialog */
+.link-btn.shelf-del { margin-left: auto; display: inline-grid; place-items: center; padding: 2px; border-radius: 6px; color: var(--muted); opacity: .7; }
+.doc:hover .link-btn.shelf-del, .link-btn.shelf-del:focus-visible { opacity: 1; }
+.link-btn.shelf-del:hover { color: var(--bad); background: var(--bad-soft); }
+.link-btn.shelf-del:disabled { opacity: .4; cursor: progress; }
+
+.b-del { background: var(--bad-soft); color: var(--bad); }
+.del-files { list-style: none; margin: -6px 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--subtle); text-align: left; font-size: var(--t-small); }
+.del-files li { display: flex; align-items: center; gap: 6px; padding: 2px 0; overflow-wrap: anywhere; }
+.del-files li .ic { flex: none; color: var(--muted); }
+.btn.primary.del-go { background: var(--bad); box-shadow: 0 0 0 1px var(--bad); color: #fff; }
+.btn.primary.del-go:hover { background: color-mix(in srgb, var(--bad) 88%, #000); }
+.btn.primary.del-go:disabled { opacity: .7; cursor: progress; }
