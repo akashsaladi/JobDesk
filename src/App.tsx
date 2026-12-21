@@ -23,12 +23,13 @@ const Editor = lazy(() => import("./pages/Editor"));
 const Insights = lazy(() => import("./pages/Insights"));
 const Me = lazy(() => import("./pages/Me"));
 const Tools = lazy(() => import("./pages/Tools"));
+const Files = lazy(() => import("./pages/Files"));
 
 export const REPO = "https://github.com/akashsaladi/JobDesk";
 
 const TITLES: Record<string, string> = {
   home: "Home", find: "Find jobs", jobs: "My jobs", job: "Job", followups: "Follow-ups", prep: "Interview prep",
-  shelf: "Resume shelf", editor: "Resume editor", insights: "Insights", me: "My profile", tools: "More tools", settings: "Settings", setup: "Welcome",
+  shelf: "Resume shelf", editor: "Resume editor", insights: "Insights", me: "My profile", tools: "More tools", files: "My files", settings: "Settings", setup: "Welcome",
 };
 
 export default function App() {
@@ -91,6 +92,7 @@ function Screen({ page }: { page: Page }) {
     case "me": return <Me />;
     case "tools": return <Tools />;
     case "settings": return <Settings />;
+    case "files": return <Files />;
     default: return <Home />;
   }
 }
@@ -112,7 +114,7 @@ function Sidebar() {
   const active = runs.filter((r) => r.state === "running").length;
   const ready = data.applications.filter((a) => a.status === "Evaluated").length;
   const Nav = ({ to, icon, label, count, tone }: { to: Page["name"]; icon: string; label: string; count?: string | number; tone?: string }) => (
-    <button className={`nav${page.name === to || (to === "jobs" && page.name === "job") || (to === "shelf" && page.name === "editor") ? " on" : ""}`} onClick={() => go({ name: to } as Page)}>
+    <button className={`nav${page.name === to || (to === "jobs" && page.name === "job") || (to === "shelf" && page.name === "editor") || (to === "tools" && page.name === "files") ? " on" : ""}`} onClick={() => go({ name: to } as Page)}>
       <Icon name={icon} />{label}
       {count != null && count !== 0 && <span className="count" style={tone ? { color: tone } : undefined}>{count}</span>}
     </button>

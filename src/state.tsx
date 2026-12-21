@@ -20,7 +20,7 @@ type Ctx = {
   page: Page; go: (p: Page) => void; back: () => void; canBack: boolean;
 };
 export type Page =
-  | { name: "home" | "find" | "jobs" | "followups" | "prep" | "shelf" | "insights" | "me" | "tools" | "settings" | "setup" }
+  | { name: "home" | "find" | "jobs" | "followups" | "prep" | "shelf" | "insights" | "me" | "tools" | "files" | "settings" | "setup" }
   | { name: "job"; n: string }
   | { name: "editor"; file?: string; n?: string };
 

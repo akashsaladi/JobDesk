@@ -1,14 +1,13 @@
 // More tools: everything that is not a daily screen, in one place.
 import { useState } from "react";
-import { openPath } from "@tauri-apps/plugin-opener";
-import { useApp, dataRootOf } from "../state";
+import { useApp } from "../state";
 import { call } from "../engine";
 import { Icon } from "../icons";
 import { Dialog } from "../ui/bits";
 import { fail } from "../ui/notify";
 
 export default function Tools() {
-  const { go, root, person } = useApp();
+  const { go, person } = useApp();
   const [health, setHealth] = useState<any>(null);
   const [checking, setChecking] = useState(false);
   const check = async () => {
@@ -22,7 +21,7 @@ export default function Tools() {
     ["send", "Follow-ups", "Who to nudge, and when.", () => go({ name: "followups" })],
     ["chart", "Insights", "Your funnel and the skills to learn next.", () => go({ name: "insights" })],
     ["user", "My profile", "The resume every check and tailored resume is built from.", () => go({ name: "me" })],
-    ["folder", "Open my files", "Reports, resumes and the job tracker, on this computer.", () => openPath(dataRootOf(root, person)).catch((e) => fail("Could not open the folder", e))],
+    ["folder", "Open my files", "Reports, resumes, letters and photos, opened right here in Job Desk.", () => go({ name: "files" })],
     ["shield", "Health check", "Make sure everything Job Desk needs is set up.", check],
   ];
   return (

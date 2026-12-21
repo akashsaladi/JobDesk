@@ -32,7 +32,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data: blob:; frame-src 'self' asset: http://asset.localhost blob:; object-src 'self' asset: http://asset.localhost blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost asset: http://asset.localhost; worker-src 'self' blob:",
+      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data: blob:; frame-src 'self' asset: http://asset.localhost blob:; object-src 'self' asset: http://asset.localhost blob:; media-src 'self' asset: http://asset.localhost blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost asset: http://asset.localhost; worker-src 'self' blob:",
       "assetProtocol": {
         "enable": true,
         "scope": []
@@ -62,7 +62,9 @@
       "../engine/cv-draft-keep.mjs": "engine/cv-draft-keep.mjs",
       "../engine/texlog.mjs": "engine/texlog.mjs",
       "../engine/synctex.mjs": "engine/synctex.mjs",
-      "../engine/history.mjs": "engine/history.mjs"
+      "../engine/history.mjs": "engine/history.mjs",
+      "../engine/files.mjs": "engine/files.mjs",
+      "../engine/trash.mjs": "engine/trash.mjs"
     },
     "icon": [
       "icons/32x32.png",
