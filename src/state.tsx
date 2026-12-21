@@ -3,7 +3,7 @@
 // then the engine's fresh answer replaces it about a second later.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { call, setRoot as setEngineRoot } from "./engine";
+import { call, getRoot, setRoot as setEngineRoot } from "./engine";
 
 export type Application = {
   n: string; date: string; company: string; role: string; location?: string; score: string; status: string;
@@ -16,6 +16,8 @@ type Data = { applications: Application[]; inbox: InboxJob[] };
 type Ctx = {
   root: string; setRoot: (r: string) => Promise<boolean>;
   people: Person[]; person: string; personName: string; switchPerson: (id: string) => void; reloadPeople: () => Promise<void>;
+  /** Start someone's engine and read their jobs ahead of a switch (cheap to call often). */
+  preload: (id: string) => void;
   data: Data; loading: boolean; fresh: boolean; refresh: () => Promise<void>;
   page: Page; go: (p: Page) => void; back: () => void; canBack: boolean;
 };
@@ -33,11 +35,39 @@ const store = {
 };
 export { store };
 
+const EMPTY: Data = { applications: [], inbox: [] };
+
+// Pipeline reads. Each person has a counter so an older answer never replaces a newer
+// one, and a switch can pick up a read that a preload already started.
+const seqs = new Map<string, number>();
+const inflight = new Map<string, { seq: number; p: Promise<Data | null> }>();
+const loadedAt = new Map<string, number>();
+
+function readPipeline(who: string, reuse: boolean): Promise<Data | null> {
+  const cur = inflight.get(who);
+  if (reuse && cur) return cur.p;
+  const seq = (seqs.get(who) ?? 0) + 1;
+  seqs.set(who, seq);
+  const root = getRoot();
+  const p = call<{ applications: Application[]; inbox: InboxJob[] }>(who, "pipeline")
+    .then((r) => {
+      // A newer read for this person is on its way, or the data folder changed.
+      if (seqs.get(who) !== seq || getRoot() !== root) return null;
+      const d = { applications: r.applications ?? [], inbox: r.inbox ?? [] };
+      store.set(`data.${who}`, d);
+      loadedAt.set(who, Date.now());
+      return d;
+    })
+    .finally(() => { if (inflight.get(who)?.seq === seq) inflight.delete(who); });
+  inflight.set(who, { seq, p });
+  return p;
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [root, setRootState] = useState<string>(() => store.get("root", ""));
   const [people, setPeople] = useState<Person[]>(() => store.get("people", []));
   const [person, setPerson] = useState<string>(() => store.get("person", ""));
-  const [data, setData] = useState<Data>(() => store.get(`data.${store.get("person", "")}`, { applications: [], inbox: [] }));
+  const [data, setData] = useState<Data>(() => store.get(`data.${store.get("person", "")}`, EMPTY));
   const [loading, setLoading] = useState(false);
   const [fresh, setFresh] = useState(false);
   const [history, setHistory] = useState<Page[]>([{ name: root ? "home" : "setup" }]);
@@ -48,20 +78,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const go = useCallback((p: Page) => setHistory((h) => (JSON.stringify(h[h.length - 1]) === JSON.stringify(p) ? h : [...h.slice(-30), p])), []);
   const back = useCallback(() => setHistory((h) => (h.length > 1 ? h.slice(0, -1) : h)), []);
 
-  const refresh = useCallback(async () => {
+  // reuse: a switch can take a read a preload already has on its way. A refresh after a
+  // change always reads again.
+  const load = useCallback(async (reuse: boolean) => {
     if (!root) return;
     const who = personRef.current;
     setLoading(true);
     try {
-      const r = await call<{ applications: Application[]; inbox: InboxJob[] }>(who, "pipeline");
-      if (personRef.current !== who) return; // switched while loading
-      const d = { applications: r.applications ?? [], inbox: r.inbox ?? [] };
-      setData(d); setFresh(true);
-      store.set(`data.${who}`, d);
+      const d = await readPipeline(who, reuse);
+      if (d && personRef.current === who) { setData(d); setFresh(true); } // null: a newer read wins
     } finally {
-      if (personRef.current === who) setLoading(false);
+      // Keep the indicator while a newer read for this person is still out.
+      if (personRef.current === who && !inflight.has(who)) setLoading(false);
     }
   }, [root]);
+  const refresh = useCallback(() => load(false), [load]);
+
+  const preload = useCallback((id: string) => {
+    if (!root || id === personRef.current || inflight.has(id)) return;
+    if (Date.now() - (loadedAt.get(id) ?? 0) < 20_000) return;
+    readPipeline(id, true).catch(() => {});
+  }, [root]);
+
+  // Show someone else's jobs right away from the cache, then read them fresh.
+  const applyPerson = useCallback((id: string, toHome: boolean) => {
+    personRef.current = id;
+    setPerson(id); store.set("person", id);
+    setData(store.get(`data.${id}`, EMPTY));
+    setFresh(Date.now() - (loadedAt.get(id) ?? 0) < 60_000);
+    if (toHome) setHistory([{ name: "home" }]);
+    load(true).catch(() => {});
+  }, [load]);
 
   const reloadPeople = useCallback(async () => {
     if (!root) return;
@@ -80,10 +127,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPeople(list); store.set("people", list);
     // A data folder with nobody in it yet: finish setup first.
     if (!list.length) setHistory([{ name: "setup" }]);
-    if (list.length && !list.some((p) => p.id === personRef.current)) {
-      setPerson(list[0].id); store.set("person", list[0].id);
-    }
-  }, [root]);
+    // The saved person is gone (or none yet): move to the first one, with their own jobs.
+    if (list.length && !list.some((p) => p.id === personRef.current)) applyPerson(list[0].id, false);
+  }, [root, applyPerson]);
 
   const setRoot = useCallback(async (r: string) => {
     const ok = await invoke<boolean>("check_root", { root: r });
@@ -97,26 +143,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!root) return;
     setEngineRoot(root);
     invoke("check_root", { root }).catch(() => {});
-    refresh().catch(() => {});
-    reloadPeople().catch(() => {});
+    const before = personRef.current;
+    if (before) refresh().catch(() => {});
+    reloadPeople().catch(() => {}).finally(() => {
+      // Nobody was picked yet and the list didn't pick anyone either: load the folder itself.
+      if (!before && personRef.current === before) refresh().catch(() => {});
+    });
   }, [root]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const switchPerson = useCallback((id: string) => {
     if (id === personRef.current) return;
-    personRef.current = id;
-    setPerson(id); store.set("person", id);
-    setFresh(false);
-    setData(store.get(`data.${id}`, { applications: [], inbox: [] }));
-    setHistory([{ name: "home" }]);
-    refresh().catch(() => {});
-  }, [refresh]);
+    applyPerson(id, true);
+  }, [applyPerson]);
 
   const personName = people.find((p) => p.id === person)?.name ?? (person || "Me");
 
   const value = useMemo<Ctx>(() => ({
-    root, setRoot, people, person, personName, switchPerson, reloadPeople,
+    root, setRoot, people, person, personName, switchPerson, reloadPeople, preload,
     data, loading, fresh, refresh, page, go, back, canBack: history.length > 1,
-  }), [root, setRoot, people, person, personName, switchPerson, reloadPeople, data, loading, fresh, refresh, page, go, back, history.length]);
+  }), [root, setRoot, people, person, personName, switchPerson, reloadPeople, preload, data, loading, fresh, refresh, page, go, back, history.length]);
 
   return <C.Provider value={value}>{children}</C.Provider>;
 }

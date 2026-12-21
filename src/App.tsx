@@ -1,11 +1,11 @@
 import { createPortal } from "react-dom";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { BrandMark, Icon } from "./icons";
 import { useApp, store, type Page } from "./state";
 import { Avatar } from "./ui/bits";
-import { Bell, Drawer, Notifications, notify } from "./ui/notify";
+import { Bell, Drawer, Notifications } from "./ui/notify";
 import { useRuns } from "./runs";
 import { PdfReaderHost, closePdf } from "./ui/PdfReader";
 import Home from "./pages/Home";
@@ -33,7 +33,7 @@ const TITLES: Record<string, string> = {
 };
 
 export default function App() {
-  const { page, go, back, canBack, root } = useApp();
+  const { page, go, back, canBack, root, person } = useApp();
   const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
 
@@ -66,7 +66,8 @@ export default function App() {
         </div>
         <main className="main" id="main">
           <Suspense fallback={<div className="page on"><div className="sk" style={{ height: 120 }} /></div>}>
-            <Screen page={page} />
+            {/* A new person gets a fresh screen: nothing from the last person's page stays behind. */}
+            <Screen key={person} page={page} />
           </Suspense>
         </main>
         <PdfReaderHost />
@@ -91,6 +92,7 @@ function Screen({ page }: { page: Page }) {
     case "insights": return <Insights />;
     case "me": return <Me />;
     case "tools": return <Tools />;
+    case "files": return <Files />;
     case "settings": return <Settings />;
     case "files": return <Files />;
     default: return <Home />;
@@ -183,61 +185,97 @@ export function Appearance() {
 }
 
 /* ===== Switch person ===== */
+// True only once `on` has stayed true for `ms`, so a quick refresh never flickers.
+function useLate(on: boolean, ms: number) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!on) { setLate(false); return; }
+    const t = setTimeout(() => setLate(true), ms);
+    return () => clearTimeout(t);
+  }, [on, ms]);
+  return on && late;
+}
+
 function PersonSwitch() {
-  const { people, person, personName, switchPerson } = useApp();
+  const { people, person, personName, switchPerson, preload, loading } = useApp();
   const [open, setOpen] = useState(false);
-  const [anim, setAnim] = useState(0);
+  const [at, setAt] = useState({ left: 10, top: 126 });
+  const [said, setSaid] = useState("");
   const btn = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const other = people.find((p) => p.id !== person);
+  const updating = useLate(loading, 300);
+
+  // A switch: the new avatar and name fade in where the old ones were. Runs before paint,
+  // so the old person never shows for a frame. Name updates for the same person don't animate.
+  const shown = useRef({ person, other: other?.id });
+  useLayoutEffect(() => {
+    const was = shown.current;
+    shown.current = { person, other: other?.id };
+    if (was.person === person || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const el = (sel: string) => btn.current?.querySelector<HTMLElement>(sel);
+    const ease = "cubic-bezier(.2,.8,.2,1)";
+    el(".avatar.front")?.animate([{ opacity: 0, transform: "scale(.8)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: ease });
+    el(".who-in")?.animate([{ opacity: 0, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: ease });
+    if (was.other !== other?.id) el(".avatar.back")?.animate([{ opacity: 0 }, { opacity: 0.75 }], { duration: 200, easing: "ease-out" });
+  }, [person, other?.id]);
 
   useEffect(() => {
     if (!open) return;
     const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", down);
-    setTimeout(() => (box.current?.querySelector<HTMLElement>(".pi.cur") ?? box.current?.querySelector<HTMLElement>(".pi"))?.focus(), 60);
-    return () => document.removeEventListener("mousedown", down);
+    const f = requestAnimationFrame(() => (box.current?.querySelector<HTMLElement>(".pi.cur") ?? box.current?.querySelector<HTMLElement>(".pi"))?.focus());
+    return () => { document.removeEventListener("mousedown", down); cancelAnimationFrame(f); };
   }, [open]);
 
-  const pick = useCallback((id: string) => {
+  const toggle = () => {
+    if (!open) {
+      const r = btn.current?.getBoundingClientRect();
+      if (r) setAt({ left: r.left, top: r.bottom + 6 });
+      // Their engines start while the menu is open, so a pick shows fresh jobs sooner.
+      people.filter((p) => p.id !== person).slice(0, 3).forEach((p) => preload(p.id));
+    }
+    setOpen((o) => !o);
+  };
+
+  const pick = (id: string) => {
     setOpen(false);
+    btn.current?.focus();
     if (id === person) return;
-    const main = document.getElementById("main");
-    main?.classList.remove("swap-in"); main?.classList.add("swap-out");
-    setTimeout(() => {
-      switchPerson(id);
-      setAnim((a) => a + 1);
-      main?.classList.remove("swap-out"); void main?.offsetWidth; main?.classList.add("swap-in");
-      const p = people.find((x) => x.id === id);
-      notify({ type: "ok", title: `Now working as ${p?.name ?? id}`, desc: "Resume, jobs and documents switched.", dur: 3500 });
-    }, 200);
-  }, [person, people, switchPerson]);
+    switchPerson(id);
+    setSaid(`Now working as ${people.find((x) => x.id === id)?.name ?? id}`);
+  };
 
   const keys = (e: React.KeyboardEvent) => {
     const items = [...(box.current?.querySelectorAll<HTMLElement>(".pi") ?? [])];
     const i = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
     if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
-    if (e.key === "Escape") { setOpen(false); btn.current?.focus(); }
+    if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); setOpen(false); btn.current?.focus(); }
   };
-  const r = btn.current?.getBoundingClientRect();
 
   return (
     <>
-      <button ref={btn} className="person" onClick={() => setOpen((o) => !o)} title="Switch person" aria-haspopup="menu" aria-expanded={open}>
+      <button ref={btn} className="person" onClick={toggle} title="Switch person" aria-haspopup="menu" aria-expanded={open}>
         <span className="stack">
           {other && <Avatar id={other.id} name={other.name} className="back" />}
-          <Avatar key={`f${anim}`} id={person} name={personName} className={`front${anim ? " pop" : ""}`} />
-          <span key={`r${anim}`} className={`ring${anim ? " go" : ""}`} />
+          <Avatar id={person} name={personName} className="front" />
         </span>
-        <span className="who"><div><div style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{personName}</div><div className="small">Switch person</div></div></span>
+        <span className="who">
+          <span className="who-in">
+            <span className="nm">{personName}</span>
+            <span className="small">{updating ? <><i className="sync-dot" />Updating…</> : "Switch person"}</span>
+          </span>
+        </span>
         <Icon name="down" size="sm" className="chev" />
       </button>
+      <span className="sr-only" aria-live="polite">{said}</span>
       {createPortal(
-      <div ref={box} className={`pswitch${open ? " on" : ""}`} role="menu" aria-label="Switch person" onKeyDown={keys} style={{ left: r?.left ?? 10, top: (r?.bottom ?? 120) + 6 }}>
+      <div ref={box} className={`pswitch${open ? " on" : ""}`} role="menu" aria-label="Switch person" aria-hidden={!open} onKeyDown={keys} style={{ left: at.left, top: at.top }}>
         <div className="ph">Whose job search?</div>
-        {people.map((p, i) => (
-          <button key={p.id} className={`pi${p.id === person ? " cur" : ""}`} role="menuitemradio" aria-checked={p.id === person} style={{ animationDelay: `${40 + i * 45}ms` }} onClick={() => pick(p.id)}>
+        {people.map((p) => (
+          <button key={p.id} className={`pi${p.id === person ? " cur" : ""}`} role="menuitemradio" aria-checked={p.id === person} tabIndex={open ? 0 : -1}
+            onPointerEnter={() => preload(p.id)} onFocus={() => preload(p.id)} onClick={() => pick(p.id)}>
             <Avatar id={p.id} name={p.name} size="lg" />
             <span style={{ minWidth: 0 }}><div className="t">{p.name}</div><div className="s">people/{p.id}</div></span>
             {p.id === person && <Icon name="check" size="sm" className="tick" />}

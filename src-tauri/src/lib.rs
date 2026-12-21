@@ -9,10 +9,11 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -24,15 +25,35 @@ struct Bridge {
     stdin: ChildStdin,
     /// The data folder this bridge was started for; a different one means a new bridge.
     root: String,
+    /// Which start of this person's engine this is. Its lines carry the number, so the
+    /// window can tell an old bridge leaving from the one now answering.
+    gen: u64,
+    /// Set when the bridge says it is leaving (idle) or its output ends. Lines sent after
+    /// that go to a fresh bridge instead of into a pipe nobody reads.
+    gone: Arc<AtomicBool>,
 }
 
+static NEXT_GEN: AtomicU64 = AtomicU64::new(1);
+
+/// One slot per person, each with its own lock: starting one person's engine never holds
+/// up messages to anyone else's.
+type Slot = Arc<Mutex<Option<Bridge>>>;
+
 #[derive(Default)]
-struct Engines(Mutex<HashMap<String, Bridge>>);
+struct Engines(Mutex<HashMap<String, Slot>>);
+
+impl Engines {
+    fn slot(&self, person: &str) -> Slot {
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        map.entry(person.to_string()).or_default().clone()
+    }
+}
 
 #[derive(Clone, Serialize)]
 struct EngineLine {
     person: String,
     line: String,
+    gen: u64,
 }
 
 /// A person id is a folder name under people/. Same rule career-ops uses.
@@ -167,13 +188,21 @@ fn spawn_bridge(app: &AppHandle, person: &str, root: &str) -> Result<Bridge, Str
     let stdout = child.stdout.take().ok_or("no stdout")?;
     let stderr = child.stderr.take().ok_or("no stderr")?;
 
+    let gen = NEXT_GEN.fetch_add(1, Ordering::Relaxed);
+    let gone = Arc::new(AtomicBool::new(false));
     let handle = app.clone();
     let who = person.to_string();
+    let leaving = gone.clone();
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            let _ = handle.emit("engine", EngineLine { person: who.clone(), line });
+            // Mark it before the window hears it, so nothing sent after goes to this bridge.
+            if line.trim() == r#"{"idle":true}"# {
+                leaving.store(true, Ordering::SeqCst);
+            }
+            let _ = handle.emit("engine", EngineLine { person: who.clone(), line, gen });
         }
-        let _ = handle.emit("engine", EngineLine { person: who, line: r#"{"exited":true}"#.into() });
+        leaving.store(true, Ordering::SeqCst);
+        let _ = handle.emit("engine", EngineLine { person: who, line: r#"{"exited":true}"#.into(), gen });
     });
     // Engine logs go to a file the Help page can show, never to the user's face.
     let log = app.path().app_log_dir().ok();
@@ -188,36 +217,51 @@ fn spawn_bridge(app: &AppHandle, person: &str, root: &str) -> Result<Bridge, Str
             }
         }
     });
-    Ok(Bridge { child, stdin, root: root.to_string() })
+    Ok(Bridge { child, stdin, root: root.to_string(), gen, gone })
 }
 
-/// Send one JSON line to a person's engine, starting it if needed.
-#[tauri::command]
-fn engine_send(app: AppHandle, engines: State<Engines>, person: String, root: String, line: String) -> Result<(), String> {
-    if !valid_person(&person) {
-        return Err("That person name is not valid.".into());
-    }
-    let mut map = engines.0.lock().map_err(|_| "engine lock")?;
-    let alive = map.get_mut(&person).is_some_and(|b| b.root == root && matches!(b.child.try_wait(), Ok(None)));
+fn send_line(app: &AppHandle, person: &str, root: &str, line: &str) -> Result<u64, String> {
+    let slot = app.state::<Engines>().slot(person);
+    let mut cur = slot.lock().map_err(|_| "engine lock")?;
+    let alive = cur.as_mut().is_some_and(|b| b.root == root && !b.gone.load(Ordering::SeqCst) && matches!(b.child.try_wait(), Ok(None)));
     if !alive {
-        if let Some(mut old) = map.remove(&person) {
+        if let Some(mut old) = cur.take() {
             let _ = old.child.kill();
         }
-        map.insert(person.clone(), spawn_bridge(&app, &person, &root)?);
+        *cur = Some(spawn_bridge(app, person, root)?);
     }
-    let b = map.get_mut(&person).ok_or("engine missing")?;
+    let b = cur.as_mut().ok_or("engine missing")?;
     b.stdin
         .write_all(line.as_bytes())
         .and_then(|_| b.stdin.write_all(b"\n"))
         .and_then(|_| b.stdin.flush())
-        .map_err(|e| format!("The engine stopped: {e}"))
+        .map_err(|e| format!("The engine stopped: {e}"))?;
+    Ok(b.gen)
+}
+
+/// Send one JSON line to a person's engine, starting it if needed. Returns which start
+/// of the engine got it.
+///
+/// Starting Node takes 15 ms to over half a second (when the virus scanner checks it), and
+/// a big write waits until the new engine starts reading its input. Plain commands run on the
+/// window's thread, so all of this runs on a worker thread instead.
+#[tauri::command]
+async fn engine_send(app: AppHandle, person: String, root: String, line: String) -> Result<u64, String> {
+    if !valid_person(&person) {
+        return Err("That person name is not valid.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || send_line(&app, &person, &root, &line))
+        .await
+        .map_err(|e| format!("The engine stopped: {e}"))?
 }
 
 /// Stop a person's engine. Its stdin closes, so it stops any AI runs and exits.
 #[tauri::command]
-fn engine_stop(engines: State<Engines>, person: String) {
-    if let Ok(mut map) = engines.0.lock() {
-        if let Some(b) = map.remove(&person) {
+async fn engine_stop(app: AppHandle, person: String) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let slot = app.state::<Engines>().slot(&person);
+        let taken = slot.lock().ok().and_then(|mut cur| cur.take());
+        if let Some(b) = taken {
             drop(b.stdin);
             let mut child = b.child;
             std::thread::spawn(move || {
@@ -225,12 +269,16 @@ fn engine_stop(engines: State<Engines>, person: String) {
                 let _ = child.kill();
             });
         }
-    }
+    })
+    .await;
 }
+
+// The commands below touch the disk or start a program. `async` runs them off the
+// window's thread, so a slow disk or virus scan never freezes the window.
 
 /// Can this folder hold Job Desk data (a folder with people/ in it, or a career-ops
 /// checkout)? Also lets the window show the PDFs in it.
-#[tauri::command]
+#[tauri::command(async)]
 fn check_root(app: AppHandle, root: String) -> bool {
     let p = Path::new(&root);
     let ok = p.is_dir() && (p.join("people").is_dir() || is_career_ops(p)) && code_root(&app, p).is_some();
@@ -242,14 +290,14 @@ fn check_root(app: AppHandle, root: String) -> bool {
 }
 
 /// Where a new user's data goes: Documents\JobDesk.
-#[tauri::command]
+#[tauri::command(async)]
 fn default_home(app: AppHandle) -> Option<String> {
     let docs = app.path().document_dir().or_else(|_| app.path().home_dir()).ok()?;
     Some(plain(docs).join("JobDesk").to_string_lossy().to_string())
 }
 
 /// Make a data folder (and its people/ folder).
-#[tauri::command]
+#[tauri::command(async)]
 fn create_home(root: String) -> Result<(), String> {
     std::fs::create_dir_all(Path::new(&root).join("people")).map_err(|e| format!("Could not make the folder: {e}"))
 }
@@ -262,7 +310,7 @@ struct PersonInfo {
 }
 
 /// The people in a data folder: each folder under people/, named from its profile.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_people(root: String) -> Vec<PersonInfo> {
     let dir = Path::new(&root).join("people");
     let mut out: Vec<PersonInfo> = std::fs::read_dir(&dir)
@@ -289,7 +337,7 @@ fn list_people(root: String) -> Vec<PersonInfo> {
 }
 
 /// A new, empty person folder. The engine fills in the starter files.
-#[tauri::command]
+#[tauri::command(async)]
 fn create_person(root: String, id: String) -> Result<(), String> {
     if id.is_empty() || !valid_person(&id) {
         return Err("Use letters, numbers, - or _ for the folder name.".into());
@@ -311,7 +359,7 @@ struct EngineInfo {
 }
 
 /// Which engine and which Node.js a data folder runs with (for Settings and Setup).
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_info(app: AppHandle, root: String) -> EngineInfo {
     let home = Path::new(&root);
     let code = code_root(&app, home);
@@ -326,7 +374,7 @@ fn engine_info(app: AppHandle, root: String) -> EngineInfo {
 
 /// Opens a PowerShell window for one of a few fixed setup steps the user starts with a
 /// click (install the AI, sign in to it, install LaTeX). Nothing else can run here.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_setup_terminal(kind: String) -> Result<(), String> {
     let claude = find_claude();
     let script = match kind.as_str() {
@@ -360,7 +408,7 @@ fn find_claude() -> Option<String> {
 }
 
 /// Try the usual places for a career-ops checkout so most people never have to pick it.
-#[tauri::command]
+#[tauri::command(async)]
 fn guess_root(app: AppHandle) -> Option<String> {
     // The folder that last had people in it wins: that is this person's data.
     if let Some(p) = remembered(&app) {
@@ -400,7 +448,7 @@ struct Tools {
     claude: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn find_tools(app: AppHandle) -> Tools {
     let which = |name: &str| -> Option<String> {
         let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
@@ -429,11 +477,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![engine_send, engine_stop, check_root, guess_root, find_tools, default_home, create_home, list_people, create_person, engine_info, open_setup_terminal])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
-                // Closing stdin lets each engine stop its AI runs cleanly.
+                // Closing stdin lets each engine stop its AI runs cleanly. A slot busy
+                // starting an engine is skipped: its pipe closes when the app exits anyway.
                 if let Some(engines) = window.try_state::<Engines>() {
-                    if let Ok(mut map) = engines.0.lock() {
-                        for (_, b) in map.drain() {
-                            drop(b.stdin);
+                    let slots: Vec<Slot> = engines.0.lock().map(|mut map| map.drain().map(|(_, s)| s).collect()).unwrap_or_default();
+                    for slot in slots {
+                        if let Ok(mut cur) = slot.try_lock() {
+                            cur.take();
                         }
                     }
                 }

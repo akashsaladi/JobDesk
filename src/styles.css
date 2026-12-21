@@ -72,45 +72,39 @@ h3 { font-size: var(--t-dialog); font-weight: 650; margin: 0 0 6px; line-height:
 [data-theme="dark"] .person { background: rgba(255,255,255,.05); }
 .person:hover { background: var(--surface); }
 .person .stack { position: relative; width: 40px; height: 30px; flex-shrink: 0; }
-.person .stack .avatar { position: absolute; top: 1px; border: 2px solid var(--side-solid, #F2F0EB); transition: transform .4s var(--spring); }
+.person .stack .avatar { position: absolute; top: 1px; border: 2px solid var(--side-solid, #F2F0EB); transition: transform .2s ease-out; }
 [data-theme="dark"] .person .stack .avatar { border-color: #26251F; }
 .person .stack .avatar.back { left: 12px; transform: scale(.82); opacity: .75; }
 .person:hover .stack .avatar.back { transform: translateX(3px) scale(.86); }
 .person .stack .avatar.front { left: 0; z-index: 1; }
-.person .stack .avatar.front.pop { animation: avPop .55s var(--spring); }
-.person .stack .ring { position: absolute; left: 0; top: 1px; width: 28px; height: 28px; border-radius: 50%; z-index: 2; pointer-events: none; }
-.person .stack .ring.go { animation: ring .7s ease-out; }
-.person .who { min-width: 0; flex: 1; overflow: hidden; height: 38px; position: relative; }
-.person .who > div { transition: transform .4s var(--spring), opacity .3s; }
-.person .who.roll > div { transform: translateY(-100%); opacity: 0; }
-.person .chev { color: var(--faint); transition: transform .3s var(--spring); }
+.person .who { min-width: 0; flex: 1; overflow: hidden; height: 38px; display: flex; align-items: center; }
+.person .who-in { display: flex; flex-direction: column; min-width: 0; }
+.person .who-in .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.person .sync-dot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--brand); vertical-align: 1px; animation: pswPulse .8s ease-in-out infinite alternate; }
+.person .chev { color: var(--faint); transition: transform .18s ease-out; }
 .person[aria-expanded="true"] .chev { transform: rotate(180deg); }
 .person[aria-expanded="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--hair), 0 0 0 4px var(--brand-soft); }
-@keyframes avPop { 0% { transform: scale(.4) rotate(-20deg); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } }
-@keyframes ring { from { box-shadow: 0 0 0 0 var(--ring-c, rgba(30,95,116,.55)); } to { box-shadow: 0 0 0 14px rgba(30,95,116,0); } }
+/* The fade of the new avatar and name after a pick is in PersonSwitch (App.tsx). */
+@keyframes pswPulse { from { opacity: .3; } }
 
-/* Switch-person popover: drops from the person button, spring scale, items slide in one after another */
-.pswitch { position: fixed; z-index: 70; width: 290px; padding: 6px; border-radius: 14px; background: rgba(255,255,255,.86); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); box-shadow: 0 0 0 1px var(--hair), 0 24px 60px rgba(28,27,24,.22); transform-origin: 30px 0; opacity: 0; transform: scale(.92) translateY(-6px); pointer-events: none; transition: opacity .18s, transform .35s var(--spring); }
+/* Switch-person menu: a quick fade and small scale from the person button. Opacity and transform only. */
+.pswitch { position: fixed; z-index: 70; width: 290px; padding: 6px; border-radius: 14px; background: rgba(255,255,255,.86); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); box-shadow: 0 0 0 1px var(--hair), 0 24px 60px rgba(28,27,24,.22); transform-origin: 22px -6px; opacity: 0; transform: translateY(-4px) scale(.97); visibility: hidden; pointer-events: none; transition: opacity .12s ease-in, transform .12s ease-in, visibility 0s linear .12s; }
 [data-theme="dark"] .pswitch { background: rgba(42,41,37,.9); }
-.pswitch.on { opacity: 1; transform: none; pointer-events: auto; }
+.pswitch.on { opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition: opacity .16s ease-out, transform .18s cubic-bezier(.2,.8,.2,1), visibility 0s; }
 .pswitch .ph { font-size: 11.5px; font-weight: 650; color: var(--faint); padding: 6px 10px 4px; }
-.pswitch .pi { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; background: none; border-radius: 9px; text-align: left; cursor: pointer; color: var(--text); position: relative; }
-.pswitch.on .pi { animation: piIn .4s var(--spring) backwards; }
+.pswitch .pi { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; background: none; border-radius: 9px; text-align: left; cursor: pointer; color: var(--text); position: relative; transition: background .12s; }
 .pswitch .pi:hover, .pswitch .pi:focus-visible { background: var(--subtle); outline: none; }
-.pswitch .pi .avatar { transition: transform .3s var(--spring); }
-.pswitch .pi:hover .avatar { transform: scale(1.08) rotate(-4deg); }
+.pswitch .pi .avatar { transition: transform .15s ease-out; }
+.pswitch .pi:hover .avatar { transform: scale(1.05); }
 .pswitch .pi .t { font-weight: 600; } .pswitch .pi .s { font-size: var(--t-small); color: var(--muted); }
 .pswitch .pi .tick { margin-left: auto; color: var(--brand); }
 .pswitch .pi.cur { background: var(--brand-soft); }
 .pswitch .sep { height: 1px; background: var(--hair); margin: 6px 4px; }
 .pswitch .pi.add .avatar { background: var(--subtle); color: var(--muted); border: 1.5px dashed var(--border); }
-@keyframes piIn { from { opacity: 0; transform: translateX(-10px); } }
-/* Page crossfade when the person changes */
-.main.swap-out { animation: swapOut .2s ease-in forwards; }
-.main.swap-in { animation: swapIn .45s var(--spring); }
-@keyframes swapOut { to { opacity: 0; filter: blur(6px); transform: scale(.985); } }
-@keyframes swapIn { from { opacity: 0; filter: blur(6px); transform: translateY(10px); } }
-@media (prefers-reduced-motion: reduce) { .main.swap-out, .main.swap-in, .person .stack .avatar.front.pop, .pswitch.on .pi { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .person .sync-dot { animation: none; }
+  .pswitch, .pswitch.on { transition: none; }
+}
 /* Appearance control: Light, Dark, or same as the computer */
 .appear { display: inline-flex; background: rgba(28,27,24,.06); border-radius: 10px; padding: 3px; gap: 2px; position: relative; }
 [data-theme="dark"] .appear { background: rgba(255,255,255,.07); }
@@ -455,3 +449,5 @@ textarea.input { resize: vertical; line-height: 1.55; }
   .pdfr-print img:not(:last-child) { break-after: page; }
 }
 .pdfv-fail { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--muted); text-align: center; padding: 24px; }
+/* Read by screen readers only */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

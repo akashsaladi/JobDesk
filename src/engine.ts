@@ -19,6 +19,9 @@ type Pending = {
   lastStatus: number;
   line: string;
   heard: boolean;
+  /** Which start of the person's engine got the line (known once engine_send returns). */
+  gen?: number;
+  sent?: Promise<number | undefined>;
 };
 const idleExit = new Set<string>();
 
@@ -30,20 +33,36 @@ let started: Promise<unknown> | null = null;
 export function setRoot(r: string) { root = r; }
 export function getRoot() { return root; }
 
+// Hand a request's line to the person's engine and note which bridge took it.
+function deliver(p: Pending) {
+  p.gen = undefined;
+  p.sent = invoke<number>("engine_send", { person: p.person, root, line: p.line }).then((g) => (p.gen = g));
+  return p.sent;
+}
+
+// A bridge left. Requests it had either go to a fresh one (it left for being idle and
+// never read them) or fail. Requests that went to a newer bridge are left alone.
+function bridgeGone(id: number, p: Pending, gen: number | undefined, idle: boolean, why?: string) {
+  const act = () => {
+    if (!pending.has(id)) return;
+    if (idle && !p.heard) { deliver(p).catch((e) => { pending.delete(id); p.reject(new Error(String(e))); }); return; }
+    pending.delete(id);
+    p.reject(new Error(why || "The engine stopped. Try again."));
+  };
+  if (gen == null || p.gen === gen) act();
+  else if (p.gen == null) p.sent?.then((g) => { if (g === gen) act(); }, () => {});
+}
+
 function start() {
   if (!started) {
-    started = listen<{ person: string; line: string }>("engine", ({ payload }) => {
+    started = listen<{ person: string; line: string; gen?: number }>("engine", ({ payload }) => {
       let m: any;
       try { m = JSON.parse(payload.line); } catch { return; }
-      if (m.idle) { idleExit.add(payload.person); return; }
+      const bridge = `${payload.person}#${payload.gen ?? ""}`;
+      if (m.idle) { idleExit.add(bridge); return; }
       if (m.fatal || m.exited) {
-        const idle = idleExit.delete(payload.person) && !m.fatal;
-        for (const [id, p] of pending) if (p.person === payload.person) {
-          // An engine that left for being idle never read these: send them to a fresh one.
-          if (idle && !p.heard) { invoke("engine_send", { person: p.person, root, line: p.line }).catch((e) => { pending.delete(id); p.reject(new Error(String(e))); }); continue; }
-          pending.delete(id);
-          p.reject(new Error(m.fatal || "The engine stopped. Try again."));
-        }
+        const idle = idleExit.delete(bridge) && !m.fatal;
+        for (const [id, p] of pending) if (p.person === payload.person) bridgeGone(id, p, payload.gen, idle, m.fatal);
         return;
       }
       if (typeof m.id !== "number") return;
@@ -64,9 +83,10 @@ async function send(person: string, msg: object, onEvent?: (e: RunEvent) => void
   await start();
   const id = nextId++;
   const line = JSON.stringify({ id, ...msg });
-  const done = new Promise<Reply>((resolve, reject) => pending.set(id, { resolve, reject, onEvent, person, lastStatus: 200, line, heard: false }));
+  let p!: Pending;
+  const done = new Promise<Reply>((resolve, reject) => { p = { resolve, reject, onEvent, person, lastStatus: 200, line, heard: false }; pending.set(id, p); });
   try {
-    await invoke("engine_send", { person, root, line });
+    await deliver(p);
   } catch (e) {
     pending.delete(id);
     throw new Error(String(e));
