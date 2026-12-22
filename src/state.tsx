@@ -24,6 +24,7 @@ type Ctx = {
 export type Page =
   | { name: "home" | "find" | "jobs" | "followups" | "prep" | "shelf" | "insights" | "me" | "tools" | "files" | "settings" | "setup" }
   | { name: "job"; n: string }
+  | { name: "apply"; n: string }
   | { name: "editor"; file?: string; n?: string };
 
 const C = createContext<Ctx>(null as unknown as Ctx);

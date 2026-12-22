@@ -14,6 +14,7 @@ import { CoverDialog, writeCover } from "../ui/CoverDialog";
 import { WriteMenu } from "./job-drafts/WriteMenu";
 import { ResumeChecks } from "../ui/ResumeChecks";
 import { JobExtras } from "./tracker/JobExtras";
+import { useApply, isActive } from "../apply";
 // pdf.js is large, so the preview loads only when a resume is shown.
 const PdfView = lazy(() => import("../ui/PdfView").then((m) => ({ default: m.PdfView })));
 
@@ -42,6 +43,9 @@ export default function Job({ n }: { n: string }) {
   const [tab, setTab] = useState<"report" | "resume" | "notes">("report");
   const [dlg, setDlg] = useState<"" | "applied" | "result" | "skip" | "cover" | "lowfit">("");
   const runs = useRuns().filter((r) => r.person === person && r.input === rn && r.state === "running");
+  const ap = useApply(person, n);
+  // After the weak-fit warning: assisted apply, or their own site.
+  const [next, setNext] = useState<"apply" | "site">("apply");
 
   const [stamp, setStamp] = useState(0);
   const load = useCallback(async () => {
@@ -166,8 +170,10 @@ export default function Job({ n }: { n: string }) {
             {runs.map((r) => (
               <div key={r.id} className="run-row"><Icon name="loader" className="spin" /><div style={{ flex: 1, minWidth: 0 }}><b>Working</b><div className="small">{r.step}</div></div><button className="btn ghost" onClick={() => r.cancel?.()}>Stop</button></div>
             ))}
-            {a.status === "Evaluated" && <>
-              <button className="btn primary full" onClick={() => (score != null && score < 4 ? setDlg("lowfit") : (postUrl && openUrl(postUrl), setDlg("applied")))}><Icon name="send" size="sm" />Apply on their site</button>
+            {isActive(ap) && <button className="btn primary full" onClick={() => go({ name: "apply", n: a.n })}><Icon name="send" size="sm" />Continue applying</button>}
+            {a.status === "Evaluated" && !isActive(ap) && <>
+              <button className="btn primary full" disabled={!postUrl} onClick={() => (score != null && score < 4 ? (setNext("apply"), setDlg("lowfit")) : go({ name: "apply", n: a.n }))}><Icon name="send" size="sm" />Apply with Job Desk</button>
+              <button className="btn full" onClick={() => (score != null && score < 4 ? (setNext("site"), setDlg("lowfit")) : (postUrl && openUrl(postUrl), setDlg("applied")))}><Icon name="ext" size="sm" />Apply on their site</button>
               <button className="btn full" onClick={() => setDlg("applied")}>I already applied</button>
             </>}
             {stage >= 1 && stage < 3 && <button className="btn primary full" onClick={() => setDlg("result")}><Icon name="flag" size="sm" />Record what happened</button>}
@@ -200,7 +206,7 @@ export default function Job({ n }: { n: string }) {
         <div className="badge b-warn"><Icon name="alert" size="lg" /></div>
         <h3>Apply to a weak fit?</h3>
         <p>This job scored {score} out of 5 for you. A few well-matched applications usually do better than many weak ones.</p>
-        <div className="actions"><button className="btn" onClick={() => setDlg("")}>Don't apply</button><button className="btn primary" onClick={() => { if (postUrl) openUrl(postUrl); setDlg("applied"); }}>I have a reason, open it</button></div>
+        <div className="actions"><button className="btn" onClick={() => setDlg("")}>Don't apply</button><button className="btn primary" onClick={() => { if (next === "apply") { setDlg(""); go({ name: "apply", n: a.n }); } else { if (postUrl) openUrl(postUrl); setDlg("applied"); } }}>I have a reason, go on</button></div>
       </Dialog>
 
       <Dialog open={dlg === "applied"} onClose={() => setDlg("")} kind="alert" label="Mark as applied">
