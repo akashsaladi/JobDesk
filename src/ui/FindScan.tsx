@@ -109,8 +109,8 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
       {st.mode === "idle" && <>
         <div className="row between" style={{ marginBottom: 10 }}>
           <h2 style={{ margin: 0 }}>Find new jobs</h2>
-          <div className="row small" style={{ gap: 8 }}>Posted in the
-            <div className="seg">{SINCE.map((x) => <button key={x.d} className={since === x.d ? "on" : ""} onClick={() => setSince(x.d)}>{x.label}</button>)}</div>
+          <div className="row small" style={{ gap: 8 }} title="Only for the next scan. To filter the jobs already in your inbox, use the filters above the list.">Scan for jobs posted in the
+            <div className="seg" role="radiogroup" aria-label="Scan for jobs posted in the">{SINCE.map((x) => <button key={x.d} className={since === x.d ? "on" : ""} onClick={() => setSince(x.d)}>{x.label}</button>)}</div>
           </div>
         </div>
         <div className="find-ways">
