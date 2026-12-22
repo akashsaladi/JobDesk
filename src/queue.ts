@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { startRun, runEnded, useRuns, type Run } from "./runs";
 import { store } from "./state";
 import type { NoteAction } from "./ui/notify";
-import { fitInput } from "./haveloc";
+import { fitInput, fitExtra, doneInInbox } from "./haveloc";
 
 export type ShortJob = { url: string; company: string; role: string };
 export type QueueItem = ShortJob & { state: "waiting" | "running" | "done" | "failed" | "stopped" };
@@ -70,12 +70,12 @@ export async function startQueue(person: string, jobs: ShortJob[], o: { onDone: 
     if (i < 0 || queue.stopping) break;
     const job = queue.items[i];
     setItem(i, "running");
-    const id = startRun({ person, kind: "evaluate", input: await fitInput(person, job.url), label: job.company, onDone: o.onDone, actions: o.actions });
+    const id = startRun({ person, kind: "evaluate", input: await fitInput(person, job.url), extra: fitExtra(job.url), label: job.company, onDone: o.onDone, actions: o.actions });
     patch({ runId: id });
     const r = await runEnded(id);
     const state = r?.state === "done" ? "done" : r?.state === "stopped" ? "stopped" : "failed";
     setItem(i, state);
-    if (state === "done") { fails = 0; dropShort(person, [job.url]); }
+    if (state === "done") { fails = 0; dropShort(person, [job.url]); await doneInInbox(person, job.url, r?.reportN); }
     if (state === "failed" && ++fails >= 2) { patch({ why: "Two checks in a row failed, so the rest are on hold. Look at the last error, then press Check all shortlisted again." }); break; }
   }
   patch({ items: queue.items.map((x) => (x.state === "waiting" ? { ...x, state: "stopped" } : x)), running: false, stopping: false, runId: undefined });

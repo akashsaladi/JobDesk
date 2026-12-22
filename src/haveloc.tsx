@@ -4,7 +4,7 @@
 // Hidden until turned on in Settings, Advanced. Job Desk never applies on Haveloc.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { latexNow } from "./engine";
+import { latexNow, call } from "./engine";
 import { useApp, store } from "./state";
 import { Icon } from "./icons";
 import { notify, fail, ago } from "./ui/notify";
@@ -76,6 +76,18 @@ export async function fitInput(person: string, url: string) {
   const r = await latexNow<{ ref: string | null }>(person, { action: "haveloc", step: "ref", url }).catch(() => null);
   return r?.ref ?? url;
 }
+
+/** A checked Haveloc job leaves the inbox: the check read its saved posting, so the
+ *  engine can't tell which inbox row it came from. */
+export async function doneInInbox(person: string, url: string, reportN?: number) {
+  if (!reportN || !isHaveloc(url)) return;
+  await call(person, "inbox/skip", { method: "POST", body: { url } }).catch(() => {});
+}
+
+/** Extra settings for checking a Haveloc job: score it even after it closed (to tailor a
+ *  resume and practise), and keep its Haveloc link in the report. */
+export const fitExtra = (url: string): Record<string, unknown> | undefined =>
+  isHaveloc(url) ? { closedOk: true, sourceUrl: url } : undefined;
 
 const MAX_DETAILS = 60;
 

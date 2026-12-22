@@ -12,7 +12,7 @@ import { CheckJob } from "../ui/CheckJob";
 import { FindScan } from "../ui/FindScan";
 import { CompaniesDialog } from "../ui/CompaniesDialog";
 import { Field, rules, useForm } from "../ui/form";
-import { HavelocCard, fitInput } from "../haveloc";
+import { HavelocCard, fitInput, fitExtra, doneInInbox } from "../haveloc";
 
 export default function Find() {
   const { person, data, refresh, go } = useApp();
@@ -27,8 +27,8 @@ export default function Find() {
 
   // A Haveloc job is checked against its saved posting: its page needs a sign-in.
   const check = async (url: string, label: string) => startRun({
-    person, kind: "evaluate", input: await fitInput(person, url), label,
-    onDone: () => refresh(),
+    person, kind: "evaluate", input: await fitInput(person, url), extra: fitExtra(url), label,
+    onDone: async (r) => { await doneInInbox(person, url, r.reportN); refresh(); },
     actions: (r) => [{
       label: "Open the job", primary: true, run: () => {
         const a = r.reportN ? data.applications.find((x) => Number(reportNum(x)) === r.reportN) : undefined;
