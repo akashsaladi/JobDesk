@@ -1,6 +1,6 @@
 [package]
 name = "job-desk"
-version = "0.1.0"
+version = "0.2.0"
 description = "Job Desk: a fast desktop app for a careful job search"
 authors = ["Akash Saladi"]
 license = "MIT"
