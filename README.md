@@ -7,6 +7,7 @@
 [![Download](https://img.shields.io/badge/Download-Windows%20installer-2EA44F?logo=github&logoColor=white)](https://github.com/akashsaladi/JobDesk/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6)](#download)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Rust](https://img.shields.io/badge/Rust-stable-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
@@ -305,4 +306,4 @@ Everything is written into the person's own folder, `people/<name>/`, by career-
 
 ## License
 
-No license file yet: all rights reserved for now. The career-ops engine inside the installer keeps its own MIT license.
+MIT. See [LICENSE](LICENSE). The career-ops engine in `career-ops/` keeps its own MIT license ([career-ops/LICENSE](career-ops/LICENSE)).
