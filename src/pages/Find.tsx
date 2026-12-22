@@ -48,7 +48,7 @@ export default function Find() {
       <div className="row between">
         <div><h1>Find jobs</h1><p className="lead">New openings that match you. Check one to see how well you fit.</p></div>
         <div className="row" style={{ gap: 8 }}>
-          <button className="btn" onClick={() => setPaste(true)}><Icon name="mail" size="sm" />Paste a job alert</button>
+          <button className="btn" onClick={() => setPaste(true)}><Icon name="mail" size="sm" />Paste a LinkedIn alert</button>
         </div>
       </div>
 
@@ -76,7 +76,7 @@ export default function Find() {
         <h2>Where jobs come from</h2>
         <div className="grid wide">
           <Source icon="building" title="Company career pages" text="Job Desk reads the career pages of the companies you follow, and searches the big job sites for the job titles you want. It is free and uses no AI." />
-          <Source icon="mail" title="Job alert emails" text="Turn on job alerts in LinkedIn, Naukri or Indeed. Open an alert email, select all, copy, and paste it here." />
+          <Source icon="mail" title="LinkedIn job alerts" text="Turn on job alerts in LinkedIn. Open an alert email, select all, copy, and paste it here. Job Desk can't read Naukri or Indeed alerts yet; check those jobs one at a time." />
           <Source icon="link" title="Any job, even behind a login" text="Paste a job's link. For your college placement portal or a site you sign in to, copy the posting's text and paste that instead." />
         </div>
       </div>
@@ -93,7 +93,10 @@ function AlertDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
   const box = useRef<HTMLTextAreaElement>(null);
   const form = useForm({ text }, {
     text: [rules.required("the alert email"),
-      (v) => !/https?:\/\/|linkedin\.com|naukri\.com|indeed\./i.test(v) && "I can't find any job links in this. Open the alert email, press Ctrl A to select all of it, then copy and paste again.",
+      // career-ops reads LinkedIn alerts only (lib/linkedin-import.mjs).
+      (v) => !/linkedin\.com|lnkd\.in/i.test(v) && (/naukri\.com|indeed\.|foundit\.|internshala\.com|glassdoor\./i.test(v)
+        ? "Job Desk can only read LinkedIn job alerts. For a job from this email, open it and paste its link or its text under Check one job."
+        : "I can't find any LinkedIn job links in this. Open the alert email, press Ctrl A to select all of it, then copy and paste again."),
       rules.max(400000)],
   });
   const save = async () => {
@@ -107,9 +110,9 @@ function AlertDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
     finally { setBusy(false); }
   };
   return (
-    <Dialog open={open} onClose={onClose} label="Paste a job alert" wide>
+    <Dialog open={open} onClose={onClose} label="Paste a LinkedIn job alert" wide>
       <h2>Paste a LinkedIn job alert</h2>
-      <p className="small">Open the alert email, press Ctrl A then Ctrl C, and paste it here. Job Desk picks out the jobs and adds the new ones to your inbox.</p>
+      <p className="small">Open the alert email from LinkedIn, press Ctrl A then Ctrl C, and paste it here. Job Desk picks out the jobs and adds the new ones to your inbox. Alerts from Naukri, Indeed and other sites can't be read yet: check those jobs one at a time below.</p>
       <Field error={form.error("text")}>
         <textarea className="input" rows={10} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste the whole email here" {...form.bind("text")}
           ref={(el) => { box.current = el; form.bind("text").ref(el); }} />
