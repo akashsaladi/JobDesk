@@ -88,7 +88,11 @@ You don't have to install anything else yourself: the career-ops engine and Node
 
 What it has:
 
-- **Jobs and tracker**: paste a job link, get a fit report and a score, and see every job by stage (to apply, waiting for reply, interviews).
+- **Find jobs**: scan the career pages of companies you follow for the titles and places you want, paste a LinkedIn job alert, or check a job from its link, its text or a file (handy for college placement portals). A quick match score sorts the inbox, and "Check all shortlisted" checks your best picks one at a time.
+- **Jobs and tracker**: a fit report and score for every job, every job by stage, deadlines that are closing soon, a check for postings that have closed, and a history of each job's status changes. You can add a job by hand or remove one.
+- **Apply with Job Desk**: opens the real application form, drafts the answers for you to check, and fills them in. Signing in, tick boxes, robot checks and the Submit button are always left to you.
+- **Write**: drafts for application questions, a recruiter email, a LinkedIn message, project ideas that close a job's skill gaps, and similar job titles to search for.
+- **Check before sending**: keyword coverage, how an applicant tracking system reads your PDF, and a plain-text copy for forms. No AI involved.
 - **Tailored resumes**: a resume per job from your own `cv.md`, as a PDF.
 - **Resume shelf**: all your resumes in one place. Open one as a PDF or as LaTeX code, or delete the ones you don't need. Deleted resumes go to the Windows Recycle Bin, so you can get them back.
 - **LaTeX editor**: compiles on your laptop with a live preview. Errors are underlined on the line they come from. Double-click the PDF to jump to that line in the source, and press `Ctrl J` to jump from the source to the PDF. It recompiles on its own 1.5 seconds after you stop typing, and keeps a version history you can look through and **Restore** from.
@@ -97,7 +101,9 @@ What it has:
 - **My files**: one screen that lists everything in your Job Desk folder, so you can find and open any file without digging through File Explorer.
 - **Cover letters**: "Write with AI" from the job's report and your answers to a few questions, checked against your resume before the PDF is made.
 - **Several people**: a switcher for separate job searches (yours, a friend's) that never mix, one folder each.
-- **Follow-ups, interview prep and insights**: the rest of the career-ops modes, as screens.
+- **My profile**: add a project or internship, import your resume from a PDF or Word file, set job preferences (pay in lakh or crore is fine), and switch on the India job market mode.
+- **Interview prep**: guides per job, a bank of your STAR stories, a practice interview with feedback on each answer, a log of online tests, and a prep plan you can add to your calendar.
+- **Follow-ups and insights**: the rest of the career-ops modes, as screens.
 
 > **Bottom line:** Job Desk prepares applications. It never submits one: you review and press Submit yourself. Every fact in a resume or letter has to be in your own files, and career-ops' fact check refuses anything that isn't.
 
@@ -141,7 +147,6 @@ This part is for developers. If you only want to use Job Desk, [download the ins
 
 - Node.js 20 or newer
 - Rust (stable) and the [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/) for your system
-- A [career-ops](https://github.com/santifer/career-ops) checkout, with `npm install` run in it
 - Claude Code installed and signed in (the app's Setup screen can install it)
 - Optional: [MiKTeX](https://miktex.org/) for LaTeX resumes
 
@@ -161,28 +166,29 @@ npm install
 ### 3. Run in development
 
 ```bash
+npm run engine:deps
 npm run app
 ```
 
-On first launch, Setup asks for your data folder. Pick your career-ops checkout (or a folder with a `people/` folder in it). A data folder that is a career-ops checkout runs its own engine code, so your local changes to career-ops show up straight away.
+The career-ops engine lives in this repo, in `career-ops/`. `engine:deps` installs its packages once; after that a development build runs it straight from that folder. On first launch, Setup asks for your data folder: a folder with a `people/` folder in it.
 
 ### 4. Build the installer
 
 Windows (PowerShell):
 
 ```powershell
-node scripts/bundle-engine.mjs --source "C:\path\to\career-ops"
+npm run engine:bundle
 npm run release
 ```
 
 macOS / Linux:
 
 ```bash
-node scripts/bundle-engine.mjs --source ~/path/to/career-ops
+npm run engine:bundle
 npm run release
 ```
 
-`bundle-engine.mjs` copies the engine's committed files (never `people/` or any personal data) and Node.js into `src-tauri/`. The build takes 10 to 20 minutes the first time. The Windows installer lands in `src-tauri/target/release/bundle/nsis/`.
+`engine:bundle` copies the engine's committed files from `career-ops/` (never `people/` or any personal data) and Node.js into `src-tauri/`. The build takes 10 to 20 minutes the first time. The Windows installer lands in `src-tauri/target/release/bundle/nsis/`.
 
 The only bundle target set up in `src-tauri/tauri.conf.json` is the Windows NSIS installer, and Setup's install buttons use PowerShell and winget, so macOS and Linux builds are untested and would need work before they're usable.
 
@@ -195,7 +201,9 @@ The only bundle target set up in `src-tauri/tauri.conf.json` is the Windows NSIS
 | `npm run app` | Starts the app in development, with hot reload |
 | `npm run dev` | Starts only the web screens on http://localhost:1420 (no engine) |
 | `npm run build` | Type-checks and builds the screens into `dist/` |
-| `node scripts/bundle-engine.mjs --source <career-ops>` | Puts the engine and Node.js into `src-tauri/` for a release |
+| `npm run engine:bundle` | Puts the engine and Node.js into `src-tauri/` for a release |
+| `npm run engine:status` | Shows which career-ops version is in the repo and how many newer upstream changes there are |
+| `npm run engine:update` | Brings in the newest career-ops changes (see [docs/ENGINE.md](docs/ENGINE.md)) |
 | `npm run release` | Builds the installer |
 
 Shortcuts in the app:
@@ -233,9 +241,12 @@ JobDesk/
 │   ├── latex.mjs          ← builds and compiles LaTeX resumes
 │   ├── cover.mjs          ← "Write with AI" cover letters
 │   └── ...
+├── career-ops/            ← the career-ops engine, kept in step with upstream (git subtree)
 ├── src-tauri/             ← Rust shell: windows, engine processes, installer config
+├── docs/ENGINE.md         ← how the engine is kept up to date
 ├── scripts/
-│   └── bundle-engine.mjs  ← copies the engine and Node.js for a release
+│   ├── bundle-engine.mjs  ← copies the engine and Node.js for a release
+│   └── engine-update.mjs  ← engine:status and engine:update
 └── design/                ← brand kit and early mockups
 ```
 
