@@ -6,8 +6,9 @@ import path from "node:path";
 const codeRoot = () => process.env.CAREER_OPS_CODE_ROOT;
 const dataRoot = () => process.env.CAREER_OPS_ROOT;
 
-/** kind: a career-ops worker kind ("pdf" = local read-only, "research" = read-only plus web). */
-export async function runAgent({ kind, prompt, cli = "claude", timeoutMs = 300_000 }, signal) {
+/** kind: a career-ops worker kind ("pdf" = local read-only, "research" = read-only plus web).
+ *  onEvent: optional, gets each parsed event ({ tool } when it uses a tool, { text } as it writes). */
+export async function runAgent({ kind, prompt, cli = "claude", timeoutMs = 300_000, onEvent }, signal) {
   const web = path.join(codeRoot(), "web", "src", "lib");
   const imp = (f) => import("file:///" + path.join(web, f).replace(/\\/g, "/"));
   const [{ resolveCliOrFallback }, { spawnHeadlessCli }, { claudeCliArgs }, { capabilitiesFor }, support] = await Promise.all([
@@ -30,7 +31,7 @@ export async function runAgent({ kind, prompt, cli = "claude", timeoutMs = 300_0
   child.stderr?.resume();
   const join = support.createAgentTextJoiner();
   let buf = "", text = "";
-  const take = (line) => { const t = join(spec.parseEvent(line)); if (t) text += t; };
+  const take = (line) => { const ev = spec.parseEvent(line); if (ev) onEvent?.(ev); const t = join(ev); if (t) text += t; };
   child.stdout.on("data", (chunk) => {
     if (!spec.parseEvent) { text += chunk; return; }
     buf += chunk; let nl;

@@ -55,6 +55,7 @@
       "../engine/agent.mjs": "engine/agent.mjs",
       "../engine/latex.mjs": "engine/latex.mjs",
       "../engine/prep.mjs": "engine/prep.mjs",
+      "../engine/modes.mjs": "engine/modes.mjs",
       "engine-core/": "engine-core/",
       "node/": "node/",
       "../engine/setup.mjs": "engine/setup.mjs",
