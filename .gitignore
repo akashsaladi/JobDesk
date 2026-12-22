@@ -12,6 +12,9 @@ people/
 *.tex.bak
 .env
 .env.*
+# Engine files the rules above would hide
+!career-ops/.env.example
+!career-ops/tests/fixtures/saved-posting.pdf
 
 # The brand kit is unpacked under design/brand-kit; the zip is a duplicate
 *.zip

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# Holds this machine's checkout path.
+checkout.json
+# Pin Electron and electron-builder (the root .gitignore drops lockfiles).
+!package-lock.json
