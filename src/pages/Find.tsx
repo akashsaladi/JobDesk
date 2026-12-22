@@ -6,8 +6,7 @@ import { useApp, reportNum, type InboxJob } from "../state";
 import { call } from "../engine";
 import { startRun } from "../runs";
 import { notify, fail } from "../ui/notify";
-import { Dialog, Empty, companyMark } from "../ui/bits";
-import { colorsFor } from "../state";
+import { Dialog, Empty } from "../ui/bits";
 import { InboxList } from "./tracker/InboxList";
 import { CheckJob } from "../ui/CheckJob";
 import { FindScan } from "../ui/FindScan";
@@ -16,7 +15,7 @@ import { Field, rules, useForm } from "../ui/form";
 import { HavelocCard, fitInput } from "../haveloc";
 
 export default function Find() {
-  const { person, root, data, refresh, go } = useApp();
+  const { person, data, refresh, go } = useApp();
   const [q, setQ] = useState("");
   const [paste, setPaste] = useState(false);
   const [manage, setManage] = useState(false);
@@ -131,8 +130,4 @@ function AlertDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
 
 function Source({ icon, title, text }: { icon: string; title: string; text: string }) {
   return <div className="row" style={{ alignItems: "flex-start", gap: 12 }}><div className="badge b-brand"><Icon name={icon} /></div><div><b>{title}</b><div className="small">{text}</div></div></div>;
-}
-function Mark({ name }: { name: string }) {
-  const [a, b] = colorsFor(name);
-  return <div className="co" style={{ background: `linear-gradient(135deg, ${a}, ${b})` }}>{companyMark(name)}</div>;
 }
