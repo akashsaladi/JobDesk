@@ -1,0 +1,191 @@
+// "Find new jobs" on the Find page. Two free scans, neither uses AI:
+//   Companies you follow: career-ops' scan.mjs over the person's portals.yml.
+//     New jobs go straight into the inbox.
+//   Big job sites: career-ops' explore route over every public Greenhouse, Lever,
+//     Ashby and Workday board, filtered by the person's search words. The person
+//     picks which results to keep.
+import { useCallback, useEffect, useState } from "react";
+import { Icon } from "../icons";
+import { useApp, colorsFor } from "../state";
+import { call, run } from "../engine";
+import { notify, fail } from "./notify";
+import { companyMark } from "./bits";
+import { SearchWordsDialog } from "./SearchWordsDialog";
+import "./find.css";
+import { followList, scanFollowed, searchWords, type FollowList, type ScanResult, type SearchWords } from "../find";
+
+type Offer = { url: string; company: string; title: string; location: string; postedAt: string; ats: string; source: string };
+type State =
+  | { mode: "idle" }
+  | { mode: "follow"; running: boolean; done: number; total: number; current: string; result?: ScanResult; error?: string; cancel?: () => void }
+  | { mode: "sites"; running: boolean; board: string; scanned: number; total: number; found: Offer[]; error?: string; cancel?: () => void };
+
+const SINCE = [{ d: 7, label: "Past week" }, { d: 30, label: "Past month" }];
+const few = (xs: string[], n = 3) => xs.length <= n ? xs.join(", ") : `${xs.slice(0, n).join(", ")} and ${xs.length - n} more`;
+const num = (n: number) => n.toLocaleString("en-IN");
+
+export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: string, label: string) => void; onManage?: () => void; listStamp?: number }) {
+  const { person, data, refresh } = useApp();
+  const [st, setSt] = useState<State>({ mode: "idle" });
+  const [since, setSince] = useState(7);
+  const [search, setSearch] = useState<SearchWords | null>(null);
+  const [follow, setFollow] = useState<FollowList | null>(null);
+  const [editing, setEditing] = useState(false);
+
+  const loadWords = useCallback(() => searchWords(person).then((r) => setSearch(r.filters)).catch(() => setSearch(null)), [person]);
+  useEffect(() => { loadWords(); }, [loadWords]);
+  useEffect(() => { followList(person).then(setFollow).catch(() => setFollow(null)); }, [person, listStamp]);
+
+  const known = new Set([...data.inbox.map((j) => j.url), ...data.applications.map((a) => a.url)]);
+  const companies = follow?.companies.filter((c) => c.on).length ?? 0;
+  const boards = follow?.boards.filter((c) => c.on).length ?? 0;
+
+  const scanMine = async () => {
+    setSt({ mode: "follow", running: true, done: 0, total: companies + boards, current: "Starting…" });
+    try {
+      const h = await scanFollowed(person, since, (e) => setSt((s) => s.mode !== "follow" ? s
+        : e.kind === "start" ? { ...s, total: e.total }
+        : e.kind === "progress" ? { ...s, done: e.done, total: e.total }
+        : e.kind === "company" ? { ...s, current: e.name }
+        : { ...s, current: e.label }));
+      setSt((s) => s.mode === "follow" ? { ...s, cancel: h.cancel } : s);
+      const r = await h.done;
+      if (r?.stopped) { setSt({ mode: "idle" }); notify({ type: "info", title: "Scan stopped", desc: "Jobs found before you stopped it were not added." }); return; }
+      await refresh();
+      setSt((s) => s.mode === "follow" ? { ...s, running: false, cancel: undefined, result: r } : s);
+    } catch (e) {
+      setSt((s) => s.mode === "follow" ? { ...s, running: false, cancel: undefined, error: e instanceof Error ? e.message : String(e) } : s);
+    }
+  };
+
+  const scanSites = async (w = search) => {
+    if (!w || !w.positive.length) { setEditing(true); return; }
+    setSt({ mode: "sites", running: true, board: "Starting…", scanned: 0, total: 0, found: [] });
+    try {
+      // The same filters the career-ops web UI starts from; without them the scan
+      // returns every posting of the past week.
+      const body = { positive: w.positive, negative: w.negative, allow: w.allow, block: w.block, blockHard: w.blockHard, alwaysAllow: w.alwaysAllow, since, ats: w.ats, limit: w.limitPerAts };
+      const h = await run(person, "explore", body, (ev: any) => setSt((s) => s.mode !== "sites" ? s
+        : ev.kind === "progress" ? { ...s, board: ev.ats, scanned: ev.scanned, total: ev.total }
+        : ev.kind === "atsStart" ? { ...s, board: ev.ats }
+        : ev.kind === "offer" ? { ...s, found: [...s.found, ev.offer] }
+        : ev.kind === "error" ? { ...s, error: ev.message }
+        : ev.kind === "done" ? { ...s, found: ev.offers ?? s.found } : s));
+      setSt((s) => s.mode === "sites" ? { ...s, cancel: h.cancel } : s);
+      const r = await h.done;
+      setSt((s) => s.mode === "sites" ? { ...s, running: false, cancel: undefined, error: r.status >= 400 ? (s.error ?? "The scan could not start.") : s.error } : s);
+    } catch (e) {
+      setSt((s) => s.mode === "sites" ? { ...s, running: false, error: e instanceof Error ? e.message : String(e) } : s);
+    }
+  };
+
+  const fresh = st.mode === "sites" ? st.found.filter((o) => !known.has(o.url)) : [];
+  const addAll = async () => {
+    try {
+      const r = await call<{ added: number }>(person, "explore/add", { method: "POST", body: { offers: fresh } });
+      await refresh();
+      notify({ type: "ok", title: `Added ${r.added} jobs to your inbox`, dur: 6000 });
+      setSt({ mode: "idle" });
+    } catch (e) { fail("Could not add the jobs", e); }
+  };
+  const close = () => setSt({ mode: "idle" });
+
+  return (
+    <div className="card fade-in find-scan" style={{ marginBottom: 16 }}>
+      {st.mode === "idle" && <>
+        <div className="row between" style={{ marginBottom: 10 }}>
+          <h2 style={{ margin: 0 }}>Find new jobs</h2>
+          <div className="row small" style={{ gap: 8 }}>Posted in the
+            <div className="seg">{SINCE.map((x) => <button key={x.d} className={since === x.d ? "on" : ""} onClick={() => setSince(x.d)}>{x.label}</button>)}</div>
+          </div>
+        </div>
+        <div className="find-ways">
+          <div className="find-way">
+            <div className="row" style={{ gap: 8 }}><Icon name="building" size="sm" /><b>Companies you follow</b></div>
+            <div className="small">
+              {follow == null ? "Reading your list…" : follow.missing ? "You don't follow any companies yet."
+                : `${companies} ${companies === 1 ? "company" : "companies"}${boards ? ` and ${boards} job ${boards === 1 ? "site" : "sites"}` : ""}. Job Desk reads their career pages and puts new jobs that match your search straight into your inbox. Takes a minute or two.`}
+            </div>
+            <div className="row" style={{ gap: 8, marginTop: "auto" }}>
+              <button className="btn primary" disabled={!companies && !boards} onClick={scanMine}><Icon name="scan" size="sm" />Scan my companies</button>
+              {onManage && <button className="btn ghost" onClick={onManage}>Change the list</button>}
+            </div>
+          </div>
+          <div className="find-way">
+            <div className="row" style={{ gap: 8 }}><Icon name="find" size="sm" /><b>Every company on the big job sites</b></div>
+            <div className="small">
+              {search == null ? "Reading what you look for…" : search.positive.length
+                ? <>Searches thousands of companies on Greenhouse, Lever, Ashby and Workday for <b>{few(search.positive)}</b>{search.allow.length ? <> in <b>{few(search.allow)}</b></> : null}. You pick which jobs to keep.</>
+                : "Tell Job Desk which job titles to look for first."}
+            </div>
+            <div className="row" style={{ gap: 8, marginTop: "auto" }}>
+              <button className="btn" disabled={!search} onClick={() => scanSites()}><Icon name="find" size="sm" />Search job sites</button>
+              <button className="btn ghost" disabled={!search} onClick={() => setEditing(true)}>Change what to look for</button>
+            </div>
+          </div>
+        </div>
+        <div className="small" style={{ marginTop: 10 }}>Both are free and use no AI.</div>
+      </>}
+
+      {st.mode === "follow" && <>
+        <div className="row between">
+          <div style={{ minWidth: 0 }}>
+            <h2 style={{ margin: 0 }}>{st.running ? "Scanning the companies you follow…" : st.error ? "The scan didn't finish" : st.result!.added ? `Added ${st.result!.added} new ${st.result!.added === 1 ? "job" : "jobs"} to your inbox` : "No new jobs this time"}</h2>
+            <div className="small">{st.running ? `${st.total ? `${st.done} of ${st.total} done · ` : ""}${st.current}` : st.error ? st.error : followSummary(st.result!)}</div>
+          </div>
+          {st.running
+            ? <button className="btn" onClick={() => st.cancel?.()}><Icon name="x" size="sm" />Stop</button>
+            : <div className="row" style={{ gap: 8 }}>
+                {!st.error && !st.result!.added && st.result!.found > 0 && <button className="btn ghost" onClick={() => { close(); setEditing(true); }}>Change what to look for</button>}
+                <button className="btn" onClick={close}>Close</button>
+              </div>}
+        </div>
+        {st.running && <div className="bar" style={{ margin: "12px 0 0" }}><b style={{ width: `${st.total ? Math.max(4, Math.round((100 * st.done) / st.total)) : 4}%`, transition: "width .4s" }} /></div>}
+      </>}
+
+      {st.mode === "sites" && <>
+        <div className="row between">
+          <div>
+            <h2 style={{ margin: 0 }}>{st.running ? "Searching the big job sites…" : `Search finished: ${fresh.length} new ${fresh.length === 1 ? "job" : "jobs"}`}</h2>
+            <div className="small">{st.running ? `${st.board}${st.total ? ` · ${st.scanned} of ${st.total} companies` : ""} · ${st.found.length} found so far` : st.error ? st.error : fresh.length ? "Only jobs you have not seen before are shown." : "Nothing new matched your search words."}</div>
+          </div>
+          {st.running
+            ? <button className="btn" onClick={() => st.cancel?.()}><Icon name="x" size="sm" />Stop</button>
+            : <div className="row" style={{ gap: 8 }}>
+                <button className="btn ghost" onClick={close}>Close</button>
+                {fresh.length > 0 && <button className="btn primary" onClick={addAll}>Add all to inbox</button>}
+              </div>}
+        </div>
+        {st.running && <div className="bar" style={{ margin: "12px 0 0" }}><b style={{ width: `${st.total ? Math.round((100 * st.scanned) / st.total) : 6}%`, transition: "width .4s" }} /></div>}
+        {!st.running && fresh.length > 0 && (
+          <div className="list" style={{ marginTop: 12, maxHeight: 300, overflowY: "auto" }}>
+            {fresh.slice(0, 200).map((o) => (
+              <div key={o.url} className="item act">
+                <CoMark name={o.company} />
+                <div style={{ minWidth: 0 }}><div className="t">{o.title}</div><div className="s">{o.company}{o.location ? ` · ${o.location}` : ""}{o.postedAt ? ` · ${o.postedAt}` : ""}</div></div>
+                <button className="btn ghost" onClick={() => onCheck(o.url, o.company)}>Check fit</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </>}
+
+      <SearchWordsDialog open={editing} onClose={() => setEditing(false)} person={person} value={search}
+        onSaved={loadWords} onSearch={(w) => { setSearch(w); scanSites(w); }} />
+    </div>
+  );
+}
+
+function followSummary(r: ScanResult) {
+  const parts = [`Looked at ${num(r.found)} jobs from ${num(r.scanned)} companies and job sites`];
+  if (r.filtered) parts.push(`${num(r.filtered)} didn't match your search words or places`);
+  if (r.duplicates) parts.push(`${num(r.duplicates)} you already had`);
+  let s = parts.join(", ") + ".";
+  if (r.failed.length) s += ` Couldn't read ${few(r.failed, 2)}.`;
+  return s;
+}
+
+function CoMark({ name }: { name: string }) {
+  const [a, b] = colorsFor(name);
+  return <div className="co" style={{ background: `linear-gradient(135deg, ${a}, ${b})` }}>{companyMark(name)}</div>;
+}

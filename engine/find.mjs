@@ -1,0 +1,367 @@
+// Finding jobs: the words a scan looks for, the companies and job sites a person
+// follows (their portals.yml), a scan over that list, and reading a job description
+// file. All of it runs career-ops' own code; this file only connects the pieces.
+//
+// portals.yml is edited as text, so its comments and commented-out examples stay.
+// Every edit is checked by reading the file back: if anything other than the one
+// intended change would happen, nothing is written.
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import { isDeepStrictEqual } from "node:util";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const codeRoot = () => process.env.CAREER_OPS_CODE_ROOT;
+const dataRoot = () => process.env.CAREER_OPS_ROOT;
+const here = path.dirname(fileURLToPath(import.meta.url));
+const load = (rel) => import(pathToFileURL(path.join(codeRoot(), rel)).href);
+const yaml = () => createRequire(path.join(codeRoot(), "package.json"))("js-yaml");
+
+export async function act(a, emit, signal) {
+  switch (a.action) {
+    case "find-search": return search();
+    case "find-list": return list();
+    case "find-lookup": return lookup(a);
+    case "find-add": return addCompany(a);
+    case "find-toggle": return toggle(a);
+    case "find-remove": return remove(a);
+    case "find-board": return board(a);
+    case "find-scan": return scan(a, emit, signal);
+    case "find-read-jd": return readJd(a);
+    default: throw new Error("unknown find action");
+  }
+}
+
+/* ── What a scan looks for ─────────────────────────────────────────────── */
+
+// The same first-search defaults the career-ops web UI uses: portals.yml's title and
+// location filters, or the target roles in config/profile.yml when portals has none.
+async function search() {
+  const { seedExploreFilters } = await load("web/src/lib/core/portals.ts");
+  return seedExploreFilters();
+}
+
+/* ── portals.yml as text ───────────────────────────────────────────────── */
+
+const LISTS = ["tracked_companies", "job_boards"];
+const TOP_KEY = /^[A-Za-z_][\w-]*\s*:/;
+
+async function portalsFile() {
+  const { portalsConfigPath } = await load("web/src/lib/portals-config.mjs");
+  return portalsConfigPath(dataRoot());
+}
+
+async function readPortals() {
+  const file = await portalsFile();
+  if (!fs.existsSync(file)) return { file, text: "", doc: {}, missing: true };
+  const text = fs.readFileSync(file, "utf8");
+  let doc;
+  try { doc = yaml().load(text) ?? {}; } catch (e) {
+    throw new Error(`Your company list (portals.yml) has a mistake in it, so Job Desk can't change it: ${String(e?.message ?? e).split("\n")[0]}`);
+  }
+  if (typeof doc !== "object" || Array.isArray(doc)) throw new Error("Your company list (portals.yml) isn't in the expected shape.");
+  return { file, text, doc };
+}
+
+// Where a list sits in the file and where each of its items starts.
+function locate(lines, key) {
+  const start = lines.findIndex((l) => new RegExp(`^${key}\\s*:`).test(l));
+  if (start < 0) return null;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) if (TOP_KEY.test(lines[i])) { end = i; break; }
+  let indent = null;
+  const starts = [];
+  for (let i = start + 1; i < end; i++) {
+    const m = /^(\s*)-(\s|$)/.exec(lines[i]);
+    if (!m) continue;
+    if (indent == null) indent = m[1].length;
+    if (m[1].length === indent) starts.push(i);
+  }
+  return { start, end, indent: indent ?? 2, starts };
+}
+
+// The lines of item i, without the blank lines and group comments that follow it.
+function itemSpan(lines, loc, i) {
+  const s = loc.starts[i];
+  let e = i + 1 < loc.starts.length ? loc.starts[i + 1] : loc.end;
+  while (e > s + 1) {
+    const l = lines[e - 1];
+    const m = /^(\s*)(#|$)/.exec(l);
+    if (m && (l.trim() === "" || m[1].length <= loc.indent)) e--;
+    else break;
+  }
+  return [s, e];
+}
+
+const clone = (v) => JSON.parse(JSON.stringify(v ?? null));
+
+// Writes the new text only when it reads back as exactly the expected document.
+let backedUp = false;
+async function commit(file, text, expected) {
+  let after;
+  try { after = yaml().load(text) ?? {}; } catch { after = null; }
+  if (!after || !isDeepStrictEqual(clone(after), clone(expected))) {
+    throw new Error("Job Desk couldn't make that change safely, so your company list was left as it was. You can edit portals.yml by hand.");
+  }
+  const { atomicWrite, atomicWriteWithBackup } = await load("web/src/lib/core/safe-write.ts");
+  // One backup per engine start is enough; switching companies on and off shouldn't fill the folder.
+  if (backedUp) atomicWrite(file, text); else { atomicWriteWithBackup(file, text); backedUp = true; }
+}
+
+function splitText(text) {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  return { lines: text.split(/\r?\n/), eol };
+}
+
+// Finds the item the screen means, and refuses if the file changed since it was listed.
+function pick(doc, lines, key, index, name) {
+  const arr = Array.isArray(doc[key]) ? doc[key] : [];
+  const loc = locate(lines, key);
+  if (!loc || loc.starts.length !== arr.length) throw new Error("Job Desk couldn't read your company list safely. You can edit portals.yml by hand.");
+  const item = arr[index];
+  if (!item || String(item.name ?? "") !== String(name ?? "")) throw new Error("Your company list changed. Close this and open it again.");
+  return { arr, loc, item };
+}
+
+const entryOf = (c, i) => ({
+  index: i, name: String(c?.name ?? ""), url: String(c?.careers_url ?? c?.api ?? ""),
+  provider: c?.provider ? String(c.provider) : "", on: c?.enabled !== false,
+});
+
+// The India job sites Job Desk can switch on, and the career-ops scanner each one uses.
+const BOARDS = {
+  internshala: { name: "Internshala", provider: "internshala", lines: [] },
+  instahyre: { name: "Instahyre", provider: "instahyre", lines: [] },
+  wellfound: { name: "Wellfound (India)", provider: "wellfound", lines: ["wellfound:", "  locations:", "    - india"] },
+};
+const boardIndex = (arr, id) => arr.findIndex((b) => b && String(b.provider ?? "").toLowerCase() === BOARDS[id].provider);
+
+async function list() {
+  const { file, doc, missing } = await readPortals();
+  const companies = (Array.isArray(doc.tracked_companies) ? doc.tracked_companies : []).map(entryOf);
+  const boardsArr = Array.isArray(doc.job_boards) ? doc.job_boards : [];
+  const boards = boardsArr.map(entryOf);
+  const india = Object.fromEntries(Object.keys(BOARDS).map((id) => {
+    const i = boardIndex(boardsArr, id);
+    return [id, { name: BOARDS[id].name, present: i >= 0, on: i >= 0 && boardsArr[i].enabled !== false }];
+  }));
+  return { file, missing: !!missing, companies, boards, india };
+}
+
+function itemLines(indent, fields, extra = []) {
+  const pad = " ".repeat(indent), kpad = " ".repeat(indent + 2);
+  const out = [];
+  Object.entries(fields).forEach(([k, v], i) => out.push(`${i ? kpad : pad + "- "}${k}: ${typeof v === "string" ? JSON.stringify(v) : v}`));
+  for (const l of extra) out.push(kpad + l);
+  return out;
+}
+
+// Adds an item at the end of a list (after its last item, before any trailing comments).
+async function append(key, fields, extra, parsedExtra) {
+  const { file, text, doc, missing } = await readPortals();
+  if (missing) throw new Error("This person has no company list yet (portals.yml). Finish setting up first.");
+  const { lines, eol } = splitText(text);
+  const arr = Array.isArray(doc[key]) ? doc[key] : [];
+  let loc = locate(lines, key);
+  if (loc && loc.starts.length !== arr.length) throw new Error("Job Desk couldn't read your company list safely. You can edit portals.yml by hand.");
+  if (!loc) {
+    if (lines.length && lines[lines.length - 1] === "") lines.pop();
+    lines.push("", `${key}:`, "");
+    loc = locate(lines, key);
+  } else if (!/^\S+\s*:\s*(#.*)?$/.test(lines[loc.start])) {
+    // "tracked_companies: []" or similar: make it a block list.
+    if (!/:\s*(\[\s*\]|~|null)?\s*(#.*)?$/.test(lines[loc.start])) throw new Error("Job Desk couldn't read your company list safely. You can edit portals.yml by hand.");
+    lines[loc.start] = `${key}:`;
+  }
+  const at = loc.starts.length ? itemSpan(lines, loc, loc.starts.length - 1)[1] : loc.start + 1;
+  lines.splice(at, 0, "", ...itemLines(loc.indent, fields, extra));
+  const expected = clone(doc);
+  expected[key] = [...arr, { ...fields, ...parsedExtra }].map(clone);
+  // enabled must come out as a boolean, the way YAML reads "true".
+  await commit(file, lines.join(eol), expected);
+  return list();
+}
+
+async function setEnabled(key, index, name, on) {
+  const { file, text, doc } = await readPortals();
+  const { lines, eol } = splitText(text);
+  const { loc } = pick(doc, lines, key, index, name);
+  const [s, e] = itemSpan(lines, loc, index);
+  const head = /^(\s*)-(\s+)/.exec(lines[s]);
+  const kind = head ? head[1].length + 1 + head[2].length : loc.indent + 2;
+  let done = false;
+  for (let i = s; i < e; i++) {
+    const m = /^(\s*)(?:-\s+)?enabled\s*:\s*([A-Za-z]+)/.exec(lines[i]);
+    const ind = i === s && head ? kind : m?.[1].length;
+    if (m && ind === kind) { lines[i] = lines[i].replace(/(enabled\s*:\s*)[A-Za-z]+/, `$1${on}`); done = true; break; }
+  }
+  if (!done) lines.splice(e, 0, `${" ".repeat(kind)}enabled: ${on}`);
+  const expected = clone(doc);
+  expected[key][index].enabled = on;
+  await commit(file, lines.join(eol), expected);
+  return list();
+}
+
+async function toggle(a) {
+  if (!LISTS.includes(a.list)) throw new Error("unknown list");
+  return setEnabled(a.list, Number(a.index), a.name, !!a.on);
+}
+
+async function remove(a) {
+  if (!LISTS.includes(a.list)) throw new Error("unknown list");
+  const { file, text, doc } = await readPortals();
+  const { lines, eol } = splitText(text);
+  const index = Number(a.index);
+  const { loc } = pick(doc, lines, a.list, index, a.name);
+  const [s, e] = itemSpan(lines, loc, index);
+  // Take the blank line above with it, so removed entries leave no gaps behind.
+  const from = s > 0 && lines[s - 1].trim() === "" && (index > 0 || s - 1 > loc.start) ? s - 1 : s;
+  lines.splice(from, e - from);
+  const expected = clone(doc);
+  expected[a.list].splice(index, 1);
+  await commit(file, lines.join(eol), expected);
+  return list();
+}
+
+async function board(a) {
+  const id = String(a.id);
+  if (!BOARDS[id]) throw new Error("unknown job site");
+  const { doc } = await readPortals();
+  const arr = Array.isArray(doc.job_boards) ? doc.job_boards : [];
+  const i = boardIndex(arr, id);
+  if (i >= 0) return setEnabled("job_boards", i, arr[i].name, !!a.on);
+  if (!a.on) return list();
+  const b = BOARDS[id];
+  const parsed = id === "wellfound" ? { wellfound: { locations: ["india"] } } : {};
+  // enabled goes last, after any settings block, like the examples in portals.yml.
+  return append("job_boards", { name: b.name, provider: b.provider }, [...b.lines, "enabled: true"], { ...parsed, enabled: true });
+}
+
+/* ── Adding a company ──────────────────────────────────────────────────── */
+
+const BOARD_URL = {
+  greenhouse: (s) => `https://job-boards.greenhouse.io/${s}`,
+  ashby: (s) => `https://jobs.ashbyhq.com/${s}`,
+  lever: (s) => `https://jobs.lever.co/${s}`,
+};
+const ATS_NAME = { greenhouse: "Greenhouse", ashby: "Ashby", lever: "Lever" };
+
+let providers = null;
+async function scannerFor(name, url) {
+  const reg = await load("providers/_registry.mjs");
+  providers ??= await reg.loadProviders(path.join(codeRoot(), "providers"));
+  const hit = reg.resolveProvider({ name, careers_url: url }, providers, { skipIds: ["local-parser"] });
+  return hit && "provider" in hit ? hit.provider.id : null;
+}
+
+// A company name: try the job sites most companies use (Greenhouse, Lever, Ashby),
+// the same way career-ops' verify-portals.mjs --add does. A link: check a scanner can read it.
+async function lookup(a) {
+  const q = String(a.query ?? "").trim();
+  if (!q) throw new Error("Type a company name or paste its careers page link.");
+  if (/^https?:\/\//i.test(q)) {
+    let u;
+    try { u = new URL(q); } catch { throw new Error("That link doesn't look right. Copy it again from the address bar."); }
+    if (u.protocol !== "https:") throw new Error("Use the https:// link of the careers page.");
+    const name = String(a.name ?? "").trim() || guessName(u);
+    const provider = await scannerFor(name, q);
+    return { kind: "link", hits: provider ? [{ name, url: q, ats: provider, jobs: null }] : [], name };
+  }
+  const vp = await load("verify-portals.mjs");
+  const slugs = vp.deriveSlugCandidates(q).slice(0, 6);
+  if (!slugs.length) throw new Error("Write the company's name in English letters, or paste its careers page link.");
+  const tries = slugs.flatMap((slug) => Object.keys(BOARD_URL).map((ats) => ({ slug, ats })));
+  const hits = [];
+  // A few at a time: the job sites slow down anyone who asks too fast.
+  for (let i = 0; i < tries.length; i += 6) {
+    const batch = await Promise.all(tries.slice(i, i + 6).map(async (t) => ({ t, r: await vp.probeSlug(t.ats, t.slug).catch(() => null) })));
+    for (const { t, r } of batch) {
+      if (r && r.status !== "missing") hits.push({ name: q, url: BOARD_URL[t.ats](r.slug ?? t.slug), ats: ATS_NAME[t.ats], jobs: r.jobCount ?? 0 });
+    }
+    if (hits.some((h) => h.jobs > 0)) break;
+  }
+  hits.sort((x, y) => (y.jobs ?? 0) - (x.jobs ?? 0));
+  return { kind: "name", name: q, hits };
+}
+
+function guessName(u) {
+  const host = u.hostname.replace(/^(www|careers|jobs|job-boards|boards)\./, "");
+  const seg = u.pathname.split("/").filter(Boolean)[0];
+  const base = /greenhouse|lever|ashby|workday|smartrecruiters|workable|recruitee/.test(host) && seg ? seg : host.split(".")[0];
+  return base.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+async function addCompany(a) {
+  const name = String(a.name ?? "").trim().slice(0, 120);
+  const url = String(a.url ?? "").trim();
+  if (!name) throw new Error("Type the company's name.");
+  if (!/^https:\/\/[^\s]+$/i.test(url)) throw new Error("Use the https:// link of the careers page.");
+  const { doc } = await readPortals();
+  const arr = Array.isArray(doc.tracked_companies) ? doc.tracked_companies : [];
+  const norm = (s) => String(s ?? "").trim().toLowerCase().replace(/\/+$/, "");
+  const same = arr.findIndex((c) => norm(c?.name) === norm(name) || (norm(c?.careers_url) && norm(c?.careers_url) === norm(url)));
+  if (same >= 0) {
+    // Already in the list: just make sure it is switched on.
+    if (arr[same].enabled === false) return { ...(await setEnabled("tracked_companies", same, arr[same].name, true)), already: true };
+    return { ...(await list()), already: true };
+  }
+  if (!(await scannerFor(name, url))) throw new Error("Job Desk can't read jobs from that page by itself. Try the company's name instead, or a link to its jobs on Greenhouse, Lever, Ashby, Workday or a similar site.");
+  return append("tracked_companies", { name, careers_url: url, enabled: true }, [], {});
+}
+
+/* ── Scanning the list ─────────────────────────────────────────────────── */
+
+// career-ops' scan.mjs over portals.yml: free, no AI. New jobs go straight to the inbox
+// (data/pipeline.md); jobs seen before are skipped by its scan history.
+function scan(a, emit, signal) {
+  const since = Math.min(60, Math.max(1, Math.round(Number(a.since) || 7)));
+  const args = [path.join(codeRoot(), "scan.mjs"), "--json", "--quiet", "--since", String(since)];
+  if (a.company) args.push("--company", String(a.company));
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, { cwd: codeRoot(), env: process.env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "", err = "", buf = "", stopped = false;
+    const stop = () => { stopped = true; child.kill(); };
+    if (signal.aborted) stop(); else signal.addEventListener("abort", stop, { once: true });
+    child.stdout.on("data", (d) => { out += d; });
+    child.stderr.on("data", (d) => {
+      err = (err + d).slice(-20_000);
+      buf += d;
+      let nl;
+      while ((nl = buf.indexOf("\n")) !== -1) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        let m;
+        if ((m = /^Scanning (\d+) companies(?:; (\d+) job boards)?/.exec(line))) emit({ kind: "start", total: Number(m[1]) + Number(m[2] ?? 0) });
+        else if ((m = /scan: (\d+)\/(\d+) sources done/.exec(line))) emit({ kind: "progress", done: Number(m[1]), total: Number(m[2]) });
+        else if ((m = /^\[[\w-]+\] ([^:]{1,80}):/.exec(line))) emit({ kind: "company", name: m[1] });
+        else if (/^scan: retrying/.test(line)) emit({ kind: "step", label: "Trying a few sites again…" });
+      }
+    });
+    child.on("error", (e) => reject(e));
+    child.on("close", (code) => {
+      if (stopped) return resolve({ stopped: true });
+      let r = null;
+      try { r = JSON.parse(out.trim().split("\n").pop() || ""); } catch { /* no receipt */ }
+      if (!r) {
+        const why = err.split("\n").map((l) => l.trim()).filter(Boolean).reverse().find((l) => /^(Error|Fatal)/.test(l));
+        return reject(new Error(why ? why.replace(/^(Error|Fatal):\s*/, "") : `The scan stopped (code ${code}).`));
+      }
+      resolve({
+        scanned: r.scanned ?? 0, found: r.found ?? 0, filtered: r.filtered ?? 0, duplicates: r.duplicates ?? 0,
+        added: r.added ?? 0, addedUrls: r.added_urls ?? [], failed: (r.failed_boards ?? []).map((b) => b.company),
+        skipped: r.skipped ?? 0,
+      });
+    });
+  });
+}
+
+/* ── A job description file ────────────────────────────────────────────── */
+
+// The text of a .pdf, .docx, .md or .txt job description, read by career-ops' own
+// reader. Nothing is saved; the text goes back to the screen for the person to check.
+async function readJd(a) {
+  const name = String(a.name ?? "");
+  const bytes = new Uint8Array(Buffer.from(String(a.base64 ?? ""), "base64"));
+  const { extractJdFile } = await load("web/src/lib/jd-extract.mjs");
+  return extractJdFile(bytes, name, { pdf: { script: path.join(here, "jd-pdf-text.mjs") } });
+}

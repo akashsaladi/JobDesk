@@ -77,7 +77,9 @@
       "../engine/tracker.mjs": "engine/tracker.mjs",
       "../engine/deadline-ext.mjs": "engine/deadline-ext.mjs",
       "../engine/apply.mjs": "engine/apply.mjs",
-      "../engine/haveloc.mjs": "engine/haveloc.mjs"
+      "../engine/haveloc.mjs": "engine/haveloc.mjs",
+      "../engine/find.mjs": "engine/find.mjs",
+      "../engine/jd-pdf-text.mjs": "engine/jd-pdf-text.mjs"
     },
     "icon": [
       "icons/32x32.png",

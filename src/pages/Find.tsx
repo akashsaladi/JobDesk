@@ -1,31 +1,27 @@
-// Find jobs: the inbox of new openings, a free scan of company career pages,
-// and two ways in from outside (a LinkedIn job-alert email, or any job link).
+// Find jobs: the inbox of new openings, two free scans (the companies you follow,
+// and the big job sites), and ways in from outside (a LinkedIn job-alert email, or one job).
 import { useMemo, useRef, useState } from "react";
 import { Icon } from "../icons";
 import { useApp, reportNum, type InboxJob } from "../state";
-import { call, run } from "../engine";
+import { call } from "../engine";
 import { startRun } from "../runs";
 import { notify, fail } from "../ui/notify";
 import { Dialog, Empty, companyMark } from "../ui/bits";
 import { colorsFor } from "../state";
 import { JobLink } from "../ui/JobLink";
 import { InboxList } from "./tracker/InboxList";
+import { FindScan } from "../ui/FindScan";
 import { Field, rules, useForm } from "../ui/form";
 import { HavelocCard, fitInput } from "../haveloc";
-
-type Offer = { url: string; company: string; title: string; location: string; postedAt: string; ats: string; source: string };
-type Scan = { state: "idle" | "running" | "done"; board: string; scanned: number; total: number; found: Offer[]; error?: string; cancel?: () => void };
 
 export default function Find() {
   const { person, data, refresh, go } = useApp();
   const [q, setQ] = useState("");
-  const [scan, setScan] = useState<Scan>({ state: "idle", board: "", scanned: 0, total: 0, found: [] });
   const [paste, setPaste] = useState(false);
   const inbox = useMemo(() => {
     const s = q.trim().toLowerCase();
     return data.inbox.filter((j) => !j.done && (!s || `${j.company} ${j.role} ${j.location ?? ""}`.toLowerCase().includes(s)));
   }, [data.inbox, q]);
-  const known = useMemo(() => new Set([...data.inbox.map((j) => j.url), ...data.applications.map((a) => a.url)]), [data]);
 
   // A Haveloc job is checked against its saved posting: its page needs a sign-in.
   const check = async (url: string, label: string) => startRun({
@@ -47,73 +43,18 @@ export default function Find() {
     } catch (e) { fail("Could not skip that job", e); }
   };
 
-  const startScan = async () => {
-    setScan({ state: "running", board: "Starting…", scanned: 0, total: 0, found: [] });
-    try {
-      const h = await run(person, "explore", {}, (ev: any) => {
-        if (ev.kind === "progress") setScan((s) => ({ ...s, board: ev.ats, scanned: ev.scanned, total: ev.total }));
-        else if (ev.kind === "atsStart") setScan((s) => ({ ...s, board: ev.ats }));
-        else if (ev.kind === "offer") setScan((s) => ({ ...s, found: [...s.found, ev.offer] }));
-        else if (ev.kind === "error") setScan((s) => ({ ...s, error: ev.message }));
-        else if (ev.kind === "done") setScan((s) => ({ ...s, found: ev.offers ?? s.found }));
-      });
-      setScan((s) => ({ ...s, cancel: h.cancel }));
-      const r = await h.done;
-      setScan((s) => ({ ...s, state: "done", cancel: undefined, error: r.status >= 400 ? (s.error ?? "The scan could not start.") : s.error }));
-    } catch (e) {
-      setScan((s) => ({ ...s, state: "done", error: e instanceof Error ? e.message : String(e) }));
-    }
-  };
-  const fresh = scan.found.filter((o) => !known.has(o.url));
-  const addAll = async () => {
-    try {
-      const r = await call<{ added: number }>(person, "explore/add", { method: "POST", body: { offers: fresh } });
-      await refresh();
-      notify({ type: "ok", title: `Added ${r.added} jobs to your inbox`, dur: 6000 });
-      setScan({ state: "idle", board: "", scanned: 0, total: 0, found: [] });
-    } catch (e) { fail("Could not add the jobs", e); }
-  };
-
   return (
     <div className="page on">
       <div className="row between">
         <div><h1>Find jobs</h1><p className="lead">New openings that match you. Check one to see how well you fit.</p></div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn" onClick={() => setPaste(true)}><Icon name="mail" size="sm" />Paste a job alert</button>
-          {scan.state === "running"
-            ? <button className="btn" onClick={() => scan.cancel?.()}><Icon name="x" size="sm" />Stop scan</button>
-            : <button className="btn primary pill" onClick={startScan}>Scan company pages<span className="arr"><Icon name="scan" size="sm" /></span></button>}
         </div>
       </div>
 
       <HavelocCard />
 
-      {scan.state !== "idle" && (
-        <div className="card fade-in" style={{ marginBottom: 16 }}>
-          <div className="row between">
-            <div>
-              <h2 style={{ margin: 0 }}>{scan.state === "running" ? "Scanning company career pages…" : `Scan finished: ${fresh.length} new ${fresh.length === 1 ? "job" : "jobs"}`}</h2>
-              <div className="small">{scan.state === "running" ? `${scan.board}${scan.total ? ` · ${scan.scanned} of ${scan.total} companies` : ""} · ${scan.found.length} found so far · free, uses no AI` : scan.error ? scan.error : "Only jobs you have not seen before are shown."}</div>
-            </div>
-            {scan.state === "done" && <div className="row" style={{ gap: 8 }}>
-              <button className="btn ghost" onClick={() => setScan({ state: "idle", board: "", scanned: 0, total: 0, found: [] })}>Close</button>
-              {fresh.length > 0 && <button className="btn primary" onClick={addAll}>Add all to inbox</button>}
-            </div>}
-          </div>
-          {scan.state === "running" && <div className="bar" style={{ margin: "12px 0 0" }}><b style={{ width: `${scan.total ? Math.round((100 * scan.scanned) / scan.total) : 6}%`, transition: "width .4s" }} /></div>}
-          {scan.state === "done" && fresh.length > 0 && (
-            <div className="list" style={{ marginTop: 12, maxHeight: 300, overflowY: "auto" }}>
-              {fresh.slice(0, 200).map((o) => (
-                <div key={o.url} className="item act">
-                  <Mark name={o.company} />
-                  <div style={{ minWidth: 0 }}><div className="t">{o.title}</div><div className="s">{o.company}{o.location ? ` · ${o.location}` : ""}{o.postedAt ? ` · ${o.postedAt}` : ""}</div></div>
-                  <button className="btn ghost" onClick={() => check(o.url, o.company)}>Check fit</button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      <FindScan onCheck={check} />
 
       <div className="row between" style={{ margin: "6px 0 12px" }}>
         <h2 style={{ margin: 0 }}>Inbox <span className="small">{inbox.length}</span></h2>
@@ -121,14 +62,14 @@ export default function Find() {
       </div>
       {inbox.length === 0
         ? <Empty icon="inbox" title={data.inbox.some((j) => !j.done) ? "No jobs match" : "Your inbox is empty"}>
-            <p className="small">Scan company pages, paste a LinkedIn job alert, or paste one link below.</p>
+            <p className="small">Scan the companies you follow, search the big job sites, paste a LinkedIn job alert, or check one job below.</p>
           </Empty>
         : <InboxList jobs={inbox} onCheck={check} onSkip={skip} />}
 
       <div className="card" style={{ marginTop: 22 }}>
         <h2>Where jobs come from</h2>
         <div className="grid wide">
-          <Source icon="building" title="Company career pages" text="Job Desk reads the career pages of the companies in your list. It is free and uses no AI." />
+          <Source icon="building" title="Company career pages" text="Job Desk reads the career pages of the companies you follow, and searches the big job sites for the job titles you want. It is free and uses no AI." />
           <Source icon="mail" title="Job alert emails" text="Turn on job alerts in LinkedIn, Naukri or Indeed. Open an alert email, select all, copy, and paste it here." />
           <Source icon="link" title="Any job link" text="Found a job somewhere else? Paste its link to check your fit." />
         </div>

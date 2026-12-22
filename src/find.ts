@@ -1,0 +1,41 @@
+// Finding jobs: typed calls to the engine's find steps (engine/find.mjs).
+import { latex, latexNow } from "./engine";
+
+/** What a scan of public job sites looks for (career-ops' explore filters). */
+export type SearchWords = {
+  positive: string[]; negative: string[]; allow: string[]; block: string[]; blockHard: string[]; alwaysAllow: string[];
+  sinceDays: number; ats: string[]; limitPerAts: number;
+};
+export type Followed = { index: number; name: string; url: string; provider: string; on: boolean };
+export type BoardId = "internshala" | "instahyre" | "wellfound";
+export type FollowList = {
+  file: string; missing: boolean; companies: Followed[]; boards: Followed[];
+  india: Record<BoardId, { name: string; present: boolean; on: boolean }>;
+};
+export type LookupHit = { name: string; url: string; ats: string; jobs: number | null };
+export type ScanResult = {
+  stopped?: boolean; scanned: number; found: number; filtered: number; duplicates: number;
+  added: number; addedUrls: string[]; failed: string[]; skipped: number;
+};
+export type ScanEvent =
+  | { kind: "start"; total: number } | { kind: "progress"; done: number; total: number }
+  | { kind: "company"; name: string } | { kind: "step"; label: string };
+
+export const searchWords = (person: string) => latexNow<{ filters: SearchWords; seededFrom: string[] }>(person, { action: "find-search" });
+export const followList = (person: string) => latexNow<FollowList>(person, { action: "find-list" });
+export const lookupCompany = (person: string, query: string) => latexNow<{ kind: "name" | "link"; name: string; hits: LookupHit[] }>(person, { action: "find-lookup", query });
+export const addCompany = (person: string, name: string, url: string) => latexNow<FollowList & { already?: boolean }>(person, { action: "find-add", name, url });
+export const setFollowed = (person: string, list: "tracked_companies" | "job_boards", f: Followed, on: boolean) =>
+  latexNow<FollowList>(person, { action: "find-toggle", list, index: f.index, name: f.name, on });
+export const unfollow = (person: string, list: "tracked_companies" | "job_boards", f: Followed) =>
+  latexNow<FollowList>(person, { action: "find-remove", list, index: f.index, name: f.name });
+export const setBoard = (person: string, id: BoardId, on: boolean) => latexNow<FollowList>(person, { action: "find-board", id, on });
+export const readJdFile = (person: string, name: string, base64: string) =>
+  latexNow<{ ok: true; text: string } | { ok: false; error: string }>(person, { action: "find-read-jd", name, base64 });
+
+/** Scan the companies and job sites a person follows. New jobs go straight to their inbox. */
+export const scanFollowed = (person: string, since: number, onEvent: (e: ScanEvent) => void) =>
+  latex<ScanResult>(person, { action: "find-scan", since }, onEvent as never);
+
+/** A list typed as "a, b; c" or one per line. */
+export const words = (s: string) => [...new Set(s.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean))];

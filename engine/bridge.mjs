@@ -89,6 +89,7 @@ async function callLatex(msg) {
     else if (String(a.action).startsWith("kit-")) json = await (await import("./interview.mjs")).handle(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
     else if (a.action === "apply") json = await (await import("./apply.mjs")).act(a);
     else if (a.action === "haveloc") json = await (await import("./haveloc.mjs")).run(a);
+    else if (a.action?.startsWith("find-")) json = await (await import("./find.mjs")).act(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
     else throw new Error("unknown latex action");
     out({ id, status: 200, json });
   } catch (e) {
