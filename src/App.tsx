@@ -8,6 +8,7 @@ import { Avatar } from "./ui/bits";
 import { Bell, Drawer, Notifications } from "./ui/notify";
 import { useRuns } from "./runs";
 import { PdfReaderHost, closePdf } from "./ui/PdfReader";
+import { HavelocAuto } from "./haveloc";
 import Home from "./pages/Home";
 import Jobs from "./pages/Jobs";
 import Job from "./pages/Job";
@@ -75,6 +76,7 @@ export default function App() {
       </section>
       <Drawer open={drawer} onClose={() => setDrawer(false)} />
       <Notifications />
+      <HavelocAuto />
       {palette && <Palette onClose={() => setPalette(false)} go={(p) => { setPalette(false); go(p); }} />}
     </div>
   );

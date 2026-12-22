@@ -11,6 +11,7 @@ import { colorsFor } from "../state";
 import { JobLink } from "../ui/JobLink";
 import { InboxList } from "./tracker/InboxList";
 import { Field, rules, useForm } from "../ui/form";
+import { HavelocCard, fitInput, isHaveloc, openHaveloc } from "../haveloc";
 
 type Offer = { url: string; company: string; title: string; location: string; postedAt: string; ats: string; source: string };
 type Scan = { state: "idle" | "running" | "done"; board: string; scanned: number; total: number; found: Offer[]; error?: string; cancel?: () => void };
@@ -26,8 +27,9 @@ export default function Find() {
   }, [data.inbox, q]);
   const known = useMemo(() => new Set([...data.inbox.map((j) => j.url), ...data.applications.map((a) => a.url)]), [data]);
 
-  const check = (url: string, label: string) => startRun({
-    person, kind: "evaluate", input: url, label,
+  // A Haveloc job is checked against its saved posting: its page needs a sign-in.
+  const check = async (url: string, label: string) => startRun({
+    person, kind: "evaluate", input: await fitInput(person, url), label,
     onDone: () => refresh(),
     actions: (r) => [{
       label: "Open the job", primary: true, run: () => {
@@ -84,6 +86,8 @@ export default function Find() {
         </div>
       </div>
 
+      <HavelocCard />
+
       {scan.state !== "idle" && (
         <div className="card fade-in" style={{ marginBottom: 16 }}>
           <div className="row between">
@@ -120,6 +124,22 @@ export default function Find() {
             <p className="small">Scan company pages, paste a LinkedIn job alert, or paste one link below.</p>
           </Empty>
         : <InboxList jobs={inbox} onCheck={check} onSkip={skip} />}
+        : <div className="list">
+            {inbox.slice(0, 300).map((j) => (
+              <div key={j.url} className="item act">
+                <Mark name={j.company} />
+                <div style={{ minWidth: 0 }}>
+                  <div className="t">{j.role}</div>
+                  <div className="s">{j.company}{j.location ? ` · ${j.location}` : ""}{j.compensation ? ` · ${j.compensation}` : ""}{j.postedAt ? ` · ${j.postedAt}` : ""}</div>
+                </div>
+                <div className="row" style={{ gap: 4 }}>
+                  <button className="btn ghost" title="Open the posting" onClick={() => (isHaveloc(j.url) ? openHaveloc(person, j.url) : openUrl(j.url))}><Icon name="ext" size="sm" /></button>
+                  <button className="btn ghost" title="Not interested" onClick={() => skip(j)}><Icon name="x" size="sm" /></button>
+                  <button className="btn" onClick={() => check(j.url, j.company)}>Check fit</button>
+                </div>
+              </div>
+            ))}
+          </div>}
 
       <div className="card" style={{ marginTop: 22 }}>
         <h2>Where jobs come from</h2>

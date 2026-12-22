@@ -8,6 +8,7 @@ import { call } from "../engine";
 import { useApp, store } from "../state";
 import { Appearance, REPO } from "../App";
 import { notify, fail } from "../ui/notify";
+import { HavelocAdvanced } from "../haveloc";
 
 type Cli = { id: string; name: string; installed: boolean; path?: string };
 
@@ -67,6 +68,8 @@ export default function Settings() {
         <h2>Engine</h2>
         <div className="setting"><div><b>career-ops folder</b><span className="small" style={{ overflowWrap: "anywhere" }}>{root}{engineVer ? ` · version ${engineVer}` : ""}</span></div><button className="btn" onClick={changeRoot}>Change</button></div>
       </div>
+
+      <HavelocAdvanced />
 
       <div className="card">
         <h2>About</h2>
