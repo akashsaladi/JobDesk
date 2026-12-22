@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { startRun, runEnded, useRuns, type Run } from "./runs";
 import { store } from "./state";
 import type { NoteAction } from "./ui/notify";
+import { fitInput } from "./haveloc";
 
 export type ShortJob = { url: string; company: string; role: string };
 export type QueueItem = ShortJob & { state: "waiting" | "running" | "done" | "failed" | "stopped" };
@@ -69,7 +70,7 @@ export async function startQueue(person: string, jobs: ShortJob[], o: { onDone: 
     if (i < 0 || queue.stopping) break;
     const job = queue.items[i];
     setItem(i, "running");
-    const id = startRun({ person, kind: "evaluate", input: job.url, label: job.company, onDone: o.onDone, actions: o.actions });
+    const id = startRun({ person, kind: "evaluate", input: await fitInput(person, job.url), label: job.company, onDone: o.onDone, actions: o.actions });
     patch({ runId: id });
     const r = await runEnded(id);
     const state = r?.state === "done" ? "done" : r?.state === "stopped" ? "stopped" : "failed";

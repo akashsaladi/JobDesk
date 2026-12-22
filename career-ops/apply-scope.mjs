@@ -108,6 +108,13 @@ export const HEADED_APPLY_LAUNCH = freshLaunchOptions({
   args: withWindowPosition(['--window-position=-3200,-3200', '--window-size=1280,940']),
 });
 
+// Microsoft Edge, for a machine without Google Chrome. Same flags, its own channel.
+export const EDGE_HEADED_LAUNCH = freshLaunchOptions({
+  channel: 'msedge',
+  headless: false,
+  args: withWindowPosition(['--window-position=-3200,-3200', '--window-size=1280,940']),
+});
+
 export const BUNDLED_HEADED_LAUNCH = freshLaunchOptions({
   headless: false,
   args: withWindowPosition(['--window-position=-3200,-3200', '--window-size=1280,940']),

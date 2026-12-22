@@ -131,7 +131,7 @@ test('allowed roots are this checkout and the configured data root only', async 
 });
 
 test('freshLaunchOptions starts a new browser and refuses an attached one', async () => {
-  const { freshLaunchOptions, ApplyScopeError, HEADED_APPLY_LAUNCH, BUNDLED_HEADED_LAUNCH, defaultLaunchOptions } = await import('../apply-scope.mjs');
+  const { freshLaunchOptions, ApplyScopeError, HEADED_APPLY_LAUNCH, EDGE_HEADED_LAUNCH, BUNDLED_HEADED_LAUNCH, defaultLaunchOptions } = await import('../apply-scope.mjs');
   const { chromiumSandboxStatus } = await import('../lib/browser-launch.mjs');
   const fresh = freshLaunchOptions({ headless: false });
   assert.deepEqual(fresh, { chromiumSandbox: chromiumSandboxStatus().enabled, headless: false });
@@ -164,6 +164,14 @@ test('freshLaunchOptions starts a new browser and refuses an attached one', asyn
   assert.equal(HEADED_APPLY_LAUNCH.headless, false);
   assert.equal(JSON.stringify(HEADED_APPLY_LAUNCH).includes('remote-debugging'), false);
   assert.equal(Object.hasOwn(HEADED_APPLY_LAUNCH, 'userDataDir'), false);
+
+  // Edge is the fallback on a machine without Chrome: its own channel, the same
+  // sandbox rule, and nothing that attaches to the user's own browser.
+  assert.equal(EDGE_HEADED_LAUNCH.channel, 'msedge');
+  assert.equal(EDGE_HEADED_LAUNCH.headless, false);
+  assert.equal(EDGE_HEADED_LAUNCH.chromiumSandbox, chromiumSandboxStatus({ channel: 'msedge' }).enabled);
+  assert.equal(JSON.stringify(EDGE_HEADED_LAUNCH).includes('remote-debugging'), false);
+  assert.equal(Object.hasOwn(EDGE_HEADED_LAUNCH, 'userDataDir'), false);
 });
 
 test('locateApplyReport reads a report inside the data root and refuses another install', async () => {

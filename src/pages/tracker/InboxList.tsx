@@ -8,6 +8,7 @@ import { useRuns } from "../../runs";
 import { companyMark } from "../../ui/bits";
 import { trackerNow, type Fit, type FitResult } from "../../tracker";
 import { useShortlist, toggleShort, addShort, dropShort, useQueue, startQueue, stopQueue, clearQueue } from "../../queue";
+import { isHaveloc, openHaveloc } from "../../haveloc";
 import "./tracker.css";
 
 const fitCache = new Map<string, { sig: string; r: FitResult }>();
@@ -140,7 +141,7 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
               <div className="row" style={{ gap: 4 }}>
                 {lab && <span className={`chip plain ${lab[1]}`} title={`${f!.reason}. A quick match on title, place and pay, without AI.`}>{lab[0]}</span>}
                 <button className={`btn ghost tk-star${on ? " on" : ""}`} title={on ? "Remove from the shortlist" : "Add to the shortlist"} aria-pressed={on} disabled={busy} onClick={() => toggleShort(person, j)}><Icon name="star" size="sm" /></button>
-                <button className="btn ghost" title="Open the posting" onClick={() => openUrl(j.url)}><Icon name="ext" size="sm" /></button>
+                <button className="btn ghost" title="Open the posting" onClick={() => (isHaveloc(j.url) ? openHaveloc(person, j.url) : openUrl(j.url))}><Icon name="ext" size="sm" /></button>
                 <button className="btn ghost" title="Not interested" onClick={() => onSkip(j)}><Icon name="x" size="sm" /></button>
                 <button className="btn" disabled={busy} onClick={() => onCheck(j.url, j.company)}>{busy ? "In the queue" : "Check fit"}</button>
               </div>

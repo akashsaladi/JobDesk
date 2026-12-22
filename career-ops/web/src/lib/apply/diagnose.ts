@@ -34,34 +34,16 @@ export function statusBlock(status: number | null | undefined, headers: Record<s
 
 const CONSENT_ROOTS =
   '#onetrust-banner-sdk, #CybotCookiebotDialog, #truste-consent-track, .qc-cmp2-container, #usercentrics-root, [id*="cookie" i][class*="banner" i], [class*="cookie-consent" i], [aria-label*="cookie" i]';
-const CONSENT_BUTTONS = [
-  "#onetrust-accept-btn-handler",
-  "#onetrust-button-accept-all",
-  "#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll",
-  "#CybotCookiebotDialogBodyButtonAccept",
-  '.qc-cmp2-button[mode="primary"]',
-  "#truste-consent-button",
-];
-
-/** Auto-dismiss a cookie/consent overlay that covers the form (it only HIDES the
- *  form, it's never a hard block). Tries vendor buttons, then a generic accept. */
-export async function dismissConsent(page: Page): Promise<ApplyIssue[]> {
+/** Note a cookie/consent banner over the form. Its answer is the user's to give,
+ *  so nothing here clicks it, not even "Reject all": the banner stays for the user
+ *  to answer on the real form. Typing into fields does not need it gone; a box or
+ *  menu it covers is reported by the fill read-back and left for the user. */
+export async function noteConsentBanner(page: Page): Promise<ApplyIssue[]> {
   try {
     const root = page.locator(CONSENT_ROOTS).first();
     if (!(await root.count().catch(() => 0))) return [];
     if (!(await root.isVisible().catch(() => false))) return [];
-    for (const sel of CONSENT_BUTTONS) {
-      const b = page.locator(sel).first();
-      if ((await b.count().catch(() => 0)) && (await b.isVisible().catch(() => false))) {
-        await b.click({ timeout: 2000 }).catch(() => {});
-        return [{ level: "info", code: "consent-dismissed", message: "Dismissed a cookie banner to reach the form." }];
-      }
-    }
-    const g = page.getByRole("button", { name: /^(accept|allow|agree|got it|i agree|accept all)/i }).first();
-    if (await g.count().catch(() => 0)) {
-      await g.click({ timeout: 2000 }).catch(() => {});
-      return [{ level: "info", code: "consent-dismissed", message: "Dismissed a cookie banner to reach the form." }];
-    }
+    return [{ level: "info", code: "consent-banner", message: "This page shows a cookie banner. It was left for you: choose your cookie setting on the real form." }];
   } catch {
     /* never let consent handling break the open */
   }

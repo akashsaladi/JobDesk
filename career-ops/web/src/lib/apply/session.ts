@@ -5,11 +5,12 @@ import { chromium, type Browser, type BrowserContext, type Page, type Frame, typ
 import { resolveCodeRoot, resolveRootScript } from "@/lib/core/code-root.mjs";
 import { extractForm, type ApplyField, type ExtractedForm } from "./extract";
 import { parseGreenhouse, fetchGreenhouseSchema } from "./greenhouse";
-import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, classifyEmpty, captchaWarning, multiStepInfo, verifyFill, LOGIN_WALL_MESSAGE, type ApplyIssue } from "./diagnose";
+import { statusBlock, noteConsentBanner, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, classifyEmpty, captchaWarning, multiStepInfo, verifyFill, LOGIN_WALL_MESSAGE, type ApplyIssue } from "./diagnose";
 import { interpretFormWithAgent, type AgentInterpretation } from "./agent-interpret";
 import { pickComboboxOption } from "./option-match.mjs";
 import { checkboxOptionWanted, checkboxSelections, confirmCheckbox } from "./checkbox-options.mjs";
 import { isResumeLabel } from "./resume-label.mjs";
+import { sensitiveCategory } from "./sensitive-questions.mjs";
 import { cvUploadFile } from "./upload-name.mjs";
 import { resolveCli } from "../clis";
 import { fencingReport } from "../cli-fencing.mjs";
@@ -19,6 +20,7 @@ import { unsupportedAtsMessage, unsupportedInAppAts } from "./unsupported-ats.mj
 import { readHandoffHosts } from "./handoff-hosts.mjs";
 
 type ApplyLaunch = { headless?: boolean; channel?: string; args?: string[] };
+type ApplyLaunchSet = { HEADED_APPLY_LAUNCH: ApplyLaunch; EDGE_HEADED_LAUNCH?: ApplyLaunch; BUNDLED_HEADED_LAUNCH: ApplyLaunch };
 
 /** A core script (`apply-scope`, `lib/egress-proxy`) by its root-relative name. */
 function rootScriptFile(name: string): string {
@@ -35,9 +37,9 @@ function rootScriptFile(name: string): string {
   return candidates.find((file) => existsSync(file)) || candidates[0];
 }
 
-async function applyLaunch(): Promise<{ HEADED_APPLY_LAUNCH: ApplyLaunch; BUNDLED_HEADED_LAUNCH: ApplyLaunch }> {
+async function applyLaunch(): Promise<ApplyLaunchSet> {
   const file = rootScriptFile("apply-scope");
-  return import(/* webpackIgnore: true */ pathToFileURL(file).href) as Promise<{ HEADED_APPLY_LAUNCH: ApplyLaunch; BUNDLED_HEADED_LAUNCH: ApplyLaunch }>;
+  return import(/* webpackIgnore: true */ pathToFileURL(file).href) as Promise<ApplyLaunchSet>;
 }
 
 type EgressLaunch = ApplyLaunch & { proxy?: { server: string; bypass?: string } };
@@ -197,19 +199,21 @@ const SESSIONS: Map<string, Session> = (globalThis.__coApplySessions ??= new Map
 async function headedBrowser(): Promise<Browser> {
   const b = globalThis.__coHeadedBrowser;
   if (b && b.isConnected()) return b;
-  const { HEADED_APPLY_LAUNCH, BUNDLED_HEADED_LAUNCH } = await applyLaunch();
-  let nb: Browser;
-  try {
-    nb = await chromium.launch(await withEgressFilter(HEADED_APPLY_LAUNCH));
-  } catch {
-    // No system Google Chrome → fall back to Playwright's bundled Chromium if
-    // present; otherwise a clear, actionable error.
+  const { HEADED_APPLY_LAUNCH, EDGE_HEADED_LAUNCH, BUNDLED_HEADED_LAUNCH } = await applyLaunch();
+  // The installed Google Chrome first, then Microsoft Edge (on every Windows 10
+  // and 11 machine, and kept patched by its own updater), then Playwright's
+  // bundled Chromium if present; otherwise a clear, actionable error.
+  let nb: Browser | undefined;
+  for (const launch of [HEADED_APPLY_LAUNCH, EDGE_HEADED_LAUNCH, BUNDLED_HEADED_LAUNCH]) {
+    if (!launch) continue;
     try {
-      nb = await chromium.launch(await withEgressFilter(BUNDLED_HEADED_LAUNCH));
+      nb = await chromium.launch(await withEgressFilter(launch));
+      break;
     } catch {
-      throw new Error("The apply feature needs Google Chrome. Install Chrome (or run: npx playwright install chromium) and try again.");
+      /* not installed here: try the next one */
     }
   }
+  if (!nb) throw new Error("The apply feature needs Google Chrome or Microsoft Edge. Install one of them (or run: npx playwright install chromium) and try again.");
   globalThis.__coHeadedBrowser = nb;
   return nb;
 }
@@ -315,8 +319,8 @@ export async function openSession(url: string, cliId?: string, forceAgent?: bool
   const sBlock = statusBlock(resp?.status(), resp ? resp.headers() : {});
   if (sBlock) return abort(sBlock.message);
 
-  // 2) Clear any cookie/consent overlay that hides the form (never a hard block).
-  const consentIssues = await dismissConsent(page);
+  // 2) A cookie/consent banner is the user's to answer: note it, never click it.
+  const consentIssues = await noteConsentBanner(page);
 
   // 3) Wait for real form controls to render (SPA hydrate) in ANY frame (embedded
   //    forms), then settle. More reliable than a fixed sleep.
@@ -647,7 +651,7 @@ export async function fillSession(
     // Defense-in-depth: NEVER auto-tick a legal consent/agreement checkbox — the
     // human must affirmatively accept. (The planner already flags these
     // needs_confirmation; this guarantees it even if it slips.)
-    if (meta.type === "checkbox" && /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(meta.label || "")) {
+    if (meta.type === "checkbox" && (sensitiveCategory(meta.label) === "consent" || /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(meta.label || ""))) {
       steps.push({ fieldId: fid, label: `${meta.label} — you confirm`, ok: false, thumb: undefined });
       continue;
     }
@@ -684,7 +688,7 @@ export async function fillSession(
         });
       } else if (meta.type === "checkbox" && meta.options?.length) {
         const wanted = checkboxSelections(value, meta.options);
-        const consent = (label: string) => /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(label);
+        const consent = (label: string) => sensitiveCategory(label) === "consent" || /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(label);
         const boxes = s.frame.locator(`[data-co-field="${cssAttr(fid)}"]`);
         const count = await boxes.count();
         let checked = 0;
