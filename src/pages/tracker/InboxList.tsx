@@ -5,6 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Icon } from "../../icons";
 import { useApp, reportNum, colorsFor, store, dataRootOf, type InboxJob } from "../../state";
 import { openFile } from "../../ui/PdfReader";
+import { fail } from "../../ui/notify";
 import { useRuns } from "../../runs";
 import { companyMark } from "../../ui/bits";
 import { trackerNow, type Fit, type FitResult } from "../../tracker";
@@ -114,6 +115,13 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
   };
   const checkAll = () => startQueue(person, short, { onDone: () => refresh(), actions: (r) => [{ label: "Open the job", primary: true, run: () => openReport(r.reportN) }] });
 
+  // Haveloc jobs open in the Haveloc window (signed in there); others in the browser.
+  const openJob = (j: InboxJob) => {
+    if (j.url.startsWith("local:jds/")) openFile(`${dataRootOf(root, person)}\\jds\\${j.url.slice(10)}`, j.role || j.company);
+    else if (isHaveloc(j.url)) openHaveloc(person, j.url);
+    else openUrl(j.url).catch((e) => fail("Could not open the posting", e));
+  };
+
   const done = queue ? queue.items.filter((x) => x.state === "done").length : 0;
   const failed = queue ? queue.items.filter((x) => x.state === "failed").length : 0;
   const cur = queue?.items.find((x) => x.state === "running");
@@ -194,7 +202,7 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
             <div key={j.url} className={`item act${closed ? " tk-closed" : ""}${i === closedFrom && i > 0 ? " tk-closed-first" : ""}`}>
               <Mark name={j.company} />
               <div style={{ minWidth: 0 }}>
-                <div className="t">{j.role}</div>
+                <button className="t tk-open" title={j.url.startsWith("local:jds/") ? "Read the saved job description" : "Open the posting"} onClick={() => openJob(j)}>{j.role}</button>
                 <div className="s">{j.company}{j.location ? ` · ${j.location}` : ""}{j.compensation ? ` · ${j.compensation}` : ""}{j.postedAt ? ` · ${j.postedAt}` : ""}</div>
               </div>
               <div className="row" style={{ gap: 4 }}>
@@ -204,8 +212,8 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
                 {!closed && lab && <span className={`chip plain ${lab[1]}`} title={`${f!.reason}. A quick match on title, place and pay, without AI.`}>{lab[0]}</span>}
                 {!closed && <button className={`btn ghost tk-star${on ? " on" : ""}`} title={on ? "Remove from the shortlist" : "Add to the shortlist"} aria-pressed={on} disabled={busy} onClick={() => toggleShort(person, j)}><Icon name="star" size="sm" /></button>}
                 {j.url.startsWith("local:jds/")
-                  ? <button className="btn ghost" title="Read the saved job description" onClick={() => openFile(`${dataRootOf(root, person)}\\jds\\${j.url.slice(10)}`, j.role || j.company)}><Icon name="doc" size="sm" /></button>
-                  : <button className="btn ghost" title="Open the posting" onClick={() => (isHaveloc(j.url) ? openHaveloc(person, j.url) : openUrl(j.url))}><Icon name="ext" size="sm" /></button>}
+                  ? <button className="btn ghost" title="Read the saved job description" onClick={() => openJob(j)}><Icon name="doc" size="sm" /></button>
+                  : <button className="btn ghost" title="Open the posting" onClick={() => openJob(j)}><Icon name="ext" size="sm" /></button>}
                 <button className="btn ghost" title="Not interested" onClick={() => onSkip(j)}><Icon name="x" size="sm" /></button>
                 <button className={`btn${closed ? " ghost" : ""}`} disabled={busy} title={closed ? "Applications have closed, but you can still check it" : undefined} onClick={() => onCheck(j.url, j.company)}>{busy ? "In the queue" : "Check fit"}</button>
               </div>

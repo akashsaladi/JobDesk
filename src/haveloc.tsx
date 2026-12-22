@@ -52,8 +52,7 @@ export const isHaveloc = (url: string) => {
 /** Show the Haveloc window, for signing in or to look at a job there. */
 export async function openHaveloc(person: string, url?: string) {
   try {
-    await invoke<Opened>("haveloc_open", { person, show: true });
-    if (url) invoke("haveloc_read", { url }).catch(() => {});
+    await invoke<Opened>("haveloc_open", { person, show: true, url: url ?? null });
   } catch (e) { fail("Could not open Haveloc", e); }
 }
 

@@ -47,16 +47,24 @@ pub struct Opened {
     existed: bool,
 }
 
-/// Open (or show) the Haveloc window on the eligible-jobs list. `show: false` opens it
-/// hidden, for a sync.
+/// Open (or show) the Haveloc window on the eligible-jobs list, or on `url` (a job's
+/// Haveloc page) if given. `show: false` opens it hidden, for a sync.
 #[tauri::command]
-pub async fn haveloc_open(app: AppHandle, person: String, show: bool) -> Result<Opened, String> {
+pub async fn haveloc_open(app: AppHandle, person: String, show: bool, url: Option<String>) -> Result<Opened, String> {
     if !crate::valid_person(&person) {
         return Err("That person name is not valid.".into());
     }
     let base = base();
+    let target: Option<Url> = match url {
+        Some(u) if u.starts_with(&format!("{base}/")) => Some(u.parse().map_err(|_| "Bad Haveloc address.")?),
+        Some(_) => return Err("Job Desk only opens Haveloc pages here.".into()),
+        None => None,
+    };
     if let Some(w) = app.get_webview_window(LABEL) {
         if owner() == person {
+            if let Some(t) = target {
+                w.navigate(t).map_err(|e| e.to_string())?;
+            }
             if show {
                 let _ = w.show();
                 let _ = w.unminimize();
@@ -67,8 +75,11 @@ pub async fn haveloc_open(app: AppHandle, person: String, show: bool) -> Result<
         // Someone else's sign-in: their window closes, this person's opens.
         let _ = w.destroy();
     }
-    let url: Url = format!("{base}/jobs?jobView=eligible").parse().map_err(|_| "Bad Haveloc address.")?;
-    WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::External(url))
+    let start: Url = match target {
+        Some(t) => t,
+        None => format!("{base}/jobs?jobView=eligible").parse().map_err(|_| "Bad Haveloc address.")?,
+    };
+    let w = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::External(start))
         .title("Haveloc · Job Desk")
         .inner_size(1120.0, 800.0)
         .min_inner_size(640.0, 480.0)
@@ -76,6 +87,9 @@ pub async fn haveloc_open(app: AppHandle, person: String, show: bool) -> Result<
         .visible(show)
         .build()
         .map_err(|e| format!("Could not open Haveloc: {e}"))?;
+    if show {
+        let _ = w.set_focus();
+    }
     if let Ok(mut p) = PERSON.lock() {
         *p = person;
     }
