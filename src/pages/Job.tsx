@@ -11,6 +11,7 @@ import { Markdown } from "../ui/Markdown";
 import { notify, fail } from "../ui/notify";
 import { confetti, askForStarOnce } from "../ui/celebrate";
 import { CoverDialog, writeCover } from "../ui/CoverDialog";
+import { ResumeChecks } from "../ui/ResumeChecks";
 // pdf.js is large, so the preview loads only when a resume is shown.
 const PdfView = lazy(() => import("../ui/PdfView").then((m) => ({ default: m.PdfView })));
 
@@ -178,6 +179,7 @@ export default function Job({ n }: { n: string }) {
             {postUrl && <button className="btn full left" onClick={() => openUrl(postUrl)}><Icon name="ext" size="sm" />Open the posting</button>}
             {a.status === "Evaluated" && <button className="btn ghost full left" onClick={() => setDlg("skip")}><Icon name="x" size="sm" />Not for me</button>}
           </div>
+          <ResumeChecks person={person} report={rn} pdf={pdfPath} />
           {report && (
             <div className="card">
               <h2>Details</h2>
