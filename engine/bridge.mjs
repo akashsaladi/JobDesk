@@ -87,6 +87,7 @@ async function callLatex(msg) {
     else if (a.action === "profile") json = await (await import("./profile.mjs")).run(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
     else if (a.action === "tracker") json = await (await import("./tracker.mjs")).run(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
     else if (String(a.action).startsWith("kit-")) json = await (await import("./interview.mjs")).handle(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
+    else if (a.action === "apply") json = await (await import("./apply.mjs")).act(a);
     else throw new Error("unknown latex action");
     out({ id, status: 200, json });
   } catch (e) {
@@ -169,9 +170,14 @@ async function handle(msg) {
 // The app starts a fresh one on the next request. It never leaves while a job runs.
 // It says why first, so the app knows a request sent in that moment went unread and resends it.
 const IDLE_MS = Number(process.env.JOBDESK_ENGINE_IDLE_MS) || 180_000;
+// An open apply form window counts as use too: the person may still be checking it or
+// pressing Submit there, and leaving would close it. It holds for 30 minutes at most.
+const APPLY_HOLD_MS = Number(process.env.JOBDESK_APPLY_HOLD_MS) || 30 * 60_000;
+const applyOpen = () => [...(globalThis.__coApplySessions?.values() ?? [])].some((s) => { try { return !s.page.isClosed(); } catch { return false; } });
 let lastUse = Date.now();
 setInterval(() => {
-  if (running.size === 0 && Date.now() - lastUse > IDLE_MS) { out({ idle: true }); process.exit(0); }
+  const idle = Date.now() - lastUse;
+  if (running.size === 0 && idle > IDLE_MS && !(idle < APPLY_HOLD_MS && applyOpen())) { out({ idle: true }); process.exit(0); }
 }, 15_000).unref();
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });

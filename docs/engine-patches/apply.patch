@@ -1,0 +1,192 @@
+--- a/apply-scope.mjs
++++ b/apply-scope.mjs
+@@ -108,6 +108,13 @@
+   args: withWindowPosition(['--window-position=-3200,-3200', '--window-size=1280,940']),
+ });
+ 
++// Microsoft Edge, for a machine without Google Chrome. Same flags, its own channel.
++export const EDGE_HEADED_LAUNCH = freshLaunchOptions({
++  channel: 'msedge',
++  headless: false,
++  args: withWindowPosition(['--window-position=-3200,-3200', '--window-size=1280,940']),
++});
++
+ export const BUNDLED_HEADED_LAUNCH = freshLaunchOptions({
+   headless: false,
+   args: withWindowPosition(['--window-position=-3200,-3200', '--window-size=1280,940']),
+--- a/web/src/lib/apply/diagnose.ts
++++ b/web/src/lib/apply/diagnose.ts
+@@ -34,34 +34,16 @@
+ 
+ const CONSENT_ROOTS =
+   '#onetrust-banner-sdk, #CybotCookiebotDialog, #truste-consent-track, .qc-cmp2-container, #usercentrics-root, [id*="cookie" i][class*="banner" i], [class*="cookie-consent" i], [aria-label*="cookie" i]';
+-const CONSENT_BUTTONS = [
+-  "#onetrust-accept-btn-handler",
+-  "#onetrust-button-accept-all",
+-  "#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll",
+-  "#CybotCookiebotDialogBodyButtonAccept",
+-  '.qc-cmp2-button[mode="primary"]',
+-  "#truste-consent-button",
+-];
+-
+-/** Auto-dismiss a cookie/consent overlay that covers the form (it only HIDES the
+- *  form, it's never a hard block). Tries vendor buttons, then a generic accept. */
+-export async function dismissConsent(page: Page): Promise<ApplyIssue[]> {
++/** Note a cookie/consent banner over the form. Its answer is the user's to give,
++ *  so nothing here clicks it, not even "Reject all": the banner stays for the user
++ *  to answer on the real form. Typing into fields does not need it gone; a box or
++ *  menu it covers is reported by the fill read-back and left for the user. */
++export async function noteConsentBanner(page: Page): Promise<ApplyIssue[]> {
+   try {
+     const root = page.locator(CONSENT_ROOTS).first();
+     if (!(await root.count().catch(() => 0))) return [];
+     if (!(await root.isVisible().catch(() => false))) return [];
+-    for (const sel of CONSENT_BUTTONS) {
+-      const b = page.locator(sel).first();
+-      if ((await b.count().catch(() => 0)) && (await b.isVisible().catch(() => false))) {
+-        await b.click({ timeout: 2000 }).catch(() => {});
+-        return [{ level: "info", code: "consent-dismissed", message: "Dismissed a cookie banner to reach the form." }];
+-      }
+-    }
+-    const g = page.getByRole("button", { name: /^(accept|allow|agree|got it|i agree|accept all)/i }).first();
+-    if (await g.count().catch(() => 0)) {
+-      await g.click({ timeout: 2000 }).catch(() => {});
+-      return [{ level: "info", code: "consent-dismissed", message: "Dismissed a cookie banner to reach the form." }];
+-    }
++    return [{ level: "info", code: "consent-banner", message: "This page shows a cookie banner. It was left for you: choose your cookie setting on the real form." }];
+   } catch {
+     /* never let consent handling break the open */
+   }
+--- a/web/src/lib/apply/issue.ts
++++ b/web/src/lib/apply/issue.ts
+@@ -2,7 +2,7 @@
+ // interpreter hit, so the apply UI NEVER fails mute.
+ //   block = can't proceed (captcha / login wall / expired posting)
+ //   warn  = proceeded, but the user should look (unread field, validation error)
+-//   info  = FYI (we auto-dismissed a cookie banner)
++//   info  = FYI (a cookie banner was left for the user to answer)
+ export type ApplyIssue = { level: "block" | "warn" | "info"; code: string; message: string; field?: string; labels?: string[] };
+ 
+ // One step of the agentic drive loop (the AI reaching/filling the form live).
+--- a/web/src/lib/apply/session.ts
++++ b/web/src/lib/apply/session.ts
+@@ -5,11 +5,12 @@
+ import { resolveCodeRoot, resolveRootScript } from "@/lib/core/code-root.mjs";
+ import { extractForm, type ApplyField, type ExtractedForm } from "./extract";
+ import { parseGreenhouse, fetchGreenhouseSchema } from "./greenhouse";
+-import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, classifyEmpty, captchaWarning, multiStepInfo, verifyFill, LOGIN_WALL_MESSAGE, type ApplyIssue } from "./diagnose";
++import { statusBlock, noteConsentBanner, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, classifyEmpty, captchaWarning, multiStepInfo, verifyFill, LOGIN_WALL_MESSAGE, type ApplyIssue } from "./diagnose";
+ import { interpretFormWithAgent, type AgentInterpretation } from "./agent-interpret";
+ import { pickComboboxOption } from "./option-match.mjs";
+ import { checkboxOptionWanted, checkboxSelections, confirmCheckbox } from "./checkbox-options.mjs";
+ import { isResumeLabel } from "./resume-label.mjs";
++import { sensitiveCategory } from "./sensitive-questions.mjs";
+ import { cvUploadFile } from "./upload-name.mjs";
+ import { resolveCli } from "../clis";
+ import { fencingReport } from "../cli-fencing.mjs";
+@@ -19,6 +20,7 @@
+ import { readHandoffHosts } from "./handoff-hosts.mjs";
+ 
+ type ApplyLaunch = { headless?: boolean; channel?: string; args?: string[] };
++type ApplyLaunchSet = { HEADED_APPLY_LAUNCH: ApplyLaunch; EDGE_HEADED_LAUNCH?: ApplyLaunch; BUNDLED_HEADED_LAUNCH: ApplyLaunch };
+ 
+ /** A core script (`apply-scope`, `lib/egress-proxy`) by its root-relative name. */
+ function rootScriptFile(name: string): string {
+@@ -35,9 +37,9 @@
+   return candidates.find((file) => existsSync(file)) || candidates[0];
+ }
+ 
+-async function applyLaunch(): Promise<{ HEADED_APPLY_LAUNCH: ApplyLaunch; BUNDLED_HEADED_LAUNCH: ApplyLaunch }> {
++async function applyLaunch(): Promise<ApplyLaunchSet> {
+   const file = rootScriptFile("apply-scope");
+-  return import(/* webpackIgnore: true */ pathToFileURL(file).href) as Promise<{ HEADED_APPLY_LAUNCH: ApplyLaunch; BUNDLED_HEADED_LAUNCH: ApplyLaunch }>;
++  return import(/* webpackIgnore: true */ pathToFileURL(file).href) as Promise<ApplyLaunchSet>;
+ }
+ 
+ type EgressLaunch = ApplyLaunch & { proxy?: { server: string; bypass?: string } };
+@@ -197,19 +199,21 @@
+ async function headedBrowser(): Promise<Browser> {
+   const b = globalThis.__coHeadedBrowser;
+   if (b && b.isConnected()) return b;
+-  const { HEADED_APPLY_LAUNCH, BUNDLED_HEADED_LAUNCH } = await applyLaunch();
+-  let nb: Browser;
+-  try {
+-    nb = await chromium.launch(await withEgressFilter(HEADED_APPLY_LAUNCH));
+-  } catch {
+-    // No system Google Chrome → fall back to Playwright's bundled Chromium if
+-    // present; otherwise a clear, actionable error.
++  const { HEADED_APPLY_LAUNCH, EDGE_HEADED_LAUNCH, BUNDLED_HEADED_LAUNCH } = await applyLaunch();
++  // The installed Google Chrome first, then Microsoft Edge (on every Windows 10
++  // and 11 machine, and kept patched by its own updater), then Playwright's
++  // bundled Chromium if present; otherwise a clear, actionable error.
++  let nb: Browser | undefined;
++  for (const launch of [HEADED_APPLY_LAUNCH, EDGE_HEADED_LAUNCH, BUNDLED_HEADED_LAUNCH]) {
++    if (!launch) continue;
+     try {
+-      nb = await chromium.launch(await withEgressFilter(BUNDLED_HEADED_LAUNCH));
++      nb = await chromium.launch(await withEgressFilter(launch));
++      break;
+     } catch {
+-      throw new Error("The apply feature needs Google Chrome. Install Chrome (or run: npx playwright install chromium) and try again.");
++      /* not installed here: try the next one */
+     }
+   }
++  if (!nb) throw new Error("The apply feature needs Google Chrome or Microsoft Edge. Install one of them (or run: npx playwright install chromium) and try again.");
+   globalThis.__coHeadedBrowser = nb;
+   return nb;
+ }
+@@ -315,8 +319,8 @@
+   const sBlock = statusBlock(resp?.status(), resp ? resp.headers() : {});
+   if (sBlock) return abort(sBlock.message);
+ 
+-  // 2) Clear any cookie/consent overlay that hides the form (never a hard block).
+-  const consentIssues = await dismissConsent(page);
++  // 2) A cookie/consent banner is the user's to answer: note it, never click it.
++  const consentIssues = await noteConsentBanner(page);
+ 
+   // 3) Wait for real form controls to render (SPA hydrate) in ANY frame (embedded
+   //    forms), then settle. More reliable than a fixed sleep.
+@@ -647,7 +651,7 @@
+     // Defense-in-depth: NEVER auto-tick a legal consent/agreement checkbox — the
+     // human must affirmatively accept. (The planner already flags these
+     // needs_confirmation; this guarantees it even if it slips.)
+-    if (meta.type === "checkbox" && /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(meta.label || "")) {
++    if (meta.type === "checkbox" && (sensitiveCategory(meta.label) === "consent" || /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(meta.label || ""))) {
+       steps.push({ fieldId: fid, label: `${meta.label} — you confirm`, ok: false, thumb: undefined });
+       continue;
+     }
+@@ -684,7 +688,7 @@
+         });
+       } else if (meta.type === "checkbox" && meta.options?.length) {
+         const wanted = checkboxSelections(value, meta.options);
+-        const consent = (label: string) => /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(label);
++        const consent = (label: string) => sensitiveCategory(label) === "consent" || /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(label);
+         const boxes = s.frame.locator(`[data-co-field="${cssAttr(fid)}"]`);
+         const count = await boxes.count();
+         let checked = 0;
+--- a/tests/apply-scope.test.mjs
++++ b/tests/apply-scope.test.mjs
+@@ -131,7 +131,7 @@
+ });
+ 
+ test('freshLaunchOptions starts a new browser and refuses an attached one', async () => {
+-  const { freshLaunchOptions, ApplyScopeError, HEADED_APPLY_LAUNCH, BUNDLED_HEADED_LAUNCH, defaultLaunchOptions } = await import('../apply-scope.mjs');
++  const { freshLaunchOptions, ApplyScopeError, HEADED_APPLY_LAUNCH, EDGE_HEADED_LAUNCH, BUNDLED_HEADED_LAUNCH, defaultLaunchOptions } = await import('../apply-scope.mjs');
+   const { chromiumSandboxStatus } = await import('../lib/browser-launch.mjs');
+   const fresh = freshLaunchOptions({ headless: false });
+   assert.deepEqual(fresh, { chromiumSandbox: chromiumSandboxStatus().enabled, headless: false });
+@@ -164,6 +164,14 @@
+   assert.equal(HEADED_APPLY_LAUNCH.headless, false);
+   assert.equal(JSON.stringify(HEADED_APPLY_LAUNCH).includes('remote-debugging'), false);
+   assert.equal(Object.hasOwn(HEADED_APPLY_LAUNCH, 'userDataDir'), false);
++
++  // Edge is the fallback on a machine without Chrome: its own channel, the same
++  // sandbox rule, and nothing that attaches to the user's own browser.
++  assert.equal(EDGE_HEADED_LAUNCH.channel, 'msedge');
++  assert.equal(EDGE_HEADED_LAUNCH.headless, false);
++  assert.equal(EDGE_HEADED_LAUNCH.chromiumSandbox, chromiumSandboxStatus({ channel: 'msedge' }).enabled);
++  assert.equal(JSON.stringify(EDGE_HEADED_LAUNCH).includes('remote-debugging'), false);
++  assert.equal(Object.hasOwn(EDGE_HEADED_LAUNCH, 'userDataDir'), false);
+ });
+ 
+ test('locateApplyReport reads a report inside the data root and refuses another install', async () => {
