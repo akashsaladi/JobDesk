@@ -137,7 +137,6 @@ function Fit({ stories, apps }: { stories: Story[]; apps: ReturnType<typeof useA
                 <div className="t" style={{ whiteSpace: "normal" }}>{x.q}</div>
                 <div className="s">{x.matches.length ? x.matches.map((m, i) => <span key={m.line}>{i ? " · " : "Tell: "}<b>{m.title}</b></span>) : "No story fits yet. Think of one and add it."}</div>
               </div>
-              <span />
             </div>
           ))}
         </div>

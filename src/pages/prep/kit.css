@@ -10,8 +10,8 @@
 .kit-star div { display: grid; grid-template-columns: 112px 1fr; gap: 8px; }
 .kit-star dt { color: var(--faint); font-size: var(--t-small); font-weight: 600; padding-top: 1px; }
 .kit-star dd { margin: 0; font-size: var(--t-small); line-height: 1.5; }
-.kit-fit { cursor: default; align-items: start; }
-.kit-fit:hover { background: none; }
+.item.kit-fit { cursor: default; align-items: start; grid-template-columns: 20px 1fr; }
+.item.kit-fit:hover { background: none; }
 .kit-fit > svg { margin-top: 3px; color: var(--brand); }
 
 /* Practice interview */

@@ -34,7 +34,7 @@ export default function Tests() {
   useEffect(() => { load(); }, [load]);
 
   const today = todayStr();
-  const coming = (tests ?? []).filter((t) => t.date >= today && !outcome(t)).sort((a, b) => a.date.localeCompare(b.date));
+  const coming = (tests ?? []).filter((t) => t.date >= today && (outcome(t) ?? "waiting") === "waiting").sort((a, b) => a.date.localeCompare(b.date));
   const done = (tests ?? []).filter((t) => !coming.includes(t));
 
   const remove = async () => {

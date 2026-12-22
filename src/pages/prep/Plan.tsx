@@ -30,7 +30,8 @@ const q15 = (m: number) => Math.max(15, Math.round(m / 15) * 15);
 
 /**
  * Spread the template blocks before the first round: up to a week of evenings
- * (from 18:00, about 1.5 hours each), or, when the round is today or tomorrow,
+ * (from 18:00, about 1.5 hours each, shared when there are fewer evenings than
+ * blocks), or, when the round is today or tomorrow,
  * the hours left before it, stopping an hour early to rest.
  */
 export function fillSessions(rounds: Item[], now = new Date()): Item[] {
@@ -45,6 +46,11 @@ export function fillSessions(rounds: Item[], now = new Date()): Item[] {
   const out: Item[] = [];
   if (days.length) {
     const total = Math.min(days.length * 90, 420);
+    // Enough evenings: one block each, the last on the night before the interview.
+    if (days.length >= BLOCKS.length) {
+      const off = days.length - BLOCKS.length;
+      return BLOCKS.map(([title, share, notes], i) => ({ title, notes, minutes: Math.min(90, q15(total * share)), start: wall(days[off + i]) }));
+    }
     let day = 0, used = 0;
     for (const [title, share, notes] of BLOCKS) {
       const minutes = Math.min(90, q15(total * share));
@@ -120,7 +126,7 @@ export default function Plan() {
       done: (r) => {
         const p = { rounds: plan.rounds, sessions: r.sessions };
         // Saved to the job it was made for, even if another job is on screen now.
-        if (shown.current === job.n) { setPlan(p); setGuide(r.guide); save(p, true); }
+        if (shown.current === job.n) { setPlan(p); setGuide(r.guide); setMade(null); save(p, true); }
         else kitNow(person, { action: "kit-plan-save", company: job.company, role: job.role, plan: p }).catch(() => {});
         return { title: `Your prep plan for ${job.company} is ready`, desc: "The sessions are filled in, and the full plan is in the job's prep guide." };
       },

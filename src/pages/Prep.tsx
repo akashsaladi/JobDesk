@@ -70,7 +70,7 @@ export default function Prep() {
         : <div style={{ display: "grid", gridTemplateColumns: "220px 1fr", gap: 18 }}>
             <div className="stack" style={{ gap: 4 }}>
               {guides.map((f) => <button key={f.path} className={`file${open === f.path ? " on" : ""}`} style={{ border: 0, textAlign: "left" }} onClick={() => setOpen(f.path)}><Icon name="doc" size="sm" />{title(f.path)}</button>)}
-              {bank && <button className="file" style={{ border: 0, textAlign: "left", marginTop: 10 }} onClick={() => setTab("stories")}><Icon name="book" size="sm" />My stories</button>}
+              {bank && <button className="file" style={{ border: 0, background: "none", textAlign: "left", marginTop: 10 }} onClick={() => setTab("stories")}><Icon name="book" size="sm" />My stories</button>}
             </div>
             <div className="card md" style={{ minWidth: 0 }}>{open ? (text ? <Markdown text={text} /> : <Skeleton rows={6} />) : <p className="small">Pick a guide.</p>}</div>
           </div>}
