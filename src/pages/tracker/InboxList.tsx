@@ -96,7 +96,8 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
     };
     // Closed jobs stay, below the open ones; the most recently closed first.
     const open = rows.filter((j) => !isClosed(j, now)).sort(order);
-    const closed = rows.filter((j) => isClosed(j, now)).sort((a, b) => closesAt(b)!.getTime() - closesAt(a)!.getTime());
+    // The chosen sort applies to both groups; "Closing soon" shows the latest-closed first.
+    const closed = rows.filter((j) => isClosed(j, now)).sort(sort === "closing" ? (a, b) => closesAt(b)!.getTime() - closesAt(a)!.getTime() : order);
     return [...open, ...closed];
   }, [jobs, sort, fit, source, hasHaveloc]); // eslint-disable-line react-hooks/exhaustive-deps
   const closedFrom = list.findIndex((j) => isClosed(j, now));
@@ -105,6 +106,7 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
   const short = shortlist.filter((s) => openUrls.has(s.url));
   const picked = new Set(short.map((s) => s.url));
   const best = list.filter((j) => (score(j.url) ?? 0) >= 3 && !picked.has(j.url) && !isClosed(j, now)).slice(0, 10);
+  const allClosed = list.length > 0 && closedFrom === 0;
 
   // Links in finished-check notes open the newest copy of the list.
   const apps = useRef(data.applications);
@@ -150,6 +152,12 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
           {best.length > 0 && <button className="btn ghost" onClick={() => addShort(person, best)}><Icon name="star" size="sm" />Shortlist the {best.length} best</button>}
         </div>
       </div>
+
+      {allClosed && (
+        <div className="small" style={{ margin: "0 0 10px" }}>
+          All of these have passed their apply-by date. You can still click Check fit on any of them: it moves the job into My jobs, where you can tailor a resume and the rest.
+        </div>
+      )}
 
       {queue?.running ? (
         <div className="card tk-queue fade-in">
@@ -209,13 +217,13 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
                 {closed
                   ? <span className="chip plain c-neutral" title={`Applications closed ${closes!.toLocaleString("en-GB")}`}>Closed</span>
                   : closes && <span className={`chip plain ${soon ? "c-interview" : "c-neutral"}`} title={closes.toLocaleString("en-GB")}>Closes {shortDay(closes)}</span>}
-                {!closed && lab && <span className={`chip plain ${lab[1]}`} title={`${f!.reason}. A quick match on title, place and pay, without AI.`}>{lab[0]}</span>}
-                {!closed && <button className={`btn ghost tk-star${on ? " on" : ""}`} title={on ? "Remove from the shortlist" : "Add to the shortlist"} aria-pressed={on} disabled={busy} onClick={() => toggleShort(person, j)}><Icon name="star" size="sm" /></button>}
+                {lab && <span className={`chip plain ${lab[1]}`} title={`${f!.reason}. A quick match on title, place and pay, without AI.`}>{lab[0]}</span>}
+                <button className={`btn ghost tk-star${on ? " on" : ""}`} title={on ? "Remove from the shortlist" : "Add to the shortlist"} aria-pressed={on} disabled={busy} onClick={() => toggleShort(person, j)}><Icon name="star" size="sm" /></button>
                 {j.url.startsWith("local:jds/")
                   ? <button className="btn ghost" title="Read the saved job description" onClick={() => openJob(j)}><Icon name="doc" size="sm" /></button>
                   : <button className="btn ghost" title="Open the posting" onClick={() => openJob(j)}><Icon name="ext" size="sm" /></button>}
                 <button className="btn ghost" title="Not interested" onClick={() => onSkip(j)}><Icon name="x" size="sm" /></button>
-                <button className={`btn${closed ? " ghost" : ""}`} disabled={busy} title={closed ? "Applications have closed, but you can still check it" : undefined} onClick={() => onCheck(j.url, j.company)}>{busy ? "In the queue" : "Check fit"}</button>
+                <button className="btn" disabled={busy} title={closed ? "Applications have closed. Checking it still adds it to My jobs, with a tailored resume and the rest." : "Score it and add it to My jobs"} onClick={() => onCheck(j.url, j.company)}>{busy ? "In the queue" : "Check fit"}</button>
               </div>
             </div>
           );

@@ -21,7 +21,7 @@
 .btn.primary.tk-danger-btn { background: var(--bad); box-shadow: none; }
 
 /* Jobs whose "apply by" date has passed: kept, dimmed, below the open ones. */
-.item.tk-closed .t, .item.tk-closed .s, .item.tk-closed .co { opacity: .55; }
+.item.tk-closed .s, .item.tk-closed .co { opacity: .6; }
 .item.tk-closed-first { border-top: 1px dashed var(--border); }
 .tk-open { all: unset; display: block; cursor: pointer; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
 .tk-open:hover { color: var(--brand); text-decoration: underline; }
