@@ -273,16 +273,23 @@ async function lookup(a) {
   if (!slugs.length) throw new Error("Write the company's name in English letters, or paste its careers page link.");
   const tries = slugs.flatMap((slug) => Object.keys(BOARD_URL).map((ats) => ({ slug, ats })));
   const hits = [];
-  // A few at a time: the job sites slow down anyone who asks too fast.
+  const probe = (t) => vp.probeSlug(t.ats, t.slug).then(
+    (r) => (r && r.status !== "missing" ? { name: q, url: BOARD_URL[t.ats](r.slug ?? t.slug), ats: ATS_NAME[t.ats], jobs: r.jobCount ?? 0 } : null),
+    () => null);
+  // A few at a time: the job sites slow down anyone who asks too fast. Some answer
+  // slowly, so once one board with jobs is found, the rest get a moment, not the full wait.
   for (let i = 0; i < tries.length; i += 6) {
-    const batch = await Promise.all(tries.slice(i, i + 6).map(async (t) => ({ t, r: await vp.probeSlug(t.ats, t.slug).catch(() => null) })));
-    for (const { t, r } of batch) {
-      if (r && r.status !== "missing") hits.push({ name: q, url: BOARD_URL[t.ats](r.slug ?? t.slug), ats: ATS_NAME[t.ats], jobs: r.jobCount ?? 0 });
-    }
+    const batch = tries.slice(i, i + 6).map(probe);
+    await new Promise((resolve) => {
+      let left = batch.length, timer = null;
+      for (const p of batch) p.then((h) => {
+        if (h) { hits.push(h); if (h.jobs > 0 && !timer) timer = setTimeout(resolve, 1500); }
+        if (--left === 0) resolve();
+      });
+    });
     if (hits.some((h) => h.jobs > 0)) break;
   }
-  hits.sort((x, y) => (y.jobs ?? 0) - (x.jobs ?? 0));
-  return { kind: "name", name: q, hits };
+  return { kind: "name", name: q, hits: [...hits].sort((x, y) => (y.jobs ?? 0) - (x.jobs ?? 0)) };
 }
 
 function guessName(u) {

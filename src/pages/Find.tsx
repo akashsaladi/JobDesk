@@ -11,6 +11,7 @@ import { colorsFor } from "../state";
 import { InboxList } from "./tracker/InboxList";
 import { CheckJob } from "../ui/CheckJob";
 import { FindScan } from "../ui/FindScan";
+import { CompaniesDialog } from "../ui/CompaniesDialog";
 import { Field, rules, useForm } from "../ui/form";
 import { HavelocCard, fitInput } from "../haveloc";
 
@@ -18,6 +19,8 @@ export default function Find() {
   const { person, root, data, refresh, go } = useApp();
   const [q, setQ] = useState("");
   const [paste, setPaste] = useState(false);
+  const [manage, setManage] = useState(false);
+  const [listStamp, setListStamp] = useState(0);
   const inbox = useMemo(() => {
     const s = q.trim().toLowerCase();
     return data.inbox.filter((j) => !j.done && (!s || `${j.company} ${j.role} ${j.location ?? ""}`.toLowerCase().includes(s)));
@@ -54,7 +57,7 @@ export default function Find() {
 
       <HavelocCard />
 
-      <FindScan onCheck={check} />
+      <FindScan onCheck={check} onManage={() => setManage(true)} listStamp={listStamp} />
 
       <div className="row between" style={{ margin: "6px 0 12px" }}>
         <h2 style={{ margin: 0 }}>Inbox <span className="small">{inbox.length}</span></h2>
@@ -82,6 +85,7 @@ export default function Find() {
       </div>
 
       <AlertDialog open={paste} onClose={() => setPaste(false)} />
+      <CompaniesDialog open={manage} onClose={() => setManage(false)} person={person} onChanged={() => setListStamp((n) => n + 1)} />
     </div>
   );
 }
