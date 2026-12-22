@@ -2,7 +2,7 @@
 
 # Job Desk
 
-**A fast Windows desktop app for a careful job search, built on the career-ops engine**
+**Find openings, tailor your resume and track applications in one Windows app.**
 
 [![Download](https://img.shields.io/badge/Download-Windows%20installer-2EA44F?logo=github&logoColor=white)](https://github.com/akashsaladi/JobDesk/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6)](#download)
@@ -19,64 +19,28 @@
 [Project structure](#project-structure) •
 [Team](#team)
 
-<img src="design/brand-kit/JobDesk-Brand-Kit/light/brand/horizontal.png" width="50%" alt="Job Desk logo">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="design/brand-kit/JobDesk-Brand-Kit/dark/brand/horizontal.png">
+  <img src="design/brand-kit/JobDesk-Brand-Kit/light/brand/horizontal.png" width="50%" alt="Job Desk">
+</picture>
 
 </div>
-
----
-
-## Download
-
-<div align="center">
-
-### [Download Job Desk for Windows](https://github.com/akashsaladi/JobDesk/releases/latest)
-
-</div>
-
-On the download page, under **Assets**, click **`Job.Desk_0.1.0_x64-setup.exe`** (about 35 MB).
-
-Job Desk is only available for **Windows 10 and 11 (64-bit)** at the moment. There is no macOS or Linux version yet; those haven't been built or tested.
-
-### Install it
-
-1. Download `Job.Desk_0.1.0_x64-setup.exe` from the link above.
-2. Double-click the file you downloaded.
-3. If a blue box says **"Windows protected your PC"**, click **More info**, then **Run anyway**. Windows shows this warning for installers that aren't code-signed, and this one isn't signed yet.
-4. Follow the installer. It installs for your Windows user only, so you don't need an administrator password. If your PC is missing Microsoft Edge WebView2 (Windows 11 already has it), the installer downloads it, so stay online while it runs.
-5. Open **Job Desk** from the Start menu.
-
-### First launch
-
-A Setup screen walks you through four short steps. You can change any of them later in **Settings**.
-
-1. **Your folder:** where Job Desk keeps your data. It suggests `Documents\JobDesk`, or finds the folder you used before. You can pick another one, for example a folder that syncs to OneDrive.
-2. **About you:** your name, email, country, the jobs you want and, if you like, your resume pasted from Word, a PDF or LinkedIn. You can add the resume later.
-3. **Connect the AI:** Job Desk uses Claude Code to read job postings and write resumes. Click **Install** (takes about a minute), then **Sign in** and log in with your Claude account in the window that opens. You can skip this with **Later**, but the AI steps won't work until you do it.
-4. **LaTeX (optional):** click **Install** to get MiKTeX (free, about 5 minutes) if you want Overleaf-style LaTeX resumes. Everything else works without it.
-
-### What you need
-
-- Windows 10 or 11, 64-bit
-- An internet connection for the AI steps (and for the first install of Claude Code and MiKTeX)
-- A Claude account that can use Claude Code, for the AI features. Claude Code needs a paid Claude plan (such as Pro or Max) or an Anthropic Console account; the free plan doesn't include it
-- Optional: MiKTeX, for LaTeX resumes (Setup installs it for you)
-
-You don't have to install anything else yourself: the career-ops engine and Node.js come inside the installer.
 
 ---
 
 ## Table of contents
 
-- [Download](#download)
 - [Overview](#overview)
 - [Key results](#key-results)
 - [How it works](#how-it-works)
+- [Download](#download)
 - [Quick start (build from source)](#quick-start-build-from-source)
 - [Usage](#usage)
 - [Project structure](#project-structure)
 - [Output files](#output-files)
 - [Documentation](#documentation)
 - [Troubleshooting](#troubleshooting)
+- [Contributing](#contributing)
 - [Team](#team)
 - [Acknowledgements](#acknowledgements)
 - [License](#license)
@@ -85,41 +49,22 @@ You don't have to install anything else yourself: the career-ops engine and Node
 
 ## Overview
 
-[career-ops](https://github.com/santifer/career-ops) is a job search system that runs inside an AI coding CLI: it checks job postings, scores how well they fit, writes tailored resumes and cover letters, and keeps a tracker. It works well, but you drive it by typing commands in a terminal. Job Desk puts the same engine behind a normal desktop app, so finding, checking and applying to jobs takes a few clicks.
+Job Desk brings the [career-ops](https://github.com/santifer/career-ops) engine to Windows. Each person gets a separate folder for their profile, saved postings, application tracker and documents. You review each application and submit it yourself.
 
-What it has:
-
-- **Find jobs**: scan the career pages of companies you follow for the titles and places you want, paste a LinkedIn job alert, or check a job from its link, its text or a file (handy for college placement portals). A quick match score sorts the inbox, and "Check all shortlisted" checks your best picks one at a time.
-- **Jobs and tracker**: a fit report and score for every job, every job by stage, deadlines that are closing soon, a check for postings that have closed, and a history of each job's status changes. You can add a job by hand or remove one.
-- **Apply with Job Desk**: opens the real application form, drafts the answers for you to check, and fills them in. Signing in, tick boxes, robot checks and the Submit button are always left to you.
-- **Write**: drafts for application questions, a recruiter email, a LinkedIn message, project ideas that close a job's skill gaps, and similar job titles to search for.
-- **Check before sending**: keyword coverage, how an applicant tracking system reads your PDF, and a plain-text copy for forms. No AI involved.
-- **Tailored resumes**: a resume per job from your own `cv.md`, as a PDF.
-- **Resume shelf**: all your resumes in one place. Open one as a PDF or as LaTeX code, or delete the ones you don't need. Deleted resumes go to the Windows Recycle Bin, so you can get them back.
-- **LaTeX editor**: compiles on your laptop with a live preview. Errors are underlined on the line they come from. Double-click the PDF to jump to that line in the source, and press `Ctrl J` to jump from the source to the PDF. It recompiles on its own 1.5 seconds after you stop typing, and keeps a version history you can look through and **Restore** from.
-- **Built-in PDF reader**: resumes and cover letters open inside Job Desk instead of the browser. You can zoom with the buttons, `Ctrl` + mouse wheel or a two-finger pinch on the trackpad, select and copy text, and print.
-- **Built-in file viewer**: Word documents (`.docx`), Markdown and text files, photos, spreadsheets saved as CSV, web pages, video and audio also open inside the app.
-- **My files**: one screen that lists everything in your Job Desk folder, so you can find and open any file without digging through File Explorer.
-- **Cover letters**: "Write with AI" from the job's report and your answers to a few questions, checked against your resume before the PDF is made.
-- **Several people**: a switcher for separate job searches (yours, a friend's) that never mix, one folder each.
-- **My profile**: add a project or internship, import your resume from a PDF or Word file, set job preferences (pay in lakh or crore is fine), and switch on the India job market mode.
-- **Interview prep**: guides per job, a bank of your STAR stories, a practice interview with feedback on each answer, a log of online tests, and a prep plan you can add to your calendar.
-- **Follow-ups and insights**: the rest of the career-ops modes, as screens.
-
-> **Bottom line:** Job Desk prepares applications. It never submits one: you review and press Submit yourself. Every fact in a resume or letter has to be in your own files, and career-ops' fact check refuses anything that isn't.
-
----
+- **Find jobs** by scanning company sites, syncing Haveloc or pasting a posting. Filter by source and posting date, or sort by closing time.
+- **Save a job** with **⋯ → Move to My jobs**. Choose **Check fit** for a score and a report. You can still use saved Haveloc postings for practice after the deadline.
+- **Prepare an application** with a tailored resume, a cover letter and a check of PDF readability and keyword coverage. For Haveloc, open the posting and upload the resume there.
+- **Edit and review files** in the built-in LaTeX editor and PDF reader. The resume shelf keeps drafts together, and My files opens documents from your data folder.
+- **Track progress** through interviews, follow-ups and deadlines. Practice interview answers and save examples from your own experience.
 
 ## Key results
 
-| | |
+| Release detail | Windows build |
 |---|---|
-| Installer size | about 35 MB, with the engine and Node.js inside |
-| Needs on a new laptop | nothing else for jobs and PDFs; MiKTeX only for LaTeX resumes |
-| Tested on | Windows 11 |
-| Available for | Windows 10 and 11 (64-bit) only; no macOS or Linux build yet |
-
----
+| Supported systems | Windows 10 and 11, x64 |
+| Bundled runtime | Node.js and career-ops |
+| Startup | Five-second splash while the app loads, with a static option under Windows reduced motion |
+| Storage | One local folder per profile |
 
 ## How it works
 
@@ -128,74 +73,49 @@ flowchart LR
     A["Job Desk window<br/>(React)"] -->|invoke| B["Tauri shell<br/>(Rust)"]
     B -->|one process per person| C["Engine bridge<br/>(Node.js)"]
     C --> D["career-ops engine"]
-    D --> E["AI CLI<br/>(Claude Code)"]
+    D --> E["Configured assistant"]
     D --> F["people/&lt;name&gt;/<br/>cv.md, tracker, reports, PDFs"]
 ```
 
-1. **Window:** the React screens ask for data or start a task.
-2. **Tauri shell:** starts a small Node.js process for the person you're working as, so one person's run can never write into another person's folder.
-3. **Engine bridge:** loads career-ops' own code and answers over stdin/stdout, one JSON line per message.
-4. **career-ops:** does the real work: fit reports, tailored resumes, cover letters, the tracker. AI steps go through the AI CLI signed in on your laptop.
-5. **Your data:** stays in your data folder, under `people/<name>/`. Nothing is uploaded except what the AI step needs.
+The desktop window starts a separate engine process for each active profile. The engine reads the profile and tracker from disk. When you request a fit report or a draft, the configured assistant can send relevant profile and posting text to its provider.
 
----
+## Download
+
+[Download the latest Windows release](https://github.com/akashsaladi/JobDesk/releases/latest)
+
+1. Under **Assets**, choose the file ending in `_x64-setup.exe`. The installer is unsigned. Check the download against the SHA-256 digest on the release page.
+2. Run the installer and open **Job Desk** from the Start menu. The installer runs under your Windows account and downloads WebView2 if needed.
+3. On first launch, select your existing data folder or create one in `Documents\JobDesk`. Add your profile and resume.
+4. Sign in to a supported assistant for scoring and writing. Install [MiKTeX](https://miktex.org/) if you want to compile LaTeX resumes.
+
+To update, close Job Desk and run the latest installer under the same Windows account. Keep your existing data folder selected.
 
 ## Quick start (build from source)
 
-This part is for developers. If you only want to use Job Desk, [download the installer](#download) instead.
+Use Windows x64 with Node.js 22.12 or newer, stable Rust and the [Tauri Windows prerequisites](https://tauri.app/start/prerequisites/). Run these commands in PowerShell.
 
-### Prerequisites
-
-- Node.js 20 or newer
-- Rust (stable) and the [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/) for your system
-- Claude Code installed and signed in (the app's Setup screen can install it)
-- Optional: [MiKTeX](https://miktex.org/) for LaTeX resumes
-
-### 1. Clone the repository
-
-```bash
+```powershell
 git clone https://github.com/akashsaladi/JobDesk.git
 cd JobDesk
-```
-
-### 2. Install dependencies
-
-```bash
-npm install
-```
-
-### 3. Run in development
-
-```bash
+npm ci
 npm run engine:deps
 npm run app
 ```
 
-The career-ops engine lives in this repo, in `career-ops/`. `engine:deps` installs its packages once; after that a development build runs it straight from that folder. On first launch, Setup asks for your data folder: a folder with a `people/` folder in it.
-
-### 4. Build the installer
-
-Windows (PowerShell):
+To package the Windows installer, run the following from the repository root.
 
 ```powershell
 npm run engine:bundle
 npm run release
 ```
 
-macOS / Linux:
-
-```bash
-npm run engine:bundle
-npm run release
-```
-
-`engine:bundle` copies the engine's committed files from `career-ops/` (never `people/` or any personal data) and Node.js into `src-tauri/`. The build takes 10 to 20 minutes the first time. The Windows installer lands in `src-tauri/target/release/bundle/nsis/`.
-
-The only bundle target set up in `src-tauri/tauri.conf.json` is the Windows NSIS installer, and Setup's install buttons use PowerShell and winget, so macOS and Linux builds are untested and would need work before they're usable.
-
----
+The bundle script uses the committed engine in `career-ops/` and the local Node.js runtime. The installer appears in `src-tauri/target/release/bundle/nsis/`.
 
 ## Usage
+
+<a id="how-to-use"></a>
+
+In **Find jobs**, star a posting to shortlist it. Select **Check all shortlisted** to evaluate the group. Open a job in **My jobs** to make a tailored resume or draft a cover letter.
 
 | Command | What it does |
 |---|---|
@@ -270,6 +190,7 @@ Everything is written into the person's own folder, `people/<name>/`, by career-
 
 | Document | Who it is for |
 |---|---|
+| [Engine maintenance](docs/ENGINE.md) | Updating and packaging the bundled engine |
 | [career-ops README](https://github.com/santifer/career-ops#readme) | How the engine scores jobs and writes resumes |
 | [`design/brand-kit/JobDesk-Brand-Kit/README.md`](design/brand-kit/JobDesk-Brand-Kit/README.md) | Logos, colours and fonts |
 
@@ -279,7 +200,6 @@ Everything is written into the person's own folder, `people/<name>/`, by career-
 
 | Problem | Fix |
 |---|---|
-| "Windows protected your PC" when installing | Click **More info**, then **Run anyway**. The installer isn't code-signed yet |
 | "No AI assistant is installed" | Install Claude Code from the Setup screen, then sign in once |
 | LaTeX resume won't compile | Install MiKTeX, restart Job Desk, then use "Rebuild from my resume" in the editor |
 | "Fact check failed" | A line isn't backed by your `cv.md`. Add the fact to `cv.md` if it's true, or let the app rebuild the resume |
@@ -287,6 +207,12 @@ Everything is written into the person's own folder, `people/<name>/`, by career-
 | A change made outside the app doesn't show | Press **Reload** on My jobs |
 
 ---
+
+## Contributing
+
+[Open an issue](https://github.com/akashsaladi/JobDesk/issues) with your Windows version, steps to reproduce the problem and the result you expected. Remove personal details from screenshots and logs.
+
+For a pull request, run `npm run build` and test the affected screen with `npm run app`. Include the steps you tested. Keep profiles, resumes and application data out of the commit.
 
 ## Team
 
