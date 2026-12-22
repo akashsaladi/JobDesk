@@ -5,6 +5,7 @@ import { startRun, useRuns } from "../runs";
 import { companyMark, Score, StatusChip, Skeleton } from "../ui/bits";
 import { colorsFor } from "../state";
 import { JobLink } from "../ui/JobLink";
+import { HomeUpkeep } from "./tracker/HomeUpkeep";
 
 export default function Home() {
   const { personName, person, data, fresh, go, refresh } = useApp();
@@ -67,6 +68,8 @@ export default function Home() {
           ))}
         </div>
       )}
+
+      <HomeUpkeep />
 
       <div className="grid" style={{ marginBottom: 22 }}>
         <div className="card stat"><b>{apps.length}</b><span>Jobs checked</span></div>

@@ -13,6 +13,7 @@ import { confetti, askForStarOnce } from "../ui/celebrate";
 import { CoverDialog, writeCover } from "../ui/CoverDialog";
 import { WriteMenu } from "./job-drafts/WriteMenu";
 import { ResumeChecks } from "../ui/ResumeChecks";
+import { JobExtras } from "./tracker/JobExtras";
 // pdf.js is large, so the preview loads only when a resume is shown.
 const PdfView = lazy(() => import("../ui/PdfView").then((m) => ({ default: m.PdfView })));
 
@@ -191,6 +192,7 @@ export default function Job({ n }: { n: string }) {
               </div>
             </div>
           )}
+          <JobExtras a={a} />
         </div>
       </div>
 

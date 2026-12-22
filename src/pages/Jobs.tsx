@@ -3,6 +3,7 @@ import { Icon } from "../icons";
 import { useApp, scoreOf } from "../state";
 import { Skeleton } from "../ui/bits";
 import { JobRow } from "./Home";
+import { JobsUpkeep } from "./tracker/Upkeep";
 
 const FILTERS: [string, string, string[]][] = [
   ["all", "All", []],
@@ -29,6 +30,7 @@ export default function Jobs() {
       <div className="row between"><h1>My jobs</h1>
         <button className="btn ghost" onClick={() => refresh()} title="Reload from the tracker"><Icon name="refresh" size="sm" className={loading ? "spin" : ""} />Reload</button></div>
       <p className="lead">Every job you have checked, newest first.</p>
+      <JobsUpkeep />
       <div className="row between" style={{ marginBottom: 14, flexWrap: "wrap", gap: 10 }}>
         <div className="filters">
           {FILTERS.map(([id, label, st]) => {
