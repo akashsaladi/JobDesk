@@ -5,6 +5,80 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Job Desk</title>
+  <style>
+    #startup-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: grid;
+      place-items: center;
+      color: #fff;
+      background: radial-gradient(ellipse 65% 85% at 50% 45%, #212126, #101012 72%, #0d0d0f);
+      font: 13px/1.5 "Segoe UI", system-ui, sans-serif;
+    }
+
+    .startup-content {
+      display: grid;
+      justify-items: center;
+    }
+
+    .startup-mark {
+      display: block;
+      width: 128px;
+      height: 128px;
+    }
+
+    .startup-wordmark {
+      display: block;
+      width: 216px;
+      height: auto;
+      margin: -15px 0 24px;
+    }
+
+    .startup-track {
+      width: 160px;
+      height: 2px;
+      overflow: hidden;
+      border-radius: 3px;
+      background: #ffffff29;
+    }
+
+    .startup-track::after {
+      content: "";
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: inherit;
+      background: #e0e0e4;
+      transform: scaleX(0);
+      transform-origin: left;
+    }
+
+    #startup-splash.is-running {
+      animation: startup-hold var(--startup-duration) linear both;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .startup-track { display: none; }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      #startup-splash.is-running {
+        animation-name: startup-exit;
+      }
+
+      .is-running .startup-track::after {
+        animation: startup-fill var(--startup-duration) linear both;
+      }
+    }
+
+    @keyframes startup-hold { from, to { opacity: 1; } }
+    @keyframes startup-exit {
+      from, 97% { opacity: 1; }
+      to { opacity: 0; }
+    }
+    @keyframes startup-fill { to { transform: scaleX(1); } }
+  </style>
   <script>
     // Set the theme before the first paint so the window never flashes white in dark mode.
     try {
@@ -15,7 +89,15 @@
   </script>
 </head>
 <body>
-  <div id="root"></div>
+  <div id="startup-splash" role="status" aria-label="Opening Job Desk">
+    <div class="startup-content">
+      <img class="startup-mark" src="/design/brand-kit/JobDesk-Brand-Kit/dark/brand/mark.svg?inline" width="128" height="128" alt="">
+      <img class="startup-wordmark" src="/design/brand-kit/JobDesk-Brand-Kit/dark/brand/wordmark.svg?inline" width="216" height="65" alt="Job Desk">
+      <div class="startup-track" aria-hidden="true"></div>
+    </div>
+  </div>
+  <div id="root" inert></div>
+  <script defer src="/startup.js"></script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
