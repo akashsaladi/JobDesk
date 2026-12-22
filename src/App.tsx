@@ -94,7 +94,6 @@ function Screen({ page }: { page: Page }) {
     case "tools": return <Tools />;
     case "files": return <Files />;
     case "settings": return <Settings />;
-    case "files": return <Files />;
     default: return <Home />;
   }
 }
