@@ -1,0 +1,35 @@
+/* The job page's Write card and its draft panels. */
+.jd-menu h2 { margin-bottom: 8px; }
+.jd-item { gap: 8px; }
+.jd-item-t { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jd-tag { font-size: 11px; font-weight: 600; color: var(--muted); background: var(--subtle); border-radius: 6px; padding: 1px 7px; flex-shrink: 0; }
+.jd-tag.new { color: var(--brand); background: var(--brand-soft); }
+.jd-tag.bad { color: var(--bad); background: var(--bad-soft); }
+
+.dialog.wide:has(.jd-draft) { width: min(760px, 94vw); }
+.jd-draft { display: flex; flex-direction: column; gap: 14px; }
+.jd-head { display: flex; gap: 12px; align-items: flex-start; }
+.jd-head h3 { margin: 0 0 2px; }
+.jd-head p { margin: 0; }
+.jd-opts { display: flex; gap: 12px; flex-wrap: wrap; }
+.jd-opt { display: flex; flex-direction: column; gap: 4px; flex: 1 1 240px; }
+.jd-opt > span { font-size: var(--t-small); font-weight: 600; color: var(--muted); }
+.jd-run { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--brand-soft); }
+.jd-empty { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 6px 0; }
+.jd-empty .jd-err { flex-basis: 100%; }
+.jd-err, .jd-info { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); font-size: var(--t-small); }
+.jd-err { background: var(--bad-soft); color: var(--bad); }
+.jd-info { background: var(--warn-soft); color: var(--text); }
+.jd-err-inline { color: var(--bad); }
+.jd-bar { min-height: 28px; }
+.jd-text { font-size: 14px; min-height: 180px; }
+.jd-preview { max-height: 420px; overflow-y: auto; padding: 4px 14px; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--border); }
+.jd-notes { font-size: var(--t-small); border-radius: var(--radius-sm); background: var(--subtle); padding: 8px 12px; }
+.jd-notes summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+.jd-notes .md { margin-top: 8px; max-height: 260px; overflow-y: auto; }
+.dialog .jd-actions { margin-top: 0; align-items: center; }
+.jd-qs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; max-height: 52vh; overflow-y: auto; }
+.jd-q { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--hair); }
+.jd-qt { line-height: 1.4; }
+.jd-over { color: var(--bad); font-weight: 600; }
+.jd-paste { display: flex; flex-direction: column; gap: 8px; }
