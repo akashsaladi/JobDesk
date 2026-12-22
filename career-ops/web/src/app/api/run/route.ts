@@ -48,7 +48,7 @@ export const maxDuration = 800; // a real oferta evaluation / pdf-mode CV tailor
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
 export async function POST(req: Request) {
-  const body = await readJsonObject<{ kind?: string; input?: string; cliId?: string; brief?: unknown; evaluationSections?: unknown; ats?: unknown }>(req, { maxBytes: MAX_BODY_BYTES });
+  const body = await readJsonObject<{ kind?: string; input?: string; cliId?: string; brief?: unknown; evaluationSections?: unknown; ats?: unknown; closedOk?: unknown; sourceUrl?: unknown }>(req, { maxBytes: MAX_BODY_BYTES });
   if (!body) return new Response(JSON.stringify({ error: "bad json" }), { status: 400 });
   const { kind = "evaluate", input, cliId: requestedCliId, brief } = body;
   const evaluation = kind === "evaluate" ? parseEvaluationOptions(body.evaluationSections) : undefined;
@@ -289,7 +289,11 @@ export async function POST(req: Request) {
       evaluationInstructions: instructionFile?.reference,
       prefetchedJd,
       closedEvidence,
-      localJd: localJd?.ok ? { reference: localJd.reference, text: localJd.text } : null,
+      // Job Desk: closedOk and sourceUrl come with a posting saved from a signed-in portal.
+      localJd: localJd?.ok ? {
+        reference: localJd.reference, text: localJd.text, closedOk: body.closedOk === true,
+        url: typeof body.sourceUrl === "string" && /^https:\/\/[^\s"<>`]+$/.test(body.sourceUrl) && body.sourceUrl.length < 600 ? body.sourceUrl : undefined,
+      } : null,
     });
 
     const isClaude = cliId === "claude";
