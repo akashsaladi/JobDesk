@@ -5,6 +5,8 @@
 //! file starts those bridges, passes messages to and from the window, and stops
 //! them when the app closes. Everything else lives in the web view.
 
+mod haveloc;
+
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -479,7 +481,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(Engines::default())
-        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, check_root, guess_root, find_tools, default_home, create_home, list_people, create_person, engine_info, open_setup_terminal])
+        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, check_root, guess_root, find_tools, default_home, create_home, list_people, create_person, engine_info, open_setup_terminal,
+            haveloc::haveloc_open, haveloc::haveloc_read, haveloc::haveloc_window, haveloc::haveloc_forget])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 // Closing stdin lets each engine stop its AI runs cleanly. A slot busy

@@ -1,0 +1,65 @@
+// Runs inside the Haveloc window to read what the page shows. It only reads:
+// no clicks, no typing, no requests. BASE is filled in with the portal's address.
+(() => {
+  const BASE = __BASE__;
+  const here = location.href;
+  // Set just before Job Desk moves the window to another page, so an old page is never read as the new one.
+  const old = !!window.__jdOld;
+  if (!here.startsWith(BASE + "/") && here !== BASE) return { ok: false, url: here, old };
+  const clean = (s) => String(s == null ? "" : s).replace(/[ \t\u00a0]+/g, " ").trim();
+  const text = (document.body ? document.body.innerText : "").slice(0, 300000);
+
+  // Tables, one array of cell texts per row.
+  const tables = [...document.querySelectorAll("table")].slice(0, 5).map((t) =>
+    [...t.rows].slice(0, 500).map((r) => [...r.cells].map((c) => clean(c.innerText).replace(/\s*\n\s*/g, " | ").slice(0, 400))));
+
+  // Links to other pages of the same site.
+  const links = [];
+  for (const a of document.querySelectorAll("a[href]")) {
+    if (links.length >= 400) break;
+    if (a.href.startsWith(BASE + "/")) links.push([a.href, clean(a.innerText).slice(0, 200)]);
+  }
+
+  // Job rows open their page with a click, not a link, so read the job records the
+  // page is already showing (its React props) to learn each job's own address.
+  const records = [];
+  const seen = new Set();
+  const looked = new WeakSet();
+  const jobLike = (o) => o && typeof o === "object" && !Array.isArray(o)
+    && ("jobTitle" in o || "companyName" in o) && (o.id != null || o.uuid != null || o.jobUuid != null);
+  const flat = (o) => {
+    const r = {};
+    for (const k of Object.keys(o).slice(0, 150)) {
+      const v = o[k];
+      if (v == null || typeof v === "number" || typeof v === "boolean" || (typeof v === "string" && v.length <= 3000)) r[k] = v;
+    }
+    return r;
+  };
+  const take = (o) => {
+    const id = String(o.uuid != null ? o.uuid : o.jobUuid != null ? o.jobUuid : o.id);
+    if (seen.has(id) || records.length >= 1000) return;
+    seen.add(id);
+    records.push(flat(o));
+  };
+  const scan = (v) => {
+    if (!v || typeof v !== "object" || looked.has(v)) return;
+    looked.add(v);
+    if (Array.isArray(v)) { for (const x of v.slice(0, 1000)) if (jobLike(x)) take(x); }
+    else if (jobLike(v)) take(v);
+  };
+  try {
+    const els = [...document.querySelectorAll("tr, [role=listitem], article, li, main, [role=region]")].slice(0, 3000);
+    for (const el of els) {
+      const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+      let f = key ? el[key] : null;
+      for (let i = 0; f && i < 12; i++, f = f.return) {
+        const p = f.memoizedProps;
+        if (p && typeof p === "object") for (const k in p) if (k !== "children") scan(p[k]);
+      }
+    }
+  } catch (e) { /* the text is still enough */ }
+
+  const busy = !!document.querySelector("[aria-busy=true], [role=progressbar]")
+    || /^\s*Loading\b|Loading job details/i.test(text.slice(0, 3000));
+  return { ok: true, old, url: here, title: document.title, text, tables, links, records, busy };
+})()

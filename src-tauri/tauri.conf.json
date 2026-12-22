@@ -76,7 +76,8 @@
       "../engine/profile.mjs": "engine/profile.mjs",
       "../engine/tracker.mjs": "engine/tracker.mjs",
       "../engine/deadline-ext.mjs": "engine/deadline-ext.mjs",
-      "../engine/apply.mjs": "engine/apply.mjs"
+      "../engine/apply.mjs": "engine/apply.mjs",
+      "../engine/haveloc.mjs": "engine/haveloc.mjs"
     },
     "icon": [
       "icons/32x32.png",
