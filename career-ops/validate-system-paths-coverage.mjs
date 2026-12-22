@@ -103,7 +103,10 @@ const RECONCILED_NOT_CHECKED_OUT = ['.gitignore'];
 // `system-files-changed` on every install in the world, with no `apply` able
 // to clear it for long (#4062). Excluded rather than shipped: the fix is that
 // installs stop tracking a ledger they never use.
-const REPO_ONLY = ['SIGNATURES.md'];
+//
+// package-lock.json is tracked only in Job Desk, which pins the engine's
+// packages with it. The updater never ships it.
+const REPO_ONLY = ['SIGNATURES.md', 'package-lock.json'];
 
 // Trees that live in the repo but deliberately OUTSIDE the updater's world:
 // web/ is the experimental web UI — its own release-please component, never
