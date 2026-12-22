@@ -3,13 +3,13 @@
 // Errors stay until closed, give a small shake, and carry a button that fixes things.
 // "work" notes show a live progress bar and are updated in place.
 // Every finished note is also kept in the bell's list.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "../icons";
 
 export type NoteType = "ok" | "error" | "info" | "work";
 export type NoteAction = { label: string; primary?: boolean; run?: () => void };
 export type Note = { id: number; type: NoteType; title: string; desc?: string; code?: string; actions?: NoteAction[]; dur?: number; pct?: number; leaving?: boolean };
-export type Past = { id: number; type: "ok" | "error" | "info"; title: string; desc?: string; at: Date };
+export type Past = { id: number; type: "ok" | "error" | "info"; title: string; desc?: string; at: Date; actions?: NoteAction[]; unread: boolean };
 
 let notes: Note[] = [];
 let past: Past[] = [];
@@ -36,7 +36,7 @@ export function notify(n: Omit<Note, "id">) {
   };
 }
 function remember(n: Omit<Note, "id">) {
-  past = [{ id: seq++, type: n.type === "work" ? "info" : (n.type as Past["type"]), title: n.title, desc: n.desc, at: new Date() }, ...past].slice(0, 100);
+  past = [{ id: seq++, type: n.type === "work" ? "info" : (n.type as Past["type"]), title: n.title, desc: n.desc, at: new Date(), actions: n.actions, unread: true }, ...past].slice(0, 100);
   unread++;
 }
 export function close(id: number) {
@@ -56,7 +56,9 @@ export function plainError(e: unknown) {
 }
 export const info = (title: string, desc?: string) => notify({ type: "info", title, desc });
 export function markRead() { unread = 0; emit(); }
+export function markAllRead() { past = past.map((p) => (p.unread ? { ...p, unread: false } : p)); unread = 0; emit(); }
 export function clearPast() { past = []; unread = 0; emit(); }
+export function forget(id: number) { past = past.filter((p) => p.id !== id); emit(); }
 export const useNotes = () => useSyncExternalStore(subscribe, () => snapshot);
 
 function NoteCard({ n }: { n: Note }) {
@@ -85,38 +87,70 @@ export function Notifications() {
   return <div className="notes" aria-live="polite">{notes.map((n) => <NoteCard key={n.id} n={n} />)}</div>;
 }
 
-export function Bell({ onClick }: { onClick: () => void }) {
+export function Bell({ onClick, open }: { onClick: () => void; open?: boolean }) {
   const { unread } = useNotes();
   return (
-    <button className="tb-btn bell" title="Notifications" onClick={onClick}>
+    <button className={`tb-btn bell${open ? " on" : ""}`} title="Notifications" aria-label={unread ? `Notifications, ${unread} new` : "Notifications"} aria-expanded={!!open} aria-haspopup="dialog" onClick={onClick}>
       <Icon name="bell" />
       {unread > 0 && <b style={{ display: "block" }}>{unread > 9 ? "9+" : unread}</b>}
     </button>
   );
 }
 
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+/** The bell's list. Closes on a click outside it (not on the bell, which toggles it) or Esc. */
 export function Drawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { past } = useNotes();
+  const box = useRef<HTMLElement>(null);
   const [, tick] = useState(0);
-  useEffect(() => { if (open) markRead(); const t = setInterval(() => tick((x) => x + 1), 60_000); return () => clearInterval(t); }, [open]);
-  return (
-    <aside className={`drawer${open ? " on" : ""}`} aria-label="Notifications" aria-hidden={!open}>
-      <div className="dh">
-        <b>Notifications</b>
-        <div className="row" style={{ gap: 4 }}>
-          <button className="btn ghost" style={{ padding: "4px 8px", fontSize: "var(--t-small)" }} onClick={clearPast}>Clear all</button>
-          <button className="tb-btn" onClick={onClose} title="Close"><Icon name="x" size="sm" /></button>
+  useEffect(() => {
+    if (!open) return;
+    markRead();
+    const t = setInterval(() => tick((x) => x + 1), 60_000);
+    const away = (e: PointerEvent) => {
+      const el = e.target as Element | null;
+      if (box.current?.contains(el) || el?.closest?.(".bell")) return;
+      onClose();
+    };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", esc);
+    box.current?.focus();
+    return () => { clearInterval(t); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); };
+  }, [open, onClose]);
+  // Leaving the list marks what was shown as read. While it is open, pop-up notes step
+  // aside: they are in the list too.
+  useEffect(() => { document.body.classList.toggle("drawer-open", open); if (!open) markAllRead(); }, [open]);
+
+  const now = new Date();
+  const today = past.filter((h) => sameDay(h.at, now));
+  const earlier = past.filter((h) => !sameDay(h.at, now));
+  const item = (h: Past) => {
+    const act = h.actions?.find((a) => a.primary) ?? h.actions?.[0];
+    return (
+      <div key={h.id} className={`di ${h.type}${h.unread ? " new" : ""}${act ? " act" : ""}`}>
+        <div className="nic"><Icon name={ICON[h.type]} size="sm" /></div>
+        <div className="dt">{h.title}</div>
+        <button className="dx" title="Remove" aria-label="Remove" onClick={() => forget(h.id)}><Icon name="x" size="sm" /></button>
+        {h.desc && <div className="dd">{h.desc}</div>}
+        <div className="dm">
+          <span>{ago(h.at)}</span>
+          {act && <button className="link-btn" onClick={() => { onClose(); act.run?.(); }}>{act.label}</button>}
         </div>
       </div>
+    );
+  };
+  return (
+    <aside ref={box} tabIndex={-1} className={`drawer${open ? " on" : ""}`} role="dialog" aria-label="Notifications" aria-hidden={!open} inert={!open}>
+      <div className="dh">
+        <b>Notifications</b>
+        {past.length > 0 && <button className="link-btn" onClick={clearPast}>Clear all</button>}
+      </div>
       <div className="dl">
-        {past.length === 0 && <div className="empty">No notifications yet</div>}
-        {past.map((h) => (
-          <div key={h.id} className={`di ${h.type}`}>
-            <div className="nic"><Icon name={ICON[h.type]} size="sm" /></div>
-            <div style={{ fontWeight: 600 }}>{h.title}</div>
-            <div className="hint">{h.desc ? h.desc + " · " : ""}{ago(h.at)}</div>
-          </div>
-        ))}
+        {past.length === 0 && <div className="empty"><Icon name="bell" /><div>You're all caught up</div><span className="small">Finished checks, resumes and other updates show up here.</span></div>}
+        {today.length > 0 && <><div className="dg">Today</div>{today.map(item)}</>}
+        {earlier.length > 0 && <><div className="dg">Earlier</div>{earlier.map(item)}</>}
       </div>
     </aside>
   );

@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { BrandMark, Icon } from "./icons";
@@ -37,6 +37,7 @@ const TITLES: Record<string, string> = {
 export default function App() {
   const { page, go, back, canBack, root, person } = useApp();
   const [drawer, setDrawer] = useState(false);
+  const closeDrawer = useCallback(() => setDrawer(false), []);
   const [palette, setPalette] = useState(false);
 
   useEffect(() => {
@@ -62,7 +63,7 @@ export default function App() {
           <span className="tb-title" data-tauri-drag-region>{TITLES[page.name]}</span>
           <div className="drag" data-tauri-drag-region />
           <button className="search-cap" onClick={() => setPalette(true)}><Icon name="find" size="sm" /><span>Search or jump to</span><span className="kbd">Ctrl K</span></button>
-          <Bell onClick={() => setDrawer((d) => !d)} />
+          <Bell open={drawer} onClick={() => setDrawer((d) => !d)} />
           <button className="tb-btn" title="Help" onClick={() => openUrl(REPO + "#how-to-use")}><Icon name="help" /></button>
           <WindowButtons />
         </div>
@@ -74,7 +75,7 @@ export default function App() {
         </main>
         <PdfReaderHost />
       </section>
-      <Drawer open={drawer} onClose={() => setDrawer(false)} />
+      <Drawer open={drawer} onClose={closeDrawer} />
       <Notifications />
       <HavelocAuto />
       {palette && <Palette onClose={() => setPalette(false)} go={(p) => { setPalette(false); go(p); }} />}
