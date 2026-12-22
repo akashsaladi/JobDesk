@@ -19,6 +19,7 @@ export async function run(a, emit, signal) {
   if (a.op === "sweep") return sweep(a, emit, signal);
   if (a.op === "discard") return discard(a, emit, signal);
   if (a.op === "add") return add(a, signal);
+  if (a.op === "move") return move(a, signal);
   throw new Error("unknown tracker step");
 }
 
@@ -187,3 +188,79 @@ async function add(a, signal) {
     await script("reserve-report-num.mjs", ["--release", num]).catch(() => {});
   }
 }
+
+/** Move an inbox job into My jobs without a fit check. It gets a report holding its
+ *  saved posting, so a tailored resume, cover letter and the rest can be made for it. */
+async function move(a, signal) {
+  const company = cell(a.company), role = cell(a.role), from = String(a.url ?? "").trim();
+  if (!company || !role || !from) throw new Error("This job is missing its company, role or link.");
+  const root = dataRoot();
+  const jds = path.join(root, "jds");
+
+  // The saved posting: a local:jds/ reference itself, or the capture saved for a link.
+  let posting = null;
+  if (/^local:jds\/[^/\\]+$/.test(from)) posting = path.join(jds, from.slice(10));
+  else {
+    const { findCaptureForUrl } = await load("jd-capture.mjs");
+    const hit = findCaptureForUrl(jds, from, { extensions: [".md", ".txt"] });
+    if (hit) posting = path.join(jds, hit.filename);
+  }
+  let text = "";
+  if (posting && path.dirname(posting) === jds && fs.existsSync(posting)) text = fs.readFileSync(posting, "utf8");
+  // A pasted job keeps its real link in the saved file, if it has one.
+  const link = /^https?:\/\//i.test(from) ? from : (/\*\*URL:\*\*\s*(https?:\/\/\S+)/.exec(text)?.[1] ?? "");
+  if (!text && !link) throw new Error("No saved posting or link for this job.");
+
+  // Already in My jobs: nothing to add.
+  const md = await trackerText();
+  if (link && md.includes(link)) throw new Error("This job is already in My jobs.");
+
+  const t = await today();
+  const res = await script("reserve-report-num.mjs", [], { signal });
+  const num = /^\s*(\d+)\s*$/m.exec(res.out)?.[1];
+  if (res.code !== 0 || !num) throw new Error(firstLine(res.err) || "Could not get a number for the new row.");
+  const slug = company.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "job";
+  const reportName = `${num}-${slug}-${t.iso}.md`;
+  const reportPath = path.join(root, "reports", reportName);
+  const addDir = path.join(root, "batch", "tracker-additions");
+  const addFile = path.join(addDir, `${num}-${slug}.tsv`);
+  let merged = false;
+  try {
+    fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+    const report = [
+      `# Evaluation: ${company} — ${role}`,
+      "",
+      `**Date:** ${t.iso}`,
+      `**URL:** ${link || "—"}`,
+      "**Score:** N/A (not checked yet)",
+      "**Decision:** Not checked yet",
+      `**PDF:** —`,
+      "",
+      "Moved to My jobs from the inbox without a fit check. The posting below is all that is known about this job.",
+      "",
+      "---",
+      "",
+      "## Job Description (archived verbatim)",
+      "",
+      text ? text.trim() : `Not saved. Read the posting at ${link}.`,
+      "",
+    ].join("\n");
+    fs.writeFileSync(reportPath, report, { encoding: "utf8", flag: "wx" });
+    fs.mkdirSync(addDir, { recursive: true });
+    const notes = [a.location ? `Location: ${cell(a.location)}` : "", a.compensation ? `Pay: ${cell(a.compensation)}` : "", "Moved from the inbox, not checked yet"].filter(Boolean).join("; ");
+    const head = ["num", "date", "company", "role", "status", "score", "pdf", "report", "notes", "url"];
+    const row = [num, t.iso, company, role, "Evaluated", "N/A", "❌", `[${num}](../reports/${reportName})`, notes, link];
+    fs.writeFileSync(addFile, `${head.join("\t")}\n${row.join("\t")}\n`, "utf8");
+    const m = await script("merge-tracker.mjs", [], { signal });
+    const after = await trackerText();
+    const hit = after.split("\n").map((l) => l.split("|").map((c) => c.trim())).find((c) => c.length > 4 && c[3] === company && c[4] === role && l2(c).includes(reportName));
+    if (!hit) throw new Error(firstLine(m.err) || firstLine(m.out) || "My jobs did not take the job.");
+    merged = true;
+    return { n: hit[1], report: reportName };
+  } finally {
+    if (fs.existsSync(addFile)) fs.rmSync(addFile, { force: true });
+    if (!merged && fs.existsSync(reportPath)) fs.rmSync(reportPath, { force: true });
+    await script("reserve-report-num.mjs", ["--release", num]).catch(() => {});
+  }
+}
+const l2 = (cells) => cells.join("|");

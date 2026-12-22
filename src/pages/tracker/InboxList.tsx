@@ -5,7 +5,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Icon } from "../../icons";
 import { useApp, reportNum, colorsFor, store, dataRootOf, type InboxJob } from "../../state";
 import { openFile } from "../../ui/PdfReader";
-import { fail } from "../../ui/notify";
+import { fail, notify } from "../../ui/notify";
+import { call } from "../../engine";
 import { useRuns } from "../../runs";
 import { companyMark } from "../../ui/bits";
 import { trackerNow, type Fit, type FitResult } from "../../tracker";
@@ -52,6 +53,36 @@ const isClosed = (j: InboxJob, now: number) => { const d = closesAt(j); return !
 const shortDay = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + (d.getHours() || d.getMinutes() ? (d.getHours() === 23 && d.getMinutes() === 59 ? "" : `, ${d.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" })}`) : "");
 type Source = "all" | "haveloc" | "other";
 type Sort = "fit" | "new" | "closing";
+type Posted = 0 | 7 | 30;
+/** Days since a job was posted, from its "posted" date (YYYY-MM-DD), or null. */
+const ageDays = (j: InboxJob, now: number) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(j.postedAt ?? "");
+  return m ? Math.floor((now - new Date(+m[1], +m[2] - 1, +m[3]).getTime()) / 86_400_000) : null;
+};
+
+/** The ⋯ menu on an inbox job. Closes on a click elsewhere or Escape. */
+function RowMenu({ items }: { items: { label: string; run: () => void }[] }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className="tk-menu" ref={box}>
+      <button className="btn ghost" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="dots" size="sm" /></button>
+      {open && (
+        <div className="tk-menu-list" role="menu">
+          {items.map((it) => <button key={it.label} role="menuitem" onClick={() => { setOpen(false); it.run(); }}>{it.label}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck: (url: string, label: string) => void; onSkip: (j: InboxJob) => void }) {
   const { person, root, data, refresh, go } = useApp();
@@ -60,6 +91,8 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
   const setSort = (s: Sort) => { setSortState(s); store.set("inboxSort", s); };
   const [source, setSourceState] = useState<Source>(() => store.get("inboxSource", "all"));
   const setSource = (s: Source) => { setSourceState(s); store.set("inboxSource", s); };
+  const [posted, setPostedState] = useState<Posted>(() => store.get("inboxPosted", 0));
+  const setPosted = (p: Posted) => { setPostedState(p); store.set("inboxPosted", p); };
   const hasHaveloc = useMemo(() => jobs.some((j) => isHaveloc(j.url)), [jobs]);
   const now = Date.now();
   const shortlist = useShortlist(person);
@@ -80,7 +113,11 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
   const score = (u: string) => fit?.scores[u]?.score ?? null;
   const list = useMemo(() => {
     const src = hasHaveloc ? source : "all";
-    const rows = jobs.filter((j) => src === "all" || (src === "haveloc") === isHaveloc(j.url));
+    const rows = jobs.filter((j) => {
+      if (src !== "all" && (src === "haveloc") !== isHaveloc(j.url)) return false;
+      if (posted) { const d = ageDays(j, now); if (d == null || d > posted) return false; }
+      return true;
+    });
     const order = (a: InboxJob, b: InboxJob) => {
       if (sort === "new") return byDate(a, b);
       if (sort === "closing") {
@@ -99,7 +136,7 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
     // The chosen sort applies to both groups; "Closing soon" shows the latest-closed first.
     const closed = rows.filter((j) => isClosed(j, now)).sort(sort === "closing" ? (a, b) => closesAt(b)!.getTime() - closesAt(a)!.getTime() : order);
     return [...open, ...closed];
-  }, [jobs, sort, fit, source, hasHaveloc]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [jobs, sort, fit, source, hasHaveloc, posted]); // eslint-disable-line react-hooks/exhaustive-deps
   const closedFrom = list.findIndex((j) => isClosed(j, now));
 
   const openUrls = useMemo(() => new Set(open.map((j) => j.url)), [open]);
@@ -116,6 +153,20 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
     go(a ? { name: "job", n: a.n } : { name: "jobs" });
   };
   const checkAll = () => startQueue(person, short, { onDone: () => refresh(), actions: (r) => [{ label: "Open the job", primary: true, run: () => openReport(r.reportN) }] });
+
+  // Straight into My jobs, without a fit check; it can be tailored for there.
+  const [moving, setMoving] = useState<string | null>(null);
+  const moveToJobs = async (j: InboxJob) => {
+    setMoving(j.url);
+    try {
+      const r = await trackerNow<{ n: string }>(person, "move", { url: j.url, company: j.company, role: j.role, location: j.location ?? "", compensation: j.compensation ?? "" });
+      await call(person, "inbox/skip", { method: "POST", body: { url: j.url } }).catch(() => {});
+      await refresh();
+      notify({ type: "ok", title: "Moved to My jobs", desc: `${j.company}, ${j.role}. Open it to tailor a resume, write a cover letter and the rest.`, dur: 8000,
+        actions: [{ label: "Open it", primary: true, run: () => go({ name: "job", n: String(r.n) }) }] });
+    } catch (e) { fail("Could not move the job to My jobs", e); }
+    finally { setMoving(null); }
+  };
 
   // Haveloc jobs open in the Haveloc window (signed in there); others in the browser.
   const openJob = (j: InboxJob) => {
@@ -141,6 +192,10 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
               <button role="radio" aria-checked={source === "other"} className={source === "other" ? "on" : ""} onClick={() => setSource("other")} title="Jobs from job boards, company pages and links you added">Other</button>
             </div>
           )}
+          <div className="seg" role="radiogroup" aria-label="Posted">
+            {([[0, "Any time"], [7, "Past week"], [30, "Past month"]] as const).map(([d, l]) =>
+              <button key={d} role="radio" aria-checked={posted === d} className={posted === d ? "on" : ""} onClick={() => setPosted(d)}>{l}</button>)}
+          </div>
           <div className="seg" role="radiogroup" aria-label="Sort by">
             <button role="radio" aria-checked={sort === "fit"} className={sort === "fit" ? "on" : ""} onClick={() => setSort("fit")} title="Jobs whose title, place and pay match your profile come first">Best match</button>
             <button role="radio" aria-checked={sort === "new"} className={sort === "new" ? "on" : ""} onClick={() => setSort("new")}>Newest</button>
@@ -197,7 +252,7 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
       )}
 
       <div className="list">
-        {list.length === 0 && <div className="item"><span className="small">No jobs here{source !== "all" ? " for this filter" : ""}.</span></div>}
+        {list.length === 0 && <div className="item"><span className="small">No jobs match these filters. <button className="btn ghost" onClick={() => { setSource("all"); setPosted(0); }}>Show all jobs</button></span></div>}
         {list.slice(0, 300).map((j, i) => {
           const closes = closesAt(j);
           const closed = !!closes && closes.getTime() < now;
@@ -223,6 +278,12 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
                   ? <button className="btn ghost" title="Read the saved job description" onClick={() => openJob(j)}><Icon name="doc" size="sm" /></button>
                   : <button className="btn ghost" title="Open the posting" onClick={() => openJob(j)}><Icon name="ext" size="sm" /></button>}
                 <button className="btn ghost" title="Not interested" onClick={() => onSkip(j)}><Icon name="x" size="sm" /></button>
+                <RowMenu items={[
+                  { label: moving === j.url ? "Moving…" : "Move to My jobs", run: () => { if (!moving) moveToJobs(j); } },
+                  { label: "Open the posting", run: () => openJob(j) },
+                  { label: on ? "Remove from the shortlist" : "Add to the shortlist", run: () => toggleShort(person, j) },
+                  { label: "Not interested", run: () => onSkip(j) },
+                ]} />
                 <button className="btn" disabled={busy} title={closed ? "Applications have closed. Checking it still adds it to My jobs, with a tailored resume and the rest." : "Score it and add it to My jobs"} onClick={() => onCheck(j.url, j.company)}>{busy ? "In the queue" : "Check fit"}</button>
               </div>
             </div>

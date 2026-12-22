@@ -26,3 +26,9 @@
 .tk-open { all: unset; display: block; cursor: pointer; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
 .tk-open:hover { color: var(--brand); text-decoration: underline; }
 .tk-open:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+
+/* The ⋯ menu on an inbox job. */
+.tk-menu { position: relative; }
+.tk-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 200px; padding: 5px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--hair), var(--shadow-lg); display: grid; animation: pop .14s ease-out; }
+.tk-menu-list button { all: unset; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: var(--t-small, 13px); white-space: nowrap; }
+.tk-menu-list button:hover, .tk-menu-list button:focus-visible { background: var(--brand-soft); color: var(--brand); }
