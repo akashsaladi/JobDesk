@@ -32,13 +32,13 @@
 
 </div>
 
-On the download page, under **Assets**, click **`Job Desk_0.1.0_x64-setup.exe`** (about 35 MB).
+On the download page, under **Assets**, click **`Job.Desk_0.1.0_x64-setup.exe`** (about 35 MB).
 
 Job Desk is only available for **Windows 10 and 11 (64-bit)** at the moment. There is no macOS or Linux version yet; those haven't been built or tested.
 
 ### Install it
 
-1. Download `Job Desk_0.1.0_x64-setup.exe` from the link above.
+1. Download `Job.Desk_0.1.0_x64-setup.exe` from the link above.
 2. Double-click the file you downloaded.
 3. If a blue box says **"Windows protected your PC"**, click **More info**, then **Run anyway**. Windows shows this warning for installers that aren't code-signed, and this one isn't signed yet.
 4. Follow the installer. It installs for your Windows user only, so you don't need an administrator password. If your PC is missing Microsoft Edge WebView2 (Windows 11 already has it), the installer downloads it, so stay online while it runs.
