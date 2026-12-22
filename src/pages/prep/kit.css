@@ -28,3 +28,9 @@
 .kit-answer textarea { min-height: 92px; }
 .kit-wait { align-self: flex-start; color: var(--muted); font-size: var(--t-small); display: flex; gap: 8px; align-items: center; }
 .kit-rounds { flex-wrap: wrap; }
+
+/* Plan and calendar */
+.kit-plan-head, .kit-plan-row { display: grid; grid-template-columns: minmax(160px, 1.3fr) 200px 84px minmax(120px, 1fr) 30px; gap: 8px; align-items: center; }
+.kit-plan-head { margin: 14px 0 4px; color: var(--faint); font-weight: 600; }
+.kit-plan-row { margin-top: 6px; }
+.kit-plan-row .input { padding: 7px 10px; }
