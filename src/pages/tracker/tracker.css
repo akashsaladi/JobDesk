@@ -19,3 +19,7 @@
 .tk-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--brand); margin-top: 5px; flex-shrink: 0; }
 .btn.tk-danger { color: var(--bad); }
 .btn.primary.tk-danger-btn { background: var(--bad); box-shadow: none; }
+
+/* Jobs whose "apply by" date has passed: kept, dimmed, below the open ones. */
+.item.tk-closed .t, .item.tk-closed .s, .item.tk-closed .co { opacity: .55; }
+.item.tk-closed-first { border-top: 1px dashed var(--border); }

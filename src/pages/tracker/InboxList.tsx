@@ -24,11 +24,43 @@ export function fitLabel(f?: Fit | null): [string, string] | null {
 
 const byDate = (a: InboxJob, b: InboxJob) => (b.postedAt ?? "").localeCompare(a.postedAt ?? "");
 
+/** The "apply by" date Haveloc jobs carry in their location line, or null.
+ *  Seen as "22 Dec '26 by 10:00 AM", "23 Sept 2026, —" and "2026-12-20". */
+export function closesAt(j: InboxJob): Date | null {
+  const m = /apply (?:by|before) ([^·|]+)/i.exec(j.location ?? "");
+  if (!m) return null;
+  const t = m[1];
+  let y: number, mo: number, d: number;
+  const iso = /(\d{4})-(\d{2})-(\d{2})/.exec(t);
+  const dmy = /(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(?:'|’)?(\d{2,4})/.exec(t);
+  if (iso) { y = +iso[1]; mo = +iso[2] - 1; d = +iso[3]; }
+  else if (dmy) {
+    mo = MONTHS.indexOf(dmy[2].slice(0, 3).toLowerCase());
+    if (mo < 0) return null;
+    d = +dmy[1]; y = +dmy[3] < 100 ? 2000 + +dmy[3] : +dmy[3];
+  } else return null;
+  // No time given means the end of that day.
+  let h = 23, min = 59;
+  const tm = /(\d{1,2})[:.](\d{2})\s*([ap])\.?m/i.exec(t.slice((iso ?? dmy)!.index + (iso ?? dmy)![0].length));
+  if (tm) { h = (+tm[1] % 12) + (tm[3].toLowerCase() === "p" ? 12 : 0); min = +tm[2]; }
+  const at = new Date(y, mo, d, h, min);
+  return Number.isNaN(at.getTime()) ? null : at;
+}
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const isClosed = (j: InboxJob, now: number) => { const d = closesAt(j); return !!d && d.getTime() < now; };
+const shortDay = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + (d.getHours() || d.getMinutes() ? (d.getHours() === 23 && d.getMinutes() === 59 ? "" : `, ${d.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" })}`) : "");
+type Source = "all" | "haveloc" | "other";
+type Sort = "fit" | "new" | "closing";
+
 export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck: (url: string, label: string) => void; onSkip: (j: InboxJob) => void }) {
   const { person, root, data, refresh, go } = useApp();
   const [fit, setFit] = useState<FitResult | null>(() => fitCache.get(person)?.r ?? null);
-  const [sort, setSortState] = useState<"fit" | "new">(() => store.get("inboxSort", "fit"));
-  const setSort = (s: "fit" | "new") => { setSortState(s); store.set("inboxSort", s); };
+  const [sort, setSortState] = useState<Sort>(() => store.get("inboxSort", "fit"));
+  const setSort = (s: Sort) => { setSortState(s); store.set("inboxSort", s); };
+  const [source, setSourceState] = useState<Source>(() => store.get("inboxSource", "all"));
+  const setSource = (s: Source) => { setSourceState(s); store.set("inboxSource", s); };
+  const hasHaveloc = useMemo(() => jobs.some((j) => isHaveloc(j.url)), [jobs]);
+  const now = Date.now();
   const shortlist = useShortlist(person);
   const queue = useQueue(person);
   const runs = useRuns();
@@ -46,20 +78,32 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
 
   const score = (u: string) => fit?.scores[u]?.score ?? null;
   const list = useMemo(() => {
-    const rows = [...jobs];
-    if (sort === "new") return rows.sort(byDate);
-    return rows.sort((a, b) => {
+    const src = hasHaveloc ? source : "all";
+    const rows = jobs.filter((j) => src === "all" || (src === "haveloc") === isHaveloc(j.url));
+    const order = (a: InboxJob, b: InboxJob) => {
+      if (sort === "new") return byDate(a, b);
+      if (sort === "closing") {
+        const x = closesAt(a)?.getTime(), y = closesAt(b)?.getTime();
+        if (x != null && y != null && x !== y) return x - y;
+        if ((x == null) !== (y == null)) return x == null ? 1 : -1;
+        return byDate(a, b);
+      }
       const x = score(a.url), y = score(b.url);
       if (x != null && y != null && x !== y) return y - x;
       if ((x == null) !== (y == null)) return x == null ? 1 : -1;
       return byDate(a, b);
-    });
-  }, [jobs, sort, fit]); // eslint-disable-line react-hooks/exhaustive-deps
+    };
+    // Closed jobs stay, below the open ones; the most recently closed first.
+    const open = rows.filter((j) => !isClosed(j, now)).sort(order);
+    const closed = rows.filter((j) => isClosed(j, now)).sort((a, b) => closesAt(b)!.getTime() - closesAt(a)!.getTime());
+    return [...open, ...closed];
+  }, [jobs, sort, fit, source, hasHaveloc]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closedFrom = list.findIndex((j) => isClosed(j, now));
 
   const openUrls = useMemo(() => new Set(open.map((j) => j.url)), [open]);
   const short = shortlist.filter((s) => openUrls.has(s.url));
   const picked = new Set(short.map((s) => s.url));
-  const best = list.filter((j) => (score(j.url) ?? 0) >= 3 && !picked.has(j.url)).slice(0, 10);
+  const best = list.filter((j) => (score(j.url) ?? 0) >= 3 && !picked.has(j.url) && !isClosed(j, now)).slice(0, 10);
 
   // Links in finished-check notes open the newest copy of the list.
   const apps = useRef(data.applications);
@@ -79,9 +123,19 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
   return (
     <>
       <div className="row between tk-tools">
-        <div className="seg">
-          <button className={sort === "fit" ? "on" : ""} onClick={() => setSort("fit")} title="Jobs whose title, place and pay match your profile come first">Best match</button>
-          <button className={sort === "new" ? "on" : ""} onClick={() => setSort("new")}>Newest</button>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          {hasHaveloc && (
+            <div className="seg" role="radiogroup" aria-label="Show jobs from">
+              <button role="radio" aria-checked={source === "all"} className={source === "all" ? "on" : ""} onClick={() => setSource("all")}>All</button>
+              <button role="radio" aria-checked={source === "haveloc"} className={source === "haveloc" ? "on" : ""} onClick={() => setSource("haveloc")} title="Campus jobs from Haveloc">Haveloc</button>
+              <button role="radio" aria-checked={source === "other"} className={source === "other" ? "on" : ""} onClick={() => setSource("other")} title="Jobs from job boards, company pages and links you added">Other</button>
+            </div>
+          )}
+          <div className="seg" role="radiogroup" aria-label="Sort by">
+            <button role="radio" aria-checked={sort === "fit"} className={sort === "fit" ? "on" : ""} onClick={() => setSort("fit")} title="Jobs whose title, place and pay match your profile come first">Best match</button>
+            <button role="radio" aria-checked={sort === "new"} className={sort === "new" ? "on" : ""} onClick={() => setSort("new")}>Newest</button>
+            <button role="radio" aria-checked={sort === "closing"} className={sort === "closing" ? "on" : ""} onClick={() => setSort("closing")} title="Jobs that close soonest come first">Closing soon</button>
+          </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           {fit && fit.roles === 0 && <span className="small">Add the roles you want to your profile to sort by match.</span>}
@@ -127,26 +181,33 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
       )}
 
       <div className="list">
-        {list.slice(0, 300).map((j) => {
+        {list.length === 0 && <div className="item"><span className="small">No jobs here{source !== "all" ? " for this filter" : ""}.</span></div>}
+        {list.slice(0, 300).map((j, i) => {
+          const closes = closesAt(j);
+          const closed = !!closes && closes.getTime() < now;
+          const soon = !closed && !!closes && closes.getTime() - now < 3 * 86_400_000;
           const f = fit?.scores[j.url];
           const lab = fitLabel(f);
           const on = picked.has(j.url);
           const busy = queue?.running && queue.items.some((x) => x.url === j.url && (x.state === "waiting" || x.state === "running"));
           return (
-            <div key={j.url} className="item act">
+            <div key={j.url} className={`item act${closed ? " tk-closed" : ""}${i === closedFrom && i > 0 ? " tk-closed-first" : ""}`}>
               <Mark name={j.company} />
               <div style={{ minWidth: 0 }}>
                 <div className="t">{j.role}</div>
                 <div className="s">{j.company}{j.location ? ` · ${j.location}` : ""}{j.compensation ? ` · ${j.compensation}` : ""}{j.postedAt ? ` · ${j.postedAt}` : ""}</div>
               </div>
               <div className="row" style={{ gap: 4 }}>
-                {lab && <span className={`chip plain ${lab[1]}`} title={`${f!.reason}. A quick match on title, place and pay, without AI.`}>{lab[0]}</span>}
-                <button className={`btn ghost tk-star${on ? " on" : ""}`} title={on ? "Remove from the shortlist" : "Add to the shortlist"} aria-pressed={on} disabled={busy} onClick={() => toggleShort(person, j)}><Icon name="star" size="sm" /></button>
+                {closed
+                  ? <span className="chip plain c-neutral" title={`Applications closed ${closes!.toLocaleString("en-GB")}`}>Closed</span>
+                  : closes && <span className={`chip plain ${soon ? "c-interview" : "c-neutral"}`} title={closes.toLocaleString("en-GB")}>Closes {shortDay(closes)}</span>}
+                {!closed && lab && <span className={`chip plain ${lab[1]}`} title={`${f!.reason}. A quick match on title, place and pay, without AI.`}>{lab[0]}</span>}
+                {!closed && <button className={`btn ghost tk-star${on ? " on" : ""}`} title={on ? "Remove from the shortlist" : "Add to the shortlist"} aria-pressed={on} disabled={busy} onClick={() => toggleShort(person, j)}><Icon name="star" size="sm" /></button>}
                 {j.url.startsWith("local:jds/")
                   ? <button className="btn ghost" title="Read the saved job description" onClick={() => openFile(`${dataRootOf(root, person)}\\jds\\${j.url.slice(10)}`, j.role || j.company)}><Icon name="doc" size="sm" /></button>
                   : <button className="btn ghost" title="Open the posting" onClick={() => (isHaveloc(j.url) ? openHaveloc(person, j.url) : openUrl(j.url))}><Icon name="ext" size="sm" /></button>}
                 <button className="btn ghost" title="Not interested" onClick={() => onSkip(j)}><Icon name="x" size="sm" /></button>
-                <button className="btn" disabled={busy} onClick={() => onCheck(j.url, j.company)}>{busy ? "In the queue" : "Check fit"}</button>
+                <button className={`btn${closed ? " ghost" : ""}`} disabled={busy} title={closed ? "Applications have closed, but you can still check it" : undefined} onClick={() => onCheck(j.url, j.company)}>{busy ? "In the queue" : "Check fit"}</button>
               </div>
             </div>
           );
