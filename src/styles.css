@@ -451,3 +451,17 @@ textarea.input { resize: vertical; line-height: 1.55; }
 .pdfv-fail { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--muted); text-align: center; padding: 24px; }
 /* Read by screen readers only */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Scrollbars: slim and in the theme's colours, instead of Windows' wide white bar. */
+:root { color-scheme: light; --scroll-thumb: rgba(28,27,24,.18); --scroll-thumb-hover: rgba(28,27,24,.32); }
+[data-theme="dark"] { color-scheme: dark; --scroll-thumb: rgba(255,255,255,.16); --scroll-thumb-hover: rgba(255,255,255,.3); }
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 99px; border: 3px solid transparent; background-clip: padding-box; min-height: 40px; }
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
+
+/* A red dot that marks something needing the person, like an update badge. */
+.nav-dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: #E5484D; box-shadow: 0 0 0 2px var(--side, var(--bg)); flex: none; }
+.nav .count + .nav-dot { margin-left: 6px; }
+.attn-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #E5484D; margin-left: 8px; vertical-align: middle; }
