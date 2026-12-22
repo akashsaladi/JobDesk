@@ -1,7 +1,6 @@
 // Find jobs: the inbox of new openings, a free scan of company career pages,
 // and two ways in from outside (a LinkedIn job-alert email, or any job link).
 import { useMemo, useRef, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { Icon } from "../icons";
 import { useApp, reportNum, type InboxJob } from "../state";
 import { call, run } from "../engine";
@@ -10,6 +9,7 @@ import { notify, fail } from "../ui/notify";
 import { Dialog, Empty, companyMark } from "../ui/bits";
 import { colorsFor } from "../state";
 import { JobLink } from "../ui/JobLink";
+import { InboxList } from "./tracker/InboxList";
 import { Field, rules, useForm } from "../ui/form";
 
 type Offer = { url: string; company: string; title: string; location: string; postedAt: string; ats: string; source: string };
@@ -119,22 +119,7 @@ export default function Find() {
         ? <Empty icon="inbox" title={data.inbox.some((j) => !j.done) ? "No jobs match" : "Your inbox is empty"}>
             <p className="small">Scan company pages, paste a LinkedIn job alert, or paste one link below.</p>
           </Empty>
-        : <div className="list">
-            {inbox.slice(0, 300).map((j) => (
-              <div key={j.url} className="item act">
-                <Mark name={j.company} />
-                <div style={{ minWidth: 0 }}>
-                  <div className="t">{j.role}</div>
-                  <div className="s">{j.company}{j.location ? ` · ${j.location}` : ""}{j.compensation ? ` · ${j.compensation}` : ""}{j.postedAt ? ` · ${j.postedAt}` : ""}</div>
-                </div>
-                <div className="row" style={{ gap: 4 }}>
-                  <button className="btn ghost" title="Open the posting" onClick={() => openUrl(j.url)}><Icon name="ext" size="sm" /></button>
-                  <button className="btn ghost" title="Not interested" onClick={() => skip(j)}><Icon name="x" size="sm" /></button>
-                  <button className="btn" onClick={() => check(j.url, j.company)}>Check fit</button>
-                </div>
-              </div>
-            ))}
-          </div>}
+        : <InboxList jobs={inbox} onCheck={check} onSkip={skip} />}
 
       <div className="card" style={{ marginTop: 22 }}>
         <h2>Where jobs come from</h2>

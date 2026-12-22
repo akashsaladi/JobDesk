@@ -1,0 +1,21 @@
+/* Tracker upkeep and inbox triage */
+.tk-tools { margin: 0 0 10px; gap: 10px; flex-wrap: wrap; }
+.tk-queue, .tk-short, .tk-deadlines, .tk-stale { margin-bottom: 14px; }
+.tk-short { background: var(--brand-soft); box-shadow: none; }
+.tk-short b .ic { color: var(--brand); vertical-align: -2px; }
+.tk-star.on { color: #B86F10; }
+.tk-star.on .ic { fill: #F5C04A; }
+.tk-actions { gap: 8px; flex-wrap: wrap; margin: -4px 0 14px; }
+.tk-cal { background: var(--warn-soft); color: var(--warn); }
+.tk-deadlines .list { margin: 0 -16px -16px; }
+.tk-form { display: flex; flex-direction: column; gap: 12px; }
+.tk-group { display: flex; flex-direction: column; gap: 2px; margin-top: 12px; }
+.tk-group summary { cursor: pointer; font-weight: 600; }
+.tk-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 2px; border-top: 1px solid var(--hair); }
+.tk-row input { margin-top: 4px; }
+.tk-time { list-style: none; margin: 0; padding: 0; }
+.tk-time li { display: flex; gap: 10px; padding: 0 0 12px; position: relative; }
+.tk-time li:not(:last-child)::after { content: ""; position: absolute; left: 4px; top: 14px; bottom: 0; width: 2px; background: var(--hair); }
+.tk-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--brand); margin-top: 5px; flex-shrink: 0; }
+.btn.tk-danger { color: var(--bad); }
+.btn.primary.tk-danger-btn { background: var(--bad); box-shadow: none; }

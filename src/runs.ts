@@ -78,6 +78,18 @@ export function startRun(o: { person: string; kind: RunKind; input: string; labe
   return id;
 }
 
+/** Resolves once a run has fully ended (done, failed or stopped). */
+export function runEnded(id: number) {
+  return new Promise<Run | undefined>((resolve) => {
+    const check = () => {
+      const r = runs.find((x) => x.id === id);
+      if (!r || (r.ended && !r.cancel)) { subs.delete(check); resolve(r); }
+    };
+    subs.add(check);
+    check();
+  });
+}
+
 function toolStep(name: string) {
   if (/fetch|browser|navigate/i.test(name)) return "Reading the posting…";
   if (/search/i.test(name)) return "Looking up the company…";
