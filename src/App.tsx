@@ -8,7 +8,7 @@ import { Avatar } from "./ui/bits";
 import { Bell, Drawer, Notifications } from "./ui/notify";
 import { useRuns } from "./runs";
 import { PdfReaderHost, closePdf } from "./ui/PdfReader";
-import { HavelocAuto } from "./haveloc";
+import { HavelocAuto, useHavelocNeedsYou } from "./haveloc";
 import Home from "./pages/Home";
 import Jobs from "./pages/Jobs";
 import Job from "./pages/Job";
@@ -114,14 +114,16 @@ function WindowButtons() {
 }
 
 function Sidebar() {
-  const { page, go, data } = useApp();
+  const { page, go, data, person } = useApp();
+  const havelocNeedsYou = useHavelocNeedsYou(person);
   const runs = useRuns();
   const active = runs.filter((r) => r.state === "running").length;
   const ready = data.applications.filter((a) => a.status === "Evaluated").length;
-  const Nav = ({ to, icon, label, count, tone }: { to: Page["name"]; icon: string; label: string; count?: string | number; tone?: string }) => (
+  const Nav = ({ to, icon, label, count, tone, attn }: { to: Page["name"]; icon: string; label: string; count?: string | number; tone?: string; attn?: string }) => (
     <button className={`nav${page.name === to || (to === "jobs" && (page.name === "job" || page.name === "apply")) || (to === "shelf" && page.name === "editor") || (to === "tools" && page.name === "files") ? " on" : ""}`} onClick={() => go({ name: to } as Page)}>
       <Icon name={icon} />{label}
       {count != null && count !== 0 && <span className="count" style={tone ? { color: tone } : undefined}>{count}</span>}
+      {attn && <span className="nav-dot" title={attn} aria-label={attn} />}
     </button>
   );
   return (
@@ -142,7 +144,7 @@ function Sidebar() {
       <Nav to="me" icon="user" label="My profile" />
       <Nav to="tools" icon="grid" label="More tools" />
       <div className="grow" />
-      <Nav to="settings" icon="gear" label="Settings" />
+      <Nav to="settings" icon="gear" label="Settings" attn={havelocNeedsYou ? "Haveloc needs you to sign in" : undefined} />
       <div className="appear-row"><span>Appearance</span><Appearance /></div>
       <div className="credit">
         <a href="#" onClick={(e) => { e.preventDefault(); openUrl(REPO); }} title="Open source on GitHub"><Icon name="github" size="sm" />An app by&nbsp;<b style={{ color: "var(--text)", fontWeight: 600 }}>Akash Saladi</b></a>

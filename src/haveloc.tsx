@@ -9,7 +9,7 @@ import { useApp, store } from "./state";
 import { Icon } from "./icons";
 import { notify, fail, ago } from "./ui/notify";
 
-export type HavelocPrefs = { on: boolean; auto: number; last?: number; added?: number };
+export type HavelocPrefs = { on: boolean; auto: number; last?: number; added?: number; signedIn?: boolean };
 type Opened = { base: string; existed: boolean };
 type Snap = { ok: boolean; url: string; text?: string; [k: string]: unknown };
 type Job = { link: string; company: string; role: string; applyBy?: string; detail?: Snap };
@@ -26,6 +26,11 @@ export function setHavelocPrefs(p: string, patch: Partial<HavelocPrefs>) { store
 export function usePrefs(p: string) {
   useSyncExternalStore(subscribe, () => version);
   return havelocPrefs(p);
+}
+/** Turned on but not signed in yet: shown as a red dot on Settings, not a pop-up. */
+export function useHavelocNeedsYou(p: string) {
+  const prefs = usePrefs(p);
+  return prefs.on && !prefs.signedIn;
 }
 
 /* One sync at a time, shown on Find jobs while it runs. */
@@ -52,6 +57,20 @@ export async function openHaveloc(person: string, url?: string) {
   } catch (e) { fail("Could not open Haveloc", e); }
 }
 
+/** After signing in: read the jobs page once to see whether Haveloc now lets us in. */
+export async function checkSignIn(person: string): Promise<boolean> {
+  const opened = await invoke<Opened>("haveloc_open", { person, show: false });
+  try {
+    const snap = await invoke<Snap>("haveloc_read", { url: `${opened.base}/jobs?jobView=eligible` });
+    const r = await latexNow<{ signin: string }>(person, { action: "haveloc", step: "list", snap, base: opened.base });
+    const ok = !r.signin;
+    setHavelocPrefs(person, { signedIn: ok });
+    return ok;
+  } finally {
+    if (!opened.existed) invoke("haveloc_window", { show: false }).catch(() => {});
+  }
+}
+
 /** What "Check fit" should read for a job: the saved posting for a Haveloc job, else the link. */
 export async function fitInput(person: string, url: string) {
   if (!isHaveloc(url)) return url;
@@ -62,7 +81,7 @@ export async function fitInput(person: string, url: string) {
 const MAX_DETAILS = 60;
 
 /** Read the eligible-jobs list and each new job's page, then save the new jobs. */
-export async function syncHaveloc(person: string, { interactive = true } = {}): Promise<SyncResult> {
+export async function syncHaveloc(person: string): Promise<SyncResult> {
   if (progress) throw new Error("Haveloc is already syncing.");
   setProgress({ person, label: "Opening Haveloc…", done: 0, total: 0, stop: false });
   let opened: Opened | null = null;
@@ -75,10 +94,12 @@ export async function syncHaveloc(person: string, { interactive = true } = {}): 
     };
     setProgress({ ...progress!, label: "Reading your eligible jobs…" });
     const first = await list(1);
+    // Signed out: never pop the window up; Settings shows a red dot instead.
     if (first.signin) {
-      if (interactive) await invoke("haveloc_window", { show: true });
+      setHavelocPrefs(person, { signedIn: false });
       return { added: [], already: 0, signin: first.signin };
     }
+    setHavelocPrefs(person, { signedIn: true });
     const jobs = [...first.jobs];
     const known = new Set(first.known);
     // More pages, while the list says it has more jobs than were shown.
@@ -115,11 +136,9 @@ export async function syncHaveloc(person: string, { interactive = true } = {}): 
   }
 }
 
-function report(r: SyncResult, refresh: () => void, person: string) {
-  if (r.signin) {
-    notify({ type: "info", title: r.signin === "session-limit" ? "Haveloc says too many devices are signed in" : "Sign in to Haveloc first", desc: r.signin === "session-limit" ? "Sign out of an old session in the Haveloc window, then sync again." : "Sign in in the Haveloc window, then click Sync now again.", dur: 9000, actions: [{ label: "Open Haveloc", run: () => openHaveloc(person) }] });
-    return;
-  }
+function report(r: SyncResult, refresh: () => void) {
+  // Needing a sign-in is shown on the Haveloc card and as a dot on Settings.
+  if (r.signin) return;
   refresh();
   const n = r.added.length;
   notify({
@@ -136,8 +155,9 @@ export function HavelocCard() {
   const p = useProgress();
   if (!prefs.on) return null;
   const busy = p?.person === person;
+  const signedIn = !!prefs.signedIn;
   const sync = async () => {
-    try { report(await syncHaveloc(person), refresh, person); } catch (e) { fail("Haveloc sync stopped", e); }
+    try { report(await syncHaveloc(person), refresh); } catch (e) { fail("Haveloc sync stopped", e); }
   };
   return (
     <div className="card" style={{ marginBottom: 16 }}>
@@ -145,15 +165,19 @@ export function HavelocCard() {
         <div className="row" style={{ alignItems: "flex-start", gap: 12, minWidth: 0 }}>
           <div className="badge b-brand" style={{ margin: 0 }}><Icon name="building" /></div>
           <div style={{ minWidth: 0 }}>
-            <h2 style={{ margin: 0 }}>College placements (Haveloc)</h2>
-            <div className="small">{busy ? p!.label : prefs.last ? `Last synced ${ago(new Date(prefs.last))}${prefs.added ? `, ${prefs.added} new` : ""}.` : "Sign in once, then sync your eligible jobs into the inbox."}</div>
+            <h2 style={{ margin: 0 }}>College placements (Haveloc){!signedIn && <span className="attn-dot" title="Needs you" />}</h2>
+            <div className="small">{busy ? p!.label : !signedIn ? "Sign in to Haveloc first, then sync your eligible jobs into the inbox." : prefs.last ? `Last synced ${ago(new Date(prefs.last))}${prefs.added ? `, ${prefs.added} new` : ""}.` : "Signed in. Sync your eligible jobs into the inbox."}</div>
           </div>
         </div>
         <div className="row" style={{ gap: 8, flexShrink: 0 }}>
-          <button className="btn" onClick={() => openHaveloc(person)}><Icon name="ext" size="sm" />Open Haveloc</button>
-          {busy
-            ? <button className="btn" onClick={() => setProgress({ ...p!, stop: true })}><Icon name="x" size="sm" />Stop</button>
-            : <button className="btn primary" disabled={!!p} onClick={sync}><Icon name="refresh" size="sm" />Sync now</button>}
+          {!signedIn
+            ? <SignInButtons person={person} />
+            : <>
+                <button className="btn" onClick={() => openHaveloc(person)}><Icon name="ext" size="sm" />Open Haveloc</button>
+                {busy
+                  ? <button className="btn" onClick={() => setProgress({ ...p!, stop: true })}><Icon name="x" size="sm" />Stop</button>
+                  : <button className="btn primary" disabled={!!p} onClick={sync}><Icon name="refresh" size="sm" />Sync now</button>}
+              </>}
         </div>
       </div>
       {busy && p!.total > 0 && <div className="bar" style={{ margin: "12px 0 0" }}><b style={{ width: `${Math.round((100 * p!.done) / p!.total)}%`, transition: "width .4s" }} /></div>}
@@ -165,21 +189,46 @@ export function HavelocCard() {
   );
 }
 
-/** Settings, Advanced: turn Haveloc on, automatic sync, sign out. */
+/** "Sign in" opens Haveloc; after signing in there, "I've signed in" checks it worked. */
+function SignInButtons({ person }: { person: string }) {
+  const [opened, setOpened] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [msg, setMsg] = useState("");
+  const check = async () => {
+    setChecking(true); setMsg("");
+    try {
+      if (await checkSignIn(person)) notify({ type: "ok", title: "Signed in to Haveloc", desc: "You can sync your eligible jobs now.", dur: 5000 });
+      else setMsg("Not signed in yet. Finish signing in in the Haveloc window, then try again.");
+    } catch (e) { fail("Could not check the Haveloc sign-in", e); }
+    finally { setChecking(false); }
+  };
+  return (
+    <div style={{ display: "grid", justifyItems: "end", gap: 6 }}>
+      <div className="row" style={{ gap: 8 }}>
+        <button className={`btn${opened ? "" : " primary"}`} onClick={() => { setOpened(true); openHaveloc(person); }}><Icon name="ext" size="sm" />Sign in</button>
+        {opened && <button className="btn primary" disabled={checking} onClick={check}>{checking ? "Checking…" : "I've signed in"}</button>}
+      </div>
+      {msg && <span className="small" style={{ maxWidth: 320, textAlign: "right" }}>{msg}</span>}
+    </div>
+  );
+}
+
+/** Settings, Advanced: turn Haveloc on, automatic sync, sign in or out. */
 export function HavelocAdvanced() {
   const { person } = useApp();
   const prefs = usePrefs(person);
   const [open, setOpen] = useState(prefs.on);
+  const needsYou = prefs.on && !prefs.signedIn;
   const [busy, setBusy] = useState(false);
   const signOut = async () => {
     setBusy(true);
-    try { await invoke("haveloc_forget", { person }); notify({ type: "ok", title: "Signed out of Haveloc in Job Desk", desc: "Its saved sign-in on this computer was deleted.", dur: 6000 }); }
+    try { await invoke("haveloc_forget", { person }); setHavelocPrefs(person, { signedIn: false }); notify({ type: "ok", title: "Signed out of Haveloc in Job Desk", desc: "Its saved sign-in on this computer was deleted.", dur: 6000 }); }
     catch (e) { fail("Could not sign out of Haveloc", e); }
     finally { setBusy(false); }
   };
   return (
     <div className="card" style={{ marginBottom: 16 }}>
-      <h2>Advanced</h2>
+      <h2>Advanced{needsYou && <span className="attn-dot" title="Haveloc needs you to sign in" />}</h2>
       {!open
         ? <div className="setting"><div><b>Advanced options</b><span className="small">Extra job sources most people don't need.</span></div><button className="btn" onClick={() => setOpen(true)}>Show</button></div>
         : <>
@@ -195,8 +244,11 @@ export function HavelocAdvanced() {
                 </select>
               </div>
               <div className="setting">
-                <div><b>Haveloc sign-in</b><span className="small">Delete the Haveloc sign-in saved on this computer for this person.</span></div>
-                <button className="btn" disabled={busy} onClick={signOut}>{busy ? "Signing out…" : "Sign out"}</button>
+                {needsYou
+                  ? <><div><b>Haveloc sign-in<span className="attn-dot" title="Needs you" /></b><span className="small">Not signed in yet. Sign in on Haveloc in its own window; Job Desk never sees your password.</span></div>
+                      <SignInButtons person={person} /></>
+                  : <><div><b>Haveloc sign-in</b><span className="small">Signed in. Sign out to delete the Haveloc sign-in saved on this computer for this person.</span></div>
+                      <button className="btn" disabled={busy} onClick={signOut}>{busy ? "Signing out…" : "Sign out"}</button></>}
               </div>
             </>}
           </>}
@@ -211,12 +263,12 @@ export function HavelocAuto() {
     if (!root) return;
     const tick = async () => {
       const prefs = havelocPrefs(person);
-      if (!prefs.on || !prefs.auto || progress || Date.now() - (prefs.last ?? 0) < prefs.auto * 3_600_000) return;
+      if (!prefs.on || !prefs.signedIn || !prefs.auto || progress || Date.now() - (prefs.last ?? 0) < prefs.auto * 3_600_000) return;
       // Counted as a try even if it fails, so a signed-out portal isn't retried every 10 minutes.
       setHavelocPrefs(person, { last: Date.now() });
       try {
-        const r = await syncHaveloc(person, { interactive: false });
-        if (r.signin || r.added.length) report(r, refresh, person);
+        const r = await syncHaveloc(person);
+        if (r.signin || r.added.length) report(r, refresh);
       } catch { /* tried again at the next interval */ }
     };
     const t = setInterval(tick, 600_000);
