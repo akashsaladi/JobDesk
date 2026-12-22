@@ -67,7 +67,8 @@
       "../engine/files.mjs": "engine/files.mjs",
       "../engine/trash.mjs": "engine/trash.mjs",
       "../engine/scripts.mjs": "engine/scripts.mjs",
-      "../engine/checks.mjs": "engine/checks.mjs"
+      "../engine/checks.mjs": "engine/checks.mjs",
+      "../engine/profile.mjs": "engine/profile.mjs"
     },
     "icon": [
       "icons/32x32.png",
