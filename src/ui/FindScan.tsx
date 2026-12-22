@@ -20,13 +20,27 @@ type State =
   | { mode: "follow"; running: boolean; done: number; total: number; current: string; result?: ScanResult; error?: string; cancel?: () => void }
   | { mode: "sites"; running: boolean; board: string; scanned: number; total: number; found: Offer[]; error?: string; cancel?: () => void };
 
+// A scan keeps going when you leave the page, so its state lives outside the screen.
+const kept = new Map<string, State>();
+const watchers = new Set<() => void>();
+function useScanState(person: string) {
+  const [, tick] = useState(0);
+  useEffect(() => { const f = () => tick((n) => n + 1); watchers.add(f); return () => { watchers.delete(f); }; }, []);
+  const set = useCallback((f: State | ((s: State) => State)) => {
+    const cur = kept.get(person) ?? { mode: "idle" };
+    kept.set(person, typeof f === "function" ? f(cur) : f);
+    watchers.forEach((w) => w());
+  }, [person]);
+  return [kept.get(person) ?? { mode: "idle" } as State, set] as const;
+}
+
 const SINCE = [{ d: 7, label: "Past week" }, { d: 30, label: "Past month" }];
 const few = (xs: string[], n = 3) => xs.length <= n ? xs.join(", ") : `${xs.slice(0, n).join(", ")} and ${xs.length - n} more`;
 const num = (n: number) => n.toLocaleString("en-IN");
 
 export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: string, label: string) => void; onManage?: () => void; listStamp?: number }) {
   const { person, data, refresh } = useApp();
-  const [st, setSt] = useState<State>({ mode: "idle" });
+  const [st, setSt] = useScanState(person);
   const [since, setSince] = useState(7);
   const [search, setSearch] = useState<SearchWords | null>(null);
   const [follow, setFollow] = useState<FollowList | null>(null);
@@ -44,8 +58,8 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
     setSt({ mode: "follow", running: true, done: 0, total: companies + boards, current: "Starting…" });
     try {
       const h = await scanFollowed(person, since, (e) => setSt((s) => s.mode !== "follow" ? s
-        : e.kind === "start" ? { ...s, total: e.total }
-        : e.kind === "progress" ? { ...s, done: e.done, total: e.total }
+        : e.kind === "start" ? { ...s, total: e.total, current: "Reading career pages…" }
+        : e.kind === "progress" ? { ...s, done: e.done, total: e.total, current: e.done >= e.total ? "Sorting out and saving what it found…" : s.current }
         : e.kind === "company" ? { ...s, current: e.name }
         : { ...s, current: e.label }));
       setSt((s) => s.mode === "follow" ? { ...s, cancel: h.cancel } : s);
@@ -104,7 +118,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
             <div className="row" style={{ gap: 8 }}><Icon name="building" size="sm" /><b>Companies you follow</b></div>
             <div className="small">
               {follow == null ? "Reading your list…" : follow.missing ? "You don't follow any companies yet."
-                : `${companies} ${companies === 1 ? "company" : "companies"}${boards ? ` and ${boards} job ${boards === 1 ? "site" : "sites"}` : ""}. Job Desk reads their career pages and puts new jobs that match your search straight into your inbox. Takes a minute or two.`}
+                : `${companies} ${companies === 1 ? "company" : "companies"}${boards ? ` and ${boards} job ${boards === 1 ? "site" : "sites"}` : ""}. Job Desk reads their career pages and puts new jobs that match your search straight into your inbox. It can take a few minutes; you can keep working meanwhile.`}
             </div>
             <div className="row" style={{ gap: 8, marginTop: "auto" }}>
               <button className="btn primary" disabled={!companies && !boards} onClick={scanMine}><Icon name="scan" size="sm" />Scan my companies</button>
