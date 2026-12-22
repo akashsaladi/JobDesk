@@ -69,6 +69,26 @@ test('parseCvExperience is the complete entries, unchanged in shape', () => {
   for (const entry of parseCvExperience(CV)) assert.deepEqual(Object.keys(entry), ['company', 'title', 'dates']);
 });
 
+test('an inverted Title — Employer heading keeps its file lines', () => {
+  const cv = [
+    '## Professional Experience',                       // 0
+    '',                                                 // 1
+    '### Delivery Manager — Acme Agency',               // 2
+    '**Lyon | January 2021 – December 2025**',          // 3
+    '',                                                 // 4
+    '- Led delivery.',                                  // 5
+  ].join('\n');
+  // The title is on the heading line and the dates on the bold line, so a
+  // date fix never needs to write here and the bold line is not a bullet.
+  assert.deepEqual(parseCvExperienceEntries(cv), [{
+    company: 'Acme Agency', title: 'Delivery Manager', dates: 'January 2021 – December 2025',
+    datesRaw: '**Lyon | January 2021 – December 2025**', headingLine: 2, titleLine: 2, datesLine: 3,
+  }]);
+  assert.deepEqual(parseCvExperience(cv), [
+    { company: 'Acme Agency', title: 'Delivery Manager', dates: 'January 2021 – December 2025' },
+  ]);
+});
+
 test('section ranges point at the lines the sections came from', () => {
   const crlf = CV.replace(/\n/g, '\r\n');
   const ranges = findExperienceSectionRanges(crlf);
