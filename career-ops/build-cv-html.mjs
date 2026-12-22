@@ -109,6 +109,11 @@ function normalizeUrl(url) {
   if (typeof url !== 'string') return '';
   url = url.trim();
   if (!url) return '';
+  // A URL cannot carry a control character. A line break inside the href writes
+  // a multi-line <a …> tag, and the fact gate's tag strip is line-based on
+  // purpose ([^>\n]*), so the anchor markup stays in the text it compares with
+  // the sources and rejects a title that is in fact sourced (#9340 review).
+  if (/[\u0000-\u001f\u007f]/.test(url)) return '';
   const allowedSchemes = ['mailto:', 'tel:', 'http:', 'https:'];
   const lower = url.toLowerCase();
   const hasScheme = allowedSchemes.some(s => lower.startsWith(s));
@@ -621,12 +626,13 @@ function buildEducation(entries, partial) {
   }).join('\n  ');
 }
 
-// A certificate or award title, linked when the entry carries a safe `url`
-// (a credential badge, an event page), the way a project name is.
-function linkedTitle(e) {
-  const titleText = escapeHtml(e.title || '');
-  const url = sanitizeUrl(e.url);
-  return url ? `<a href="${url}">${titleText}</a>` : titleText;
+// The rendered title of an awards/certifications entry: linked when the entry
+// carries a safe URL, plain escaped text otherwise — the same rule projects use
+// for their name (#9340).
+function linkedTitle(entry) {
+  const text = escapeHtml(entry.title || '');
+  const url = sanitizeUrl(entry.url);
+  return url ? `<a href="${url}">${text}</a>` : text;
 }
 
 function buildCertifications(entries, partial) {
@@ -1031,6 +1037,8 @@ function renderMarkdown(payload, template) {
   for (const key of ['certifications', 'awards']) {
     const rows = list(payload[key]).filter(e => hasRequiredFields(e, key, 'html')).map(e => {
       const url = mdUrl(e.url);
+      // A title is a link when the entry carries a safe URL; its own delimiters
+      // are escaped, as a project name's are, so it cannot close the link early.
       const title = url ? `[${mdLine(e.title).replace(/[\\[\]]/g, '\\$&')}](${url})` : mdLine(e.title);
       return `- **${title}**${mdLine(e.org) ? ` — ${mdLine(e.org)}` : ''}${mdLine(e.year) ? ` · ${mdLine(e.year)}` : ''}`;
     });
