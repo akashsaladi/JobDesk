@@ -148,4 +148,10 @@ export async function latex<T = any>(person: string, args: Record<string, unknow
 }
 export const latexNow = async <T = any,>(person: string, args: Record<string, unknown>) => (await latex<T>(person, args)).done;
 
+/** Run one of career-ops' allowlisted scripts with checked input (see engine/scripts.mjs). */
+export async function script<T = any>(person: string, name: string, input: Record<string, unknown> = {}) {
+  const { done } = await send(person, { script: { name, input } });
+  return (await done).json as T;
+}
+
 export const stopEngine = (person: string) => invoke("engine_stop", { person }).catch(() => {});

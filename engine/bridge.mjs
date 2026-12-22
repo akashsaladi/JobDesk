@@ -7,6 +7,7 @@
 // Protocol: one JSON object per line.
 //   in : {"id":1,"route":"pipeline","method":"GET","query":{},"body":null,"params":{}}
 //   in : {"id":1,"cancel":true}
+//   in : {"id":1,"script":{"name":"...","input":{}}} an allowlisted career-ops script (scripts.mjs)
 //   out: {"id":1,"status":200,"json":{...}}              a JSON reply
 //   out: {"id":1,"status":200,"event":{...}}             one line of a streamed reply
 //   out: {"id":1,"status":200,"end":true}                end of a streamed reply
@@ -81,6 +82,7 @@ async function callLatex(msg) {
     else if (a.action === "new-person") json = await (await import("./setup.mjs")).newPerson(a);
     else if (a.action === "cover") json = await (await import("./cover.mjs")).make(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
     else if (a.action === "prep") json = await (await import("./prep.mjs")).make(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
+    else if (a.action === "checks") json = await (await import("./checks.mjs")).run(a, ac.signal);
     else throw new Error("unknown latex action");
     out({ id, status: 200, json });
   } catch (e) {
@@ -181,6 +183,7 @@ rl.on("line", (line) => {
   if (msg.ping) return out({ pong: true, busy: running.size });
   if (msg.lib) return callLib(msg);
   if (msg.latex) return callLatex(msg);
+  if (msg.script) return void import("./scripts.mjs").then((m) => m.handle(msg, out, running), (e) => out({ id: msg.id, error: e.message }));
   handle(msg);
 });
 // When the app closes, stdin ends: stop any agent runs, then leave.

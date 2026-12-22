@@ -64,7 +64,9 @@
       "../engine/synctex.mjs": "engine/synctex.mjs",
       "../engine/history.mjs": "engine/history.mjs",
       "../engine/files.mjs": "engine/files.mjs",
-      "../engine/trash.mjs": "engine/trash.mjs"
+      "../engine/trash.mjs": "engine/trash.mjs",
+      "../engine/scripts.mjs": "engine/scripts.mjs",
+      "../engine/checks.mjs": "engine/checks.mjs"
     },
     "icon": [
       "icons/32x32.png",
