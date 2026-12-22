@@ -15,6 +15,7 @@ import { WriteMenu } from "./job-drafts/WriteMenu";
 import { ResumeChecks } from "../ui/ResumeChecks";
 import { JobExtras } from "./tracker/JobExtras";
 import { useApply, isActive } from "../apply";
+import { isHaveloc, openHaveloc } from "../haveloc";
 // pdf.js is large, so the preview loads only when a resume is shown.
 const PdfView = lazy(() => import("../ui/PdfView").then((m) => ({ default: m.PdfView })));
 
@@ -69,6 +70,9 @@ export default function Job({ n }: { n: string }) {
   // same document). The HTML-made PDF is only the first draft, shown until then.
   const pdfPath = texPdf ?? htmlPdf;
   const postUrl = a.applyLink || a.url;
+  const haveloc = !!postUrl && isHaveloc(postUrl);
+  // Haveloc pages need the sign-in kept in the Haveloc window; others open in the browser.
+  const openPosting = (u: string) => (isHaveloc(u) ? openHaveloc(person, u) : openUrl(u));
 
   const setStatus = async (status: string, note?: string) => {
     try {
@@ -172,8 +176,8 @@ export default function Job({ n }: { n: string }) {
             ))}
             {isActive(ap) && <button className="btn primary full" onClick={() => go({ name: "apply", n: a.n })}><Icon name="send" size="sm" />Continue applying</button>}
             {a.status === "Evaluated" && !isActive(ap) && <>
-              <button className="btn primary full" disabled={!postUrl} onClick={() => (score != null && score < 4 ? (setNext("apply"), setDlg("lowfit")) : go({ name: "apply", n: a.n }))}><Icon name="send" size="sm" />Apply with Job Desk</button>
-              <button className="btn full" onClick={() => (score != null && score < 4 ? (setNext("site"), setDlg("lowfit")) : (postUrl && openUrl(postUrl), setDlg("applied")))}><Icon name="ext" size="sm" />Apply on their site</button>
+              {!haveloc && <button className="btn primary full" disabled={!postUrl} onClick={() => (score != null && score < 4 ? (setNext("apply"), setDlg("lowfit")) : go({ name: "apply", n: a.n }))}><Icon name="send" size="sm" />Apply with Job Desk</button>}
+              <button className="btn full" onClick={() => (score != null && score < 4 ? (setNext("site"), setDlg("lowfit")) : (postUrl && openPosting(postUrl), setDlg("applied")))}><Icon name="ext" size="sm" />{haveloc ? "Apply on Haveloc" : "Apply on their site"}</button>
               <button className="btn full" onClick={() => setDlg("applied")}>I already applied</button>
             </>}
             {stage >= 1 && stage < 3 && <button className="btn primary full" onClick={() => setDlg("result")}><Icon name="flag" size="sm" />Record what happened</button>}
@@ -184,7 +188,7 @@ export default function Job({ n }: { n: string }) {
             {texPdf && <button className="btn full left" onClick={() => go({ name: "editor", file: texName })}><Icon name="code" size="sm" />Open LaTeX code</button>}
             {htmlPdf && !texPdf && <button className="btn full left" disabled={texBusy} onClick={() => makeLatex()}><Icon name="code" size="sm" />{texBusy ? "Making the LaTeX version…" : "Make LaTeX version"}</button>}
             <button className="btn full left" disabled={!rn} onClick={() => setDlg("cover")}><Icon name="pen" size="sm" />Write a cover letter</button>
-            {postUrl && <button className="btn full left" onClick={() => openUrl(postUrl)}><Icon name="ext" size="sm" />Open the posting</button>}
+            {postUrl && <button className="btn full left" onClick={() => openPosting(postUrl)}><Icon name="ext" size="sm" />Open the posting</button>}
             {a.status === "Evaluated" && <button className="btn ghost full left" onClick={() => setDlg("skip")}><Icon name="x" size="sm" />Not for me</button>}
           </div>
           <WriteMenu job={a} report={rn} />
@@ -193,7 +197,7 @@ export default function Job({ n }: { n: string }) {
             <div className="card">
               <h2>Details</h2>
               <div className="kv">
-                {["Archetype", "Date", "Legitimacy", "URL"].map((l) => field(l) && <Fragment key={l}><span>{l === "Archetype" ? "Role type" : l === "Legitimacy" ? "Genuine?" : l}</span><span style={{ overflowWrap: "anywhere" }}>{l === "URL" ? <button className="link-btn" onClick={() => openUrl(field(l)!)}>{field(l)}</button> : field(l)}</span></Fragment>)}
+                {["Archetype", "Date", "Legitimacy", "URL"].map((l) => field(l) && <Fragment key={l}><span>{l === "Archetype" ? "Role type" : l === "Legitimacy" ? "Genuine?" : l}</span><span style={{ overflowWrap: "anywhere" }}>{l === "URL" ? <button className="link-btn" onClick={() => openPosting(field(l)!)}>{field(l)}</button> : field(l)}</span></Fragment>)}
                 <span>Report</span><span>#{rn}</span>
               </div>
             </div>
@@ -206,7 +210,7 @@ export default function Job({ n }: { n: string }) {
         <div className="badge b-warn"><Icon name="alert" size="lg" /></div>
         <h3>Apply to a weak fit?</h3>
         <p>This job scored {score} out of 5 for you. A few well-matched applications usually do better than many weak ones.</p>
-        <div className="actions"><button className="btn" onClick={() => setDlg("")}>Don't apply</button><button className="btn primary" onClick={() => { if (next === "apply") { setDlg(""); go({ name: "apply", n: a.n }); } else { if (postUrl) openUrl(postUrl); setDlg("applied"); } }}>I have a reason, go on</button></div>
+        <div className="actions"><button className="btn" onClick={() => setDlg("")}>Don't apply</button><button className="btn primary" onClick={() => { if (next === "apply") { setDlg(""); go({ name: "apply", n: a.n }); } else { if (postUrl) openPosting(postUrl); setDlg("applied"); } }}>I have a reason, go on</button></div>
       </Dialog>
 
       <Dialog open={dlg === "applied"} onClose={() => setDlg("")} kind="alert" label="Mark as applied">
