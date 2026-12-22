@@ -4,8 +4,8 @@ import { useApp, scoreOf, reportNum, type Application } from "../state";
 import { startRun, useRuns } from "../runs";
 import { companyMark, Score, StatusChip, Skeleton } from "../ui/bits";
 import { colorsFor } from "../state";
-import { JobLink } from "../ui/JobLink";
 import { HomeUpkeep } from "./tracker/HomeUpkeep";
+import { CheckJob } from "../ui/CheckJob";
 
 export default function Home() {
   const { personName, person, data, fresh, go, refresh } = useApp();
@@ -18,8 +18,7 @@ export default function Home() {
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const recent = [...apps].reverse().slice(0, 6);
 
-  const check = (url: string) => {
-    let host = url; try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { /* */ }
+  const check = (url: string, host: string) => {
     startRun({
       person, kind: "evaluate", input: url, label: host,
       onDone: () => refresh(),
@@ -53,8 +52,8 @@ export default function Home() {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <h2>Check a new job</h2>
-        <JobLink placeholder="Paste a job link, for example https://careers.company.com/jobs/123" onCheck={check} />
-        <div className="small" style={{ marginTop: 8 }}>Job Desk opens the posting, makes sure it is still open, and scores how well it matches your resume. It takes 2 to 4 minutes, and you can keep working meanwhile.</div>
+        <CheckJob onCheck={check} />
+        <div className="small" style={{ marginTop: 8 }}>Job Desk reads the posting (and, for a link, makes sure it is still open), then scores how well it matches your resume. It takes 2 to 4 minutes, and you can keep working meanwhile.</div>
       </div>
 
       {runs.some((r) => r.state === "running") && (

@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Icon } from "../../icons";
-import { useApp, reportNum, colorsFor, store, type InboxJob } from "../../state";
+import { useApp, reportNum, colorsFor, store, dataRootOf, type InboxJob } from "../../state";
+import { openFile } from "../../ui/PdfReader";
 import { useRuns } from "../../runs";
 import { companyMark } from "../../ui/bits";
 import { trackerNow, type Fit, type FitResult } from "../../tracker";
@@ -24,7 +25,7 @@ export function fitLabel(f?: Fit | null): [string, string] | null {
 const byDate = (a: InboxJob, b: InboxJob) => (b.postedAt ?? "").localeCompare(a.postedAt ?? "");
 
 export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck: (url: string, label: string) => void; onSkip: (j: InboxJob) => void }) {
-  const { person, data, refresh, go } = useApp();
+  const { person, root, data, refresh, go } = useApp();
   const [fit, setFit] = useState<FitResult | null>(() => fitCache.get(person)?.r ?? null);
   const [sort, setSortState] = useState<"fit" | "new">(() => store.get("inboxSort", "fit"));
   const setSort = (s: "fit" | "new") => { setSortState(s); store.set("inboxSort", s); };
@@ -141,7 +142,9 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
               <div className="row" style={{ gap: 4 }}>
                 {lab && <span className={`chip plain ${lab[1]}`} title={`${f!.reason}. A quick match on title, place and pay, without AI.`}>{lab[0]}</span>}
                 <button className={`btn ghost tk-star${on ? " on" : ""}`} title={on ? "Remove from the shortlist" : "Add to the shortlist"} aria-pressed={on} disabled={busy} onClick={() => toggleShort(person, j)}><Icon name="star" size="sm" /></button>
-                <button className="btn ghost" title="Open the posting" onClick={() => (isHaveloc(j.url) ? openHaveloc(person, j.url) : openUrl(j.url))}><Icon name="ext" size="sm" /></button>
+                {j.url.startsWith("local:jds/")
+                  ? <button className="btn ghost" title="Read the saved job description" onClick={() => openFile(`${dataRootOf(root, person)}\\jds\\${j.url.slice(10)}`, j.role || j.company)}><Icon name="doc" size="sm" /></button>
+                  : <button className="btn ghost" title="Open the posting" onClick={() => (isHaveloc(j.url) ? openHaveloc(person, j.url) : openUrl(j.url))}><Icon name="ext" size="sm" /></button>}
                 <button className="btn ghost" title="Not interested" onClick={() => onSkip(j)}><Icon name="x" size="sm" /></button>
                 <button className="btn" disabled={busy} onClick={() => onCheck(j.url, j.company)}>{busy ? "In the queue" : "Check fit"}</button>
               </div>

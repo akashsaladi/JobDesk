@@ -7,7 +7,7 @@ import { Field, rules, useForm } from "./form";
 const SEARCH = /linkedin\.com\/jobs\/(search|collections)|indeed\.[a-z.]+\/(jobs|q-)|naukri\.com\/[a-z-]+-jobs(\?|$)|google\.[a-z.]+\/search|glassdoor\.[a-z.]+\/Job\/[^/]*-jobs-/i;
 const norm = (u: string) => u.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
 
-export function JobLink({ placeholder, onCheck }: { placeholder: string; onCheck: (url: string) => void }) {
+export function JobLink({ placeholder, onCheck, onSave }: { placeholder: string; onCheck: (url: string) => void; onSave?: (url: string) => void }) {
   const { data } = useApp();
   const [v, setV] = useState({ link: "" });
   const seen = new Map([...data.applications.map((a) => [norm(a.url ?? ""), `${a.company} · ${a.role}`] as const)].filter(([u]) => u));
@@ -19,12 +19,14 @@ export function JobLink({ placeholder, onCheck }: { placeholder: string; onCheck
     ],
   });
   const go = form.submit(() => { onCheck(v.link.trim()); setV({ link: "" }); form.reset(); });
+  const save = form.submit(() => { onSave?.(v.link.trim()); setV({ link: "" }); form.reset(); });
   return (
     <form className="row" style={{ alignItems: "flex-start", gap: 8 }} noValidate onSubmit={(e) => { e.preventDefault(); go(); }}>
       <Field error={form.error("link")}>
         <input className="input" type="url" inputMode="url" placeholder={placeholder} value={v.link}
           onChange={(e) => setV({ link: e.target.value })} {...form.bind("link")} />
       </Field>
+      {onSave && <button type="button" className="btn" onClick={save}>Save for later</button>}
       <button type="submit" className="btn primary">Check fit</button>
     </form>
   );

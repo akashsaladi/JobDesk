@@ -8,14 +8,14 @@ import { startRun } from "../runs";
 import { notify, fail } from "../ui/notify";
 import { Dialog, Empty, companyMark } from "../ui/bits";
 import { colorsFor } from "../state";
-import { JobLink } from "../ui/JobLink";
 import { InboxList } from "./tracker/InboxList";
+import { CheckJob } from "../ui/CheckJob";
 import { FindScan } from "../ui/FindScan";
 import { Field, rules, useForm } from "../ui/form";
 import { HavelocCard, fitInput } from "../haveloc";
 
 export default function Find() {
-  const { person, data, refresh, go } = useApp();
+  const { person, root, data, refresh, go } = useApp();
   const [q, setQ] = useState("");
   const [paste, setPaste] = useState(false);
   const inbox = useMemo(() => {
@@ -67,13 +67,18 @@ export default function Find() {
         : <InboxList jobs={inbox} onCheck={check} onSkip={skip} />}
 
       <div className="card" style={{ marginTop: 22 }}>
+        <h2>Check one job</h2>
+        <p className="small" style={{ marginTop: -4, marginBottom: 12 }}>Found a job somewhere else? Paste its link or its text, or open its file. Check your fit now, or save it to your inbox for later.</p>
+        <CheckJob onCheck={check} />
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
         <h2>Where jobs come from</h2>
         <div className="grid wide">
           <Source icon="building" title="Company career pages" text="Job Desk reads the career pages of the companies you follow, and searches the big job sites for the job titles you want. It is free and uses no AI." />
           <Source icon="mail" title="Job alert emails" text="Turn on job alerts in LinkedIn, Naukri or Indeed. Open an alert email, select all, copy, and paste it here." />
-          <Source icon="link" title="Any job link" text="Found a job somewhere else? Paste its link to check your fit." />
+          <Source icon="link" title="Any job, even behind a login" text="Paste a job's link. For your college placement portal or a site you sign in to, copy the posting's text and paste that instead." />
         </div>
-        <div style={{ marginTop: 14 }}><JobLink placeholder="Paste a job link" onCheck={(u) => check(u, host(u))} /></div>
       </div>
 
       <AlertDialog open={paste} onClose={() => setPaste(false)} />
@@ -124,4 +129,3 @@ function Mark({ name }: { name: string }) {
   const [a, b] = colorsFor(name);
   return <div className="co" style={{ background: `linear-gradient(135deg, ${a}, ${b})` }}>{companyMark(name)}</div>;
 }
-const host = (u: string) => { try { return new URL(u.trim()).hostname.replace(/^www\./, ""); } catch { return u; } };
