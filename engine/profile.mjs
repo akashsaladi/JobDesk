@@ -233,10 +233,13 @@ async function savePrefs(n) {
       ({ text: ptext, doc: pdoc } = await setBlock(ptext, pdoc, "employment_type_filter", value));
     }
   }
-  if (n.skipLowPay !== undefined && !!n.skipLowPay !== cur.skipLowPay) {
-    const floor = num(n.minimum ?? cur.minimum);
-    const yearly = floor && month ? floor * 12 : floor;
-    if (n.skipLowPay) {
+  // A new minimum comes in the person's unit; the saved one is already yearly.
+  const typed = num(n.minimum);
+  const yearly = typed != null ? (month ? typed * 12 : typed) : cur.minimum;
+  const skip = n.skipLowPay !== undefined ? !!n.skipLowPay : cur.skipLowPay;
+  // The filter follows the minimum while it is on.
+  if (skip !== cur.skipLowPay || (skip && yearly !== cur.minimum)) {
+    if (skip) {
       if (!yearly || !currency) throw new Error("Write the lowest pay you'd accept and its currency first.");
       const old = isMap(pdoc.salary_filter) && isMap(pdoc.salary_filter.min_by_currency) ? pdoc.salary_filter.min_by_currency : {};
       ({ text: ptext, doc: pdoc } = await setBlock(ptext, pdoc, "salary_filter", { min_by_currency: { ...old, [currency]: Math.round(yearly) } }));

@@ -8,6 +8,10 @@ import { Markdown } from "../ui/Markdown";
 import { Skeleton } from "../ui/bits";
 import { notify, fail } from "../ui/notify";
 import { Field, rules, useForm } from "../ui/form";
+import { AddEntryDialog } from "../ui/profile/AddEntry";
+import { ImportResumeDialog } from "../ui/profile/ImportResume";
+import { Preferences } from "../ui/profile/Preferences";
+import "../ui/profile/profile.css";
 
 export default function Me() {
   const { person, personName, go } = useApp();
@@ -16,6 +20,10 @@ export default function Me() {
   const [mode, setMode] = useState<"read" | "edit">("read");
   const [busy, setBusy] = useState(false);
   const [exists, setExists] = useState(true);
+  const [tab, setTab] = useState<"resume" | "prefs">("resume");
+  const [dialog, setDialog] = useState<"add" | "import" | null>(null);
+  // A dialog saved cv.md: show the new text.
+  const savedBy = (t: string) => { setExists(true); setSaved(t); setText(t); };
 
   useEffect(() => {
     setSaved(null);
@@ -42,8 +50,12 @@ export default function Me() {
   return (
     <div className="page on">
       <div className="row between">
-        <div><h1>{personName}</h1><p className="lead">Your resume. Every fit check and tailored resume uses only what is written here.</p></div>
-        <div className="row" style={{ gap: 8 }}>
+        <div><h1>{personName}</h1><p className="lead">{tab === "resume" ? "Your resume. Every fit check and tailored resume uses only what is written here." : "What you're looking for. Fit checks and job searches use these."}</p></div>
+        {tab === "resume" && <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {mode === "read" && saved != null && <>
+            <button className="btn" onClick={() => setDialog("add")}><Icon name="plus" size="sm" />Add a project or internship</button>
+            <button className="btn" onClick={() => setDialog("import")}><Icon name="upload" size="sm" />Import from a file</button>
+          </>}
           <button className="btn" onClick={() => go({ name: "editor", file: personName })}><Icon name="code" size="sm" />Main resume in LaTeX</button>
           {mode === "read"
             ? <button className="btn primary" onClick={() => setMode("edit")}><Icon name="pen" size="sm" />Edit</button>
@@ -51,16 +63,22 @@ export default function Me() {
                 <button className="btn ghost" onClick={() => { setText(saved ?? ""); setMode("read"); }}>Cancel</button>
                 <button className="btn primary" disabled={!changed || busy} title={changed ? undefined : "Nothing has changed yet"} onClick={form.submit(save)}>{busy ? "Saving…" : "Save"}</button>
               </>}
-        </div>
+        </div>}
       </div>
-      {saved == null ? <Skeleton rows={8} /> : mode === "read"
-        ? <div className="card md">{saved.trim() ? <Markdown text={saved} /> : <p className="small">Your resume is empty. Choose Edit and paste it in.</p>}</div>
+      <div className="tabs" role="tablist" style={{ marginTop: 6 }}>
+        <button role="tab" aria-selected={tab === "resume"} className={`tab${tab === "resume" ? " on" : ""}`} onClick={() => setTab("resume")}>Resume</button>
+        <button role="tab" aria-selected={tab === "prefs"} className={`tab${tab === "prefs" ? " on" : ""}`} onClick={() => setTab("prefs")}>Job preferences</button>
+      </div>
+      {tab === "prefs" ? <Preferences person={person} /> : saved == null ? <Skeleton rows={8} /> : mode === "read"
+        ? <div className="card md">{saved.trim() ? <Markdown text={saved} /> : <p className="small">Your resume is empty. Choose Import from a file, or Edit and paste it in.</p>}</div>
         : <>
             <Field error={form.error("text")}>
               <textarea className="input" style={{ width: "100%", minHeight: 520, fontFamily: "var(--mono)", fontSize: 13, lineHeight: 1.6 }} value={text} onChange={(e) => setText(e.target.value)} spellCheck {...form.bind("text")} />
             </Field>
             <p className="small" style={{ marginTop: 8 }}>Written in Markdown: # for your name, ## for sections, - for bullet points. Keep it true; the AI may reword it but never adds to it.</p>
           </>}
+      <AddEntryDialog open={dialog === "add"} onClose={() => setDialog(null)} person={person} cv={saved ?? ""} onSaved={savedBy} />
+      <ImportResumeDialog open={dialog === "import"} onClose={() => setDialog(null)} person={person} cv={saved ?? ""} exists={exists} onSaved={savedBy} />
     </div>
   );
 }
