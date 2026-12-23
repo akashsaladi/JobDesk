@@ -16,7 +16,7 @@ Personal data stays out of `career-ops/`. Its own `.gitignore` and Job Desk's ke
 
 ```
 npm run engine:bundle   # engine and Node.js into src-tauri/
-npm run release         # installer in src-tauri/target/release/bundle/nsis/
+npm run release         # installers in src-tauri/target/release/bundle/
 ```
 
 If `career-ops/package-lock.json` is committed, the bundle installs exactly those package versions. Upstream doesn't commit a lockfile and its `.gitignore` skips it, so adding one here takes `git add -f`. When upstream later changes its packages, the bundle says so; refresh the lockfile with `npm run engine:deps` and commit it.
