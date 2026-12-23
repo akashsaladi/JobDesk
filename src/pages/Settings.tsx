@@ -11,6 +11,7 @@ import { Appearance, REPO } from "../App";
 import { notify, fail } from "../ui/notify";
 import { HavelocAdvanced } from "../haveloc";
 import { PhoneCard } from "../ui/PhoneCard";
+import { AiAccount } from "../ui/AiAccount";
 import { PhoneSettings } from "./Phone";
 
 type Cli = { id: string; name: string; installed: boolean; path?: string };
@@ -59,6 +60,7 @@ function ComputerSettings() {
           <select className="input" style={{ width: 220 }} value={cli} onChange={(e) => { setCli(e.target.value); store.set("cli", e.target.value); }}>
             {(clis ?? [{ id: "claude", name: "Claude Code", installed: true }]).filter((c) => c.installed).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select></div>
+        <AiAccount cli={cli} name={clis?.find((c) => c.id === cli)?.name ?? "this assistant"} />
         <div className="setting"><div><b>Installed on this computer</b><span className="small">{clis === null ? "Checking…" : clis.filter((c) => c.installed).map((c) => c.name).join(", ") || "None found. Install Claude Code to check jobs."}</span></div></div>
       </div>
 

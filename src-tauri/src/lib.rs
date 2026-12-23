@@ -5,6 +5,8 @@
 //! engine: phone.rs passes requests to the computer over the same Wi-Fi (sync/).
 
 #[cfg(desktop)]
+mod account;
+#[cfg(desktop)]
 mod desktop;
 #[cfg(desktop)]
 mod haveloc;

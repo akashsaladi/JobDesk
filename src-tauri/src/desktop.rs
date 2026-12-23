@@ -17,7 +17,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::programs::{self, NODE};
 use crate::phones::{self, Phones, Root};
-use crate::{haveloc, terminal, valid_person};
+use crate::{account, haveloc, terminal, valid_person};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -415,7 +415,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Engines::default())
         .setup(|app| phones::setup(app.handle()))
-        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, check_root, guess_root, find_tools, default_home, create_home, list_people, create_person, engine_info, terminal::open_setup_terminal,
+        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, check_root, guess_root, find_tools, default_home, create_home, list_people, create_person, engine_info, terminal::open_setup_terminal, account::ai_account,
             phones::phones_status, phones::phones_turn, phones::phones_pair, phones::phones_pair_stop, phones::phones_remove,
             haveloc::haveloc_open, haveloc::haveloc_read, haveloc::haveloc_window, haveloc::haveloc_forget])
         .on_window_event(|window, event| {
