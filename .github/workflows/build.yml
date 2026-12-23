@@ -134,7 +134,8 @@ jobs:
   latex:
     name: latex-${{ matrix.sh }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # Ubuntu's mirror is slow at times, and the icon fonts are 630 MB.
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
