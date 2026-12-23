@@ -61,7 +61,7 @@ const LIBS = {
   "career-ops": { file: "lib/career-ops.ts", fns: ["readReport", "findApplication", "pipelineSummary", "pdfPathStatusForReport", "readStatusLog", "readLanguageConfig", "readInbox"] },
   "report-header": { file: "lib/report-header.mjs", fns: ["readReport"] },
 };
-// LaTeX resumes: list, read, compile, and the AI step that writes them.
+// Resumes: list, read, lay out in a template, compile, and the AI step that writes them.
 async function callLatex(msg) {
   const { id, latex: a } = msg;
   const ac = new AbortController();
@@ -78,8 +78,15 @@ async function callLatex(msg) {
     else if (a.action === "version") json = L.version(a.name, a.id);
     else if (a.action === "files") json = await (await import("./files.mjs")).list(a);
     else if (a.action === "trash") json = await (await import("./trash.mjs")).trash(a);
-    else if (a.action === "tailored") json = await L.tailored(a, (ev) => out({ id, status: 200, event: ev }));
-    else if (a.action === "write") json = await L.write(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
+    else if (a.action === "tailored") json = await (await import("./tailored-run.mjs")).tailored(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
+    // The main resume is laid out from cv.md; an HTML one is turned into LaTeX.
+    else if (a.action === "write") json = await (a.source?.kind === "cv" ? (await import("./tailored-run.mjs")).main : L.write)(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
+    else if (a.action === "resumes") json = await (await import("./resumes.mjs")).resumes();
+    else if (a.action === "resume-templates") json = await (await import("./resumes.mjs")).templates();
+    else if (a.action === "resume-default") json = await (await import("./resumes.mjs")).setDefault(a.template);
+    else if (a.action === "resume-use") json = await (await import("./resumes.mjs")).use(a);
+    else if (a.action === "resume-copy") json = await (await import("./resumes.mjs")).copy(a);
+    else if (a.action === "resume-archive") json = await (await import("./resumes.mjs")).archive(a);
     else if (a.action === "new-person") json = await (await import("./setup.mjs")).newPerson(a);
     else if (a.action === "cover") json = await (await import("./cover.mjs")).make(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
     else if (a.action === "prep") json = await (await import("./prep.mjs")).make(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
@@ -113,11 +120,25 @@ async function callLib(msg) {
   }
 }
 
+// Two of career-ops' routes do a little more here. A tailoring run ("run", kind "pdf") takes
+// the template and the file name that were picked, checked before the AI is asked. A status
+// change notes which resume the application went out with.
+const bodyOf = (body) => { try { return (typeof body === "string" ? JSON.parse(body) : body) ?? {}; } catch { return {}; } };
+async function noteStatus(body, json) {
+  if (!json?.ok) return;
+  try { await (await import("./resumes.mjs")).noteStatus(bodyOf(body)); } catch (e) { console.log("resume use not noted:", e?.message ?? e); }
+}
+
 async function handle(msg) {
   const { id, route, method = "GET", query = {}, body = null, params = {} } = msg;
   const ac = new AbortController();
   running.set(id, { abort: ac });
   try {
+    let inside = (go) => go();
+    if (route === "run" && method === "POST" && bodyOf(body).kind === "pdf") {
+      const R = await import("./resumes.mjs");
+      try { const picked = await R.choose(bodyOf(body)); inside = (go) => R.choice.run(picked, go); } catch (e) { return out({ id, status: 400, json: { error: e.message } }); }
+    }
     const mod = await handlerFor(route);
     const fn = mod[method];
     if (typeof fn !== "function") throw new Error(`${route} has no ${method}`);
@@ -125,13 +146,14 @@ async function handle(msg) {
     for (const [k, v] of Object.entries(query)) if (v != null) url.searchParams.set(k, String(v));
     const init = { method, signal: ac.signal, headers: { "content-type": "application/json" } };
     if (body != null && method !== "GET") init.body = typeof body === "string" ? body : JSON.stringify(body);
-    const res = await fn(new NextRequest(url, init), { params: Promise.resolve(params) });
+    const res = await inside(() => fn(new NextRequest(url, init), { params: Promise.resolve(params) }));
     const type = res.headers.get("content-type") || "";
     const status = res.status;
     if (!res.body) return out({ id, status, json: null });
     if (type.includes("application/json")) {
       const text = await res.text();
       let json = null; try { json = JSON.parse(text); } catch { json = { raw: text }; }
+      if (route === "status" && method === "POST" && res.ok) await noteStatus(body, json);
       return out({ id, status, json });
     }
     if (type.startsWith("text/plain") || type.includes("ndjson") || type.includes("event-stream")) {

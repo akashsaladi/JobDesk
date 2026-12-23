@@ -3,11 +3,13 @@
 // (not on a local drive, the bin is turned off for that drive, the file is too big for
 // it) the file is left where it is and reported in failed.
 //
-//  trash({ paths, ifExists })  ->  { trashed: string[], failed: { path, error }[] }
+//  trash({ paths, ifExists, sent })  ->  { trashed: string[], failed: { path, error }[] }
 //
 //  paths     files that must exist; anything missing or not allowed is reported in failed
 //  ifExists  extra files to take along only when they are there (an HTML draft next to
 //            its PDF, say); missing ones are skipped quietly
+//  sent      { resume, reports }: jobs that were applied to with this resume. Written down
+//            before its files go, so the companies are still known afterwards
 //
 // Only regular files inside this person's data folder (CAREER_OPS_ROOT) are accepted:
 // no folders, no links, nothing that resolves outside it. All the files go in ONE
@@ -33,6 +35,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
+import { forgetArchived, rememberSent } from "./resumes.mjs";
 import { toTrash } from "./trash-unix.mjs";
 
 const dataRoot = () => process.env.CAREER_OPS_ROOT;
@@ -284,6 +287,11 @@ export async function trash(a = {}) {
   for (const p of Array.isArray(a.paths) ? a.paths : []) take(p, false);
   for (const p of Array.isArray(a.ifExists) ? a.ifExists : []) take(p, true);
   if (!ok.length) return { trashed, failed };
+  if (a.sent) rememberSent(a.sent);
+  const done = () => {
+    try { forgetArchived(trashed); } catch { /* the files are in the bin either way */ }
+    return { trashed, failed };
+  };
 
   if (process.platform !== "win32") {
     const why = await toTrash(ok.map((f) => f.real));
@@ -292,7 +300,7 @@ export async function trash(a = {}) {
       if (!why[i] && !fs.existsSync(abs)) trashed.push(abs);
       else failed.push({ path: abs, error: why[i] || "It could not be moved to the Trash." });
     });
-    return { trashed, failed };
+    return done();
   }
 
   const { rows, fault } = await recycle(ok.map((f) => f.real));
@@ -305,5 +313,5 @@ export async function trash(a = {}) {
       else trashed.push(abs);
     } else failed.push({ path: abs, error: why(row) || fault || "Windows did not move it to the Recycle Bin." });
   });
-  return { trashed, failed };
+  return done();
 }

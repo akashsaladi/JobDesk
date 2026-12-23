@@ -20,29 +20,56 @@ function find(base) {
   return null;
 }
 
-// JobDesk keeps a copy of each tailored resume's content before career-ops deletes it
-// (cv-draft-keep.mjs), so career-ops' imports of the draft store go through it.
-const DRAFT_STORE = "lib/cv-draft-store.mjs";
-const KEEP = new URL("./cv-draft-keep.mjs", import.meta.url).href;
-const realDraftStore = () => path.join(webSrc, ...DRAFT_STORE.split("/"));
-const isDraftStore = (file) => webSrc && path.relative(realDraftStore(), path.resolve(file)) === "";
+// career-ops modules that JobDesk stands in front of. Its imports of them get JobDesk's
+// file, which reaches the real one as "jobdesk-real:<name>".
+//  cv-draft-store   keeps a copy of each tailored resume's content before career-ops deletes it
+//  tailored-cv-run  makes the resume in the template that was picked, LaTeX ones too
+const SWAPS = [
+  { name: "cv-draft-store", file: "lib/cv-draft-store.mjs", ours: "./cv-draft-keep.mjs" },
+  { name: "tailored-cv-run", file: "lib/tailored-cv-run.ts", ours: "./tailored-run.mjs" },
+];
+const real = (file) => path.join(webSrc, ...file.split("/"));
+/** JobDesk's file for a module path, with or without its extension, or null. */
+function ours(file) {
+  if (!webSrc) return null;
+  const at = path.resolve(file);
+  const hit = SWAPS.find((s) => [at, at + path.extname(s.file)].some((f) => path.relative(real(s.file), f) === ""));
+  return hit ? new URL(hit.ours, import.meta.url).href : null;
+}
+
+// The checks career-ops runs on a tailored resume live in this file, not all of them
+// exported. "jobdesk-real:cv-checks" is the same file with those opened up.
+const CHECKS_FILE = "lib/cv-from-json.mjs";
+const CHECKS = ["titleWarnings", "structureWarnings", "restoreDriftedBullets", "keywordWarnings"];
+const OPENED = "?jobdesk-checks";
 
 export async function resolve(spec, ctx, next) {
-  if (spec === "jobdesk-real:cv-draft-store") return { url: pathToFileURL(realDraftStore()).href, shortCircuit: true };
+  const swap = SWAPS.find((s) => spec === `jobdesk-real:${s.name}`);
+  if (swap) return { url: pathToFileURL(real(swap.file)).href, shortCircuit: true };
+  if (spec === "jobdesk-real:cv-checks") return { url: pathToFileURL(real(CHECKS_FILE)).href + OPENED, shortCircuit: true };
   if (STUBS.has(spec)) return { url: "data:text/javascript,export{}", shortCircuit: true };
   if (spec === "next/server") return { url: new URL("./next-server-shim.mjs", import.meta.url).href, shortCircuit: true };
   if (spec.startsWith("@/") && webSrc) {
     const hit = find(path.join(webSrc, spec.slice(2)));
-    if (hit && isDraftStore(hit)) return { url: KEEP, shortCircuit: true };
-    if (hit) return { url: pathToFileURL(hit).href, shortCircuit: true };
+    if (hit) return { url: ours(hit) ?? pathToFileURL(hit).href, shortCircuit: true };
   }
   if ((spec.startsWith("./") || spec.startsWith("../")) && ctx.parentURL?.startsWith("file:")) {
     const base = path.resolve(path.dirname(fileURLToPath(ctx.parentURL)), spec);
-    if (isDraftStore(base) || isDraftStore(base + ".mjs")) return { url: KEEP, shortCircuit: true };
+    const own = ours(base);
+    if (own) return { url: own, shortCircuit: true };
     if (!existsSync(base) || !statSync(base).isFile()) {
       const hit = find(base);
       if (hit) return { url: pathToFileURL(hit).href, shortCircuit: true };
     }
   }
   return next(spec, ctx);
+}
+
+export async function load(url, ctx, next) {
+  const mod = await next(url, ctx);
+  if (!url.endsWith(OPENED)) return mod;
+  const source = typeof mod.source === "string" ? mod.source : new TextDecoder().decode(mod.source);
+  // Only what is there and not exported yet, so an engine update can't break the import.
+  const open = CHECKS.filter((f) => new RegExp(`^(async )?function ${f}\\b`, "m").test(source));
+  return { ...mod, source: open.length ? `${source}\nexport { ${open.join(", ")} };\n` : source };
 }
