@@ -195,7 +195,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
               }} />
             Include the CareerOps hiring map
           </label>
-          <label>Scan automatically <select className="input" style={{ width: "auto" }} value={hours} onChange={e => {
+          <label className="pc-only">Scan automatically <select className="input" style={{ width: "auto" }} value={hours} onChange={e => {
             const interval = Number(e.target.value);
             store.set(key, { hours: interval, next: Date.now() + interval * 3600000 });
             setHours(interval);
@@ -206,7 +206,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
             <option value={24}>Daily</option>
           </select></label>
         </div>
-        <p className="small">The map sends search filters and dates to CareerOps. Your CV stays local. Scheduled scans check the past week for the active profile while Job Desk is open. Missed scans run on return.</p>
+        <p className="small">The map sends search filters and dates to CareerOps. Your CV stays local.<span className="pc-only"> Scheduled scans check the past week for the active profile while Job Desk is open. Missed scans run on return.</span></p>
       </>}
 
       {st.mode === "follow" && <>
