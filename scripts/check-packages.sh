@@ -20,20 +20,34 @@ case "$system" in
     dpkg-deb -x "${deb[0]}" "$work/deb"
     # Installed files belong to root, so the engine must work without writing next to itself.
     chmod -R a-w "$work/deb/usr/lib/Job Desk"
-    node scripts/smoke-engine.mjs "$work/deb/usr/lib/Job Desk" --browser
+    # There is no Chrome for Linux on ARM, so nothing to print a PDF with there.
+    print=(); [ "$arch" = x64 ] && print=(--browser)
+    node scripts/smoke-engine.mjs "$work/deb/usr/lib/Job Desk" "${print[@]}"
     rpm -qp --requires "${rpm[0]}"; rpm -qlp "${rpm[0]}" | grep -q "engine/bridge.mjs"
     chmod +x "${image[0]}"; full="$(realpath "${image[0]}")"
     (cd "$work" && "$full" --appimage-extract >/dev/null)
     node scripts/smoke-engine.mjs "$work/squashfs-root/usr/lib/Job Desk"
     export DISPLAY=:99
     Xvfb :99 -screen 0 1400x900x24 >/dev/null 2>&1 & sleep 2
-    APPIMAGE_EXTRACT_AND_RUN=1 "$full" >"$work/app.log" 2>&1 & app=$!
-    stays_open "$app" || { cat "$work/app.log"; exit 1; }
-    import -window root "screens/$name.png"
+    # The window is up, and something is drawn in it: a blank screen is one flat colour.
+    drawn() {
+      for _ in $(seq 60); do
+        kill -0 "$1" 2>/dev/null || { cat "$work/app.log"; echo "Job Desk closed by itself"; return 1; }
+        if xdotool search --name "Job Desk" >/dev/null 2>&1; then
+          import -window root "screens/$2.png"
+          [ "$(identify -format %k "screens/$2.png")" -gt 200 ] && { sleep 8; import -window root "screens/$2.png"; return 0; }
+        fi
+        sleep 1
+      done
+      cat "$work/app.log"; echo "Nothing was drawn"; return 1
+    }
+    # Already extracted above, because unpacking it again takes a while.
+    "$work/squashfs-root/AppRun" >"$work/app.log" 2>&1 & app=$!
+    drawn "$app" "$name-appimage"
     kill "$app" || true
     sudo apt-get install -y "$(realpath "${deb[0]}")"
     job-desk >"$work/app.log" 2>&1 & app=$!
-    stays_open "$app" || { cat "$work/app.log"; exit 1; }
+    drawn "$app" "$name-deb"
     kill "$app" || true
     keep "${image[0]}" "linux_$arch.AppImage"; keep "${deb[0]}" "linux_$arch.deb"; keep "${rpm[0]}" "linux_$arch.rpm"
     ;;

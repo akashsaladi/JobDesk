@@ -23,6 +23,36 @@ env:
   NODE_VERSION: "24"
 
 jobs:
+  quick:
+    name: quick checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-quick-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-quick-
+      - name: Screens
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Linux libraries
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev
+      - name: Native code
+        if: always()
+        working-directory: src-tauri
+        run: |
+          mkdir -p engine-core node && touch engine-core/x node/x
+          cargo test --lib
+          cargo clippy --lib -- -D warnings
+
   desktop:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -68,7 +98,8 @@ jobs:
       - name: Engine
         run: npm run engine:bundle
       - name: Test the engine
-        run: node scripts/smoke-engine.mjs --browser
+        # Linux on ARM has no Chrome, so printing a PDF with a browser is not tested there.
+        run: node scripts/smoke-engine.mjs ${{ matrix.name != 'linux-arm64' && '--browser' || '' }}
       - name: Test the native code
         working-directory: src-tauri
         run: cargo test --lib
