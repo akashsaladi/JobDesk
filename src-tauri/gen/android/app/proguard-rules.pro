@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# The QR reader finds its parts by class name. Shrunk away, the app closes when the camera opens.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
+-keep class com.google.mlkit.vision.barcode.bundled.** { *; }
+-keep class com.google.android.gms.dynamite.descriptors.** { *; }

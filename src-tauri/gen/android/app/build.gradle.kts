@@ -84,6 +84,9 @@ rust {
 }
 
 dependencies {
+    // The QR reader itself. Without it the scanner fetches one through Google Play the first
+    // time, which needs the internet and Google's services.
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")
