@@ -4,6 +4,7 @@
 // One apply per job is kept here, so it carries on while you use the rest of the app.
 import { useSyncExternalStore } from "react";
 import { call, run, latexNow } from "./engine";
+import { hidePaths } from "./os";
 import { cliId } from "./runs";
 import { notify } from "./ui/notify";
 
@@ -250,7 +251,7 @@ const closeQuietly = (person: string, id: string) => { call(person, "apply/close
 /** Engine messages are written for developers: first sentence, no paths, no "career-ops". */
 function plain(msg?: string) {
   if (!msg) return "Something went wrong.";
-  return msg.split(/(?<=\.)\s/)[0].replace(/[A-Z]:\\[^\s)]+/g, "a file").replace(/career-ops/gi, "Job Desk").replace(/\(config\/profile\.yml\)/g, "").slice(0, 260);
+  return hidePaths(msg.split(/(?<=\.)\s/)[0]).replace(/career-ops/gi, "Job Desk").replace(/\(config\/profile\.yml\)/g, "").slice(0, 260);
 }
 
 /** Can assisted apply run on this computer with this engine? */

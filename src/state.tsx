@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { call, getRoot, setRoot as setEngineRoot } from "./engine";
+import { joinPath } from "./os";
 
 export type Application = {
   n: string; date: string; company: string; role: string; location?: string; score: string; status: string;
@@ -179,6 +180,6 @@ export function colorsFor(id: string) {
 }
 export const fileSafe = (s: string) => s.normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "_");
 /** A person's data folder, the same rule the native side uses when it starts their engine. */
-export const dataRootOf = (root: string, person: string) => (person ? `${root.replace(/[\\/]+$/, "")}\\people\\${person}` : root);
+export const dataRootOf = (root: string, person: string) => (person ? joinPath(root, "people", person) : root);
 /** The tailored-resume file name for a job: Full_Name_Company_Role_Resume. */
 export const resumeName = (personName: string, company: string, role: string) => fileSafe(`${personName} ${company} ${role} Resume`).slice(0, 110);

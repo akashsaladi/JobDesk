@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { latex, latexNow, run } from "../../engine";
 import { cliId } from "../../runs";
 import { notify } from "../../ui/notify";
+import { modKey } from "../../os";
 
 export type DraftKind = "answers" | "email" | "contacto" | "ideas" | "titles";
 export type TextKind = Exclude<DraftKind, "answers">;
@@ -135,7 +136,7 @@ export const words = (s: string) => (s.trim() ? s.trim().split(/\s+/).length : 0
 
 export async function copy(text: string) {
   try { await navigator.clipboard.writeText(text); notify({ type: "ok", title: "Copied", dur: 1800 }); }
-  catch { notify({ type: "error", title: "Could not copy", desc: "Select the text and press Ctrl+C instead." }); }
+  catch { notify({ type: "error", title: "Could not copy", desc: `Select the text and press ${modKey}+C instead.` }); }
 }
 
 export const ago = (t: number) => {

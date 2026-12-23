@@ -12,6 +12,7 @@ import { notify, fail } from "./notify";
 import { JobLink } from "./JobLink";
 import { Field, rules, useForm } from "./form";
 import { readJdFile } from "../find";
+import { modKey } from "../os";
 import "./find.css";
 
 type Tab = "link" | "text" | "file";
@@ -82,7 +83,7 @@ export function CheckJob({ onCheck }: { onCheck: (input: string, label: string) 
       {tab === "link" && <JobLink placeholder="Paste a job link, for example https://careers.company.com/jobs/123" onCheck={(u) => onCheck(u, host(u))} onSave={saveLink} />}
 
       {tab === "text" && <div className="stack" style={{ gap: 10 }}>
-        <Field error={form.error("text")} hint={v.text ? `${v.text.trim().length.toLocaleString("en-IN")} characters` : "For jobs behind a login, like a college placement portal: open the job, press Ctrl A to select its text, copy, and paste it here. Job Desk never needs your password."}>
+        <Field error={form.error("text")} hint={v.text ? `${v.text.trim().length.toLocaleString("en-IN")} characters` : `For jobs behind a login, like a college placement portal: open the job, press ${modKey} A to select its text, copy, and paste it here. Job Desk never needs your password.`}>
           <textarea className="input" rows={8} value={v.text} placeholder="Paste the whole job posting: the title, what the job is, what they ask for, the place and pay if listed"
             onChange={(e) => setV({ ...v, text: e.target.value })} {...form.bind("text")} />
         </Field>

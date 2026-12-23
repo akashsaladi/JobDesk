@@ -1,5 +1,6 @@
 // Small shared pieces: dialogs, avatars, status chips, score, empty states.
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Icon } from "../icons";
 import { colorsFor, initials } from "../state";
 
@@ -82,6 +83,18 @@ export function PdfFrame({ src, title, stamp }: { src: string; title: string; st
   return (
     <div ref={box} style={{ width: "100%", height: "100%" }}>
       {zoom > 0 && <iframe key={`${zoom}-${stamp ?? 0}`} className="pdf-frame" src={`${src}#zoom=${zoom}&navpanes=0`} title={title} />}
+    </div>
+  );
+}
+
+/** Windows has no title bar here, so the app draws its own buttons. macOS and Linux keep theirs. */
+export function WindowButtons() {
+  const w = getCurrentWindow();
+  return (
+    <div className="wincontrols">
+      <button title="Minimise" onClick={() => w.minimize()}><Icon name="min" size="sm" /></button>
+      <button title="Maximise" onClick={() => w.toggleMaximize()}><Icon name="max" size="sm" /></button>
+      <button title="Close" onClick={() => w.close()}><Icon name="x" size="sm" /></button>
     </div>
   );
 }

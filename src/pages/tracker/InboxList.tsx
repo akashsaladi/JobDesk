@@ -8,6 +8,7 @@ import { openFile } from "../../ui/PdfReader";
 import { fail, notify } from "../../ui/notify";
 import { call } from "../../engine";
 import { useRuns } from "../../runs";
+import { joinPath } from "../../os";
 import { companyMark } from "../../ui/bits";
 import { trackerNow, type Fit, type FitResult } from "../../tracker";
 import { useShortlist, toggleShort, addShort, dropShort, useQueue, startQueue, stopQueue, clearQueue } from "../../queue";
@@ -170,7 +171,7 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
 
   // Haveloc jobs open in the Haveloc window (signed in there); others in the browser.
   const openJob = (j: InboxJob) => {
-    if (j.url.startsWith("local:jds/")) openFile(`${dataRootOf(root, person)}\\jds\\${j.url.slice(10)}`, j.role || j.company);
+    if (j.url.startsWith("local:jds/")) openFile(joinPath(dataRootOf(root, person), "jds", j.url.slice(10)), j.role || j.company);
     else if (isHaveloc(j.url)) openHaveloc(person, j.url);
     else openUrl(j.url).catch((e) => fail("Could not open the posting", e));
   };

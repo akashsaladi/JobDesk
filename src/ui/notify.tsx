@@ -5,6 +5,7 @@
 // Every finished note is also kept in the bell's list.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "../icons";
+import { hidePaths } from "../os";
 
 export type NoteType = "ok" | "error" | "info" | "work";
 export type NoteAction = { label: string; primary?: boolean; run?: () => void };
@@ -52,7 +53,7 @@ export const fail = (title: string, desc?: unknown, actions?: NoteAction[]) => n
 export function plainError(e: unknown) {
   if (e == null || e === "") return undefined;
   const msg = e instanceof Error ? e.message : String(e);
-  return msg.split(/(?<=\.)\s/)[0].replace(/[A-Z]:\\[^\s)]+/g, "a file").slice(0, 220);
+  return hidePaths(msg.split(/(?<=\.)\s/)[0]).slice(0, 220);
 }
 export const info = (title: string, desc?: string) => notify({ type: "info", title, desc });
 export function markRead() { unread = 0; emit(); }

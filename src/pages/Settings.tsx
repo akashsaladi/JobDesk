@@ -6,6 +6,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Icon } from "../icons";
 import { call } from "../engine";
 import { useApp, store } from "../state";
+import { latexApp, latexUrl } from "../os";
 import { Appearance, REPO } from "../App";
 import { notify, fail } from "../ui/notify";
 import { HavelocAdvanced } from "../haveloc";
@@ -57,8 +58,8 @@ export default function Settings() {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <h2>Resumes</h2>
-        <div className="setting"><div><b>LaTeX engine</b><span className="small">{tex === undefined ? "Checking…" : tex ? `pdfLaTeX, the same engine Overleaf uses, with no time limit · ${tex}` : "Not installed. Install MiKTeX (free) to make LaTeX resumes."}</span></div>
-          {tex === null && <button className="btn" onClick={() => openUrl("https://miktex.org/download")}>Get MiKTeX</button>}</div>
+        <div className="setting"><div><b>LaTeX engine</b><span className="small">{tex === undefined ? "Checking…" : tex ? `pdfLaTeX, the same engine Overleaf uses, with no time limit · ${tex}` : `Not installed. Install ${latexApp} (free) to make LaTeX resumes.`}</span></div>
+          {tex === null && <button className="btn" onClick={() => openUrl(latexUrl)}>Get {latexApp}</button>}</div>
         <div className="setting"><div><b>Make the PDF automatically</b><span className="small">After the AI writes a tailored resume, compile it and save the PDF.</span></div>
           <button className={`toggle${autoPdf ? "" : " off"}`} aria-pressed={autoPdf} onClick={() => { setAutoPdf(!autoPdf); store.set("autoPdf", !autoPdf); }} /></div>
         <div className="setting"><div><b>PDF file names</b><span className="small">Main resume: <code>Full Name.pdf</code> · For a job: <code>Full_Name_Company_Role_Resume.pdf</code></span></div></div>

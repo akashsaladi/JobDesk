@@ -5,6 +5,7 @@ import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Icon } from "../../icons";
 import { fail, plainError } from "../notify";
 import { onPinch } from "../pinch";
+import { modKey } from "../../os";
 import { extOf } from "./kinds";
 
 export const showInFolder = (path: string) => revealItemInDir(path).catch((e) => fail("Could not show the file", e));
@@ -117,9 +118,9 @@ export function Zoomable({ children, info, className = "" }: { children: ReactNo
   return (
     <div className="fv">
       <div className="fv-tools" role="toolbar" aria-label="Zoom">
-        <button className="btn ghost icon-btn" onClick={() => step(-1)} title="Zoom out (or pinch, or Ctrl + wheel)" aria-label="Zoom out"><Icon name="min" size="sm" /></button>
+        <button className="btn ghost icon-btn" onClick={() => step(-1)} title={`Zoom out (or pinch, or ${modKey} + wheel)`} aria-label="Zoom out"><Icon name="min" size="sm" /></button>
         <button className="btn ghost fv-pct" onClick={() => { const el = scroller.current; if (el) zoomAt(1, el.clientWidth / 2, 0); }} title="Back to 100%">{Math.round(zoom * 100)}%</button>
-        <button className="btn ghost icon-btn" onClick={() => step(1)} title="Zoom in (or pinch, or Ctrl + wheel)" aria-label="Zoom in"><Icon name="plus" size="sm" /></button>
+        <button className="btn ghost icon-btn" onClick={() => step(1)} title={`Zoom in (or pinch, or ${modKey} + wheel)`} aria-label="Zoom in"><Icon name="plus" size="sm" /></button>
         {info && <span className="small fv-info">{info}</span>}
       </div>
       <div ref={scroller} className="fv-scroll">

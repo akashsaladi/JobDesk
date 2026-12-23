@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../../icons";
 import { onPinch } from "../pinch";
+import { modKey } from "../../os";
 import { FailBox } from "./common";
 
 type View = { s: number; x: number; y: number };
@@ -130,9 +131,9 @@ export function ImageView({ src, path }: { src: string; path: string }) {
   return (
     <div className="fv">
       <div className="fv-tools" role="toolbar" aria-label="Zoom">
-        <button className="btn ghost icon-btn" onClick={() => step(-1)} title="Zoom out (or pinch, or Ctrl + wheel)" aria-label="Zoom out"><Icon name="min" size="sm" /></button>
+        <button className="btn ghost icon-btn" onClick={() => step(-1)} title={`Zoom out (or pinch, or ${modKey} + wheel)`} aria-label="Zoom out"><Icon name="min" size="sm" /></button>
         <button className="btn ghost fv-pct" onClick={toFit} title="Fit to the window">{fit ? "Fit" : `${Math.round(view.s * 100)}%`}</button>
-        <button className="btn ghost icon-btn" onClick={() => step(1)} title="Zoom in (or pinch, or Ctrl + wheel)" aria-label="Zoom in"><Icon name="plus" size="sm" /></button>
+        <button className="btn ghost icon-btn" onClick={() => step(1)} title={`Zoom in (or pinch, or ${modKey} + wheel)`} aria-label="Zoom in"><Icon name="plus" size="sm" /></button>
         {nat && <span className="small fv-info">{nat.w} × {nat.h}</span>}
       </div>
       <div ref={box} className={`fv-img${big ? " pannable" : ""}${dragging ? " dragging" : ""}`}

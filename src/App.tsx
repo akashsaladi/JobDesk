@@ -4,9 +4,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { BrandMark, Icon } from "./icons";
 import { useApp, store, type Page } from "./state";
-import { Avatar } from "./ui/bits";
+import { Avatar, WindowButtons } from "./ui/bits";
 import { Bell, Drawer, Notifications } from "./ui/notify";
 import { useRuns } from "./runs";
+import { modKey, os } from "./os";
 import { PdfReaderHost, closePdf } from "./ui/PdfReader";
 import { HavelocAuto, useHavelocNeedsYou } from "./haveloc";
 import Home from "./pages/Home";
@@ -55,17 +56,17 @@ export default function App() {
   if (!root || page.name === "setup") return <><Setup /><Notifications /></>;
 
   return (
-    <div className="window" data-os="win">
+    <div className="window" data-os={os}>
       <Sidebar />
       <section className="content">
         <div className="toolbar" data-tauri-drag-region>
           <button className="tb-btn" title="Back (Alt + Left)" onClick={back} disabled={!canBack} style={{ opacity: canBack ? 1 : 0.35 }}><Icon name="left" /></button>
           <span className="tb-title" data-tauri-drag-region>{TITLES[page.name]}</span>
           <div className="drag" data-tauri-drag-region />
-          <button className="search-cap" onClick={() => setPalette(true)}><Icon name="find" size="sm" /><span>Search or jump to</span><span className="kbd">Ctrl K</span></button>
+          <button className="search-cap" onClick={() => setPalette(true)}><Icon name="find" size="sm" /><span>Search or jump to</span><span className="kbd">{modKey} K</span></button>
           <Bell open={drawer} onClick={() => setDrawer((d) => !d)} />
           <button className="tb-btn" title="Help" onClick={() => openUrl(REPO + "#how-to-use")}><Icon name="help" /></button>
-          <WindowButtons />
+          {os === "win" && <WindowButtons />}
         </div>
         <main className="main" id="main">
           <Suspense fallback={<div className="page on"><div className="sk" style={{ height: 120 }} /></div>}>
@@ -101,17 +102,6 @@ function Screen({ page }: { page: Page }) {
     case "settings": return <Settings />;
     default: return <Home />;
   }
-}
-
-function WindowButtons() {
-  const w = getCurrentWindow();
-  return (
-    <div className="wincontrols">
-      <button title="Minimise" onClick={() => w.minimize()}><Icon name="min" size="sm" /></button>
-      <button title="Maximise" onClick={() => w.toggleMaximize()}><Icon name="max" size="sm" /></button>
-      <button title="Close" onClick={() => w.close()}><Icon name="x" size="sm" /></button>
-    </div>
-  );
 }
 
 function Sidebar() {

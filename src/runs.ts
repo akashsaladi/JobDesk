@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { run as engineRun, type RunEvent } from "./engine";
 import { notify, type NoteAction } from "./ui/notify";
 import { store } from "./state";
+import { hidePaths } from "./os";
 
 export type RunKind = "evaluate" | "pdf" | "cover" | "research";
 export type Run = {
@@ -104,7 +105,7 @@ const secs = (r: Run) => `Took ${Math.round(((r.ended ?? Date.now()) - r.started
 function plain(msg?: string) {
   if (!msg) return "Something went wrong.";
   const first = msg.split(/(?<=\.)\s/)[0];
-  return first.replace(/[A-Z]:\\[^\s)]+/g, "a file").slice(0, 220);
+  return hidePaths(first).slice(0, 220);
 }
 
 /**

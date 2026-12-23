@@ -10,6 +10,9 @@ html, body { background: transparent !important; }
 .wincontrols { display: flex; margin: 0 -12px 0 6px; align-self: stretch; }
 .wincontrols button { width: 46px; height: 100%; border-radius: 0; }
 .side-top { height: 14px; flex-shrink: 0; }
+/* macOS draws its three buttons over the sidebar; macOS and Linux windows have no glass behind them. */
+.window[data-os="mac"] .side-top { height: 34px; }
+.window[data-os="mac"], .window[data-os="linux"] { background: var(--bg); }
 
 /* ===== Extra status colours ===== */
 .c-info { background: var(--info-soft); color: var(--info); }

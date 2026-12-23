@@ -23,6 +23,7 @@ import { Icon } from "../icons";
 import { notify, fail, info } from "../ui/notify";
 import { ProgressRing, useEstimatedProgress } from "../ui/ProgressRing";
 import { PdfView, type PdfMark } from "../ui/PdfView";
+import { modKey } from "../os";
 
 // How long the last compile took, so the progress ring's estimate fits this computer.
 const COMPILE_MS_KEY = "jobdesk.compileMs";
@@ -338,7 +339,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
     // One edit, so Ctrl+Z brings back what was there.
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: picked.content } });
     setHistOpen(false);
-    notify({ type: "ok", title: `Restored the version saved ${when(picked.time).replace(/^(Today|Yesterday) /, (_, d: string) => `${d.toLowerCase()} at `)}`, desc: `Ctrl+Z undoes it.${autoRef.current ? "" : " Compile to update the PDF."}` });
+    notify({ type: "ok", title: `Restored the version saved ${when(picked.time).replace(/^(Today|Yesterday) /, (_, d: string) => `${d.toLowerCase()} at `)}`, desc: `${modKey}+Z undoes it.${autoRef.current ? "" : " Compile to update the PDF."}` });
   };
   const pickedDiff = useMemo(() => (picked && view.current ? lineDiff(view.current.state.doc.toString(), picked.content) : null), [picked]);
 
@@ -406,7 +407,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
             )}
           </div>
         )}
-        {canSync && <button className="btn ghost" onClick={showInPdf} title="Show the cursor's line in the PDF (Ctrl+J). Double-click the PDF to go the other way." aria-label="Find in PDF"><Icon name="target" size="sm" /><span className="lbl">Find in PDF</span></button>}
+        {canSync && <button className="btn ghost" onClick={showInPdf} title={`Show the cursor's line in the PDF (${modKey}+J). Double-click the PDF to go the other way.`} aria-label="Find in PDF"><Icon name="target" size="sm" /><span className="lbl">Find in PDF</span></button>}
         {pdf && <button className="btn" onClick={() => openPdf(pdf, `${name}.pdf`)} title="Open the PDF in the reader"><Icon name="eye" size="sm" />PDF</button>}
         {pdf && <button className="btn ghost" title="Show in folder" onClick={() => revealItemInDir(pdf)}><Icon name="folder" size="sm" /></button>}
         <button className={`btn ghost ed-auto${auto ? " on" : ""}`} onClick={toggleAuto} aria-pressed={auto} disabled={content == null}
@@ -416,7 +417,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
         <button className="btn primary" disabled={content == null || busy} onClick={() => compile()} style={{ minWidth: 150 }}>
           {busy || pct === 100
             ? <><ProgressRing value={pct} size={16} />{pct === 100 ? "Done" : `Compiling ${pct}%`}</>
-            : <><Icon name="play" size="sm" />Compile<span className="kbd" style={{ background: "transparent", color: "inherit", borderColor: "rgba(255,255,255,.35)" }}>Ctrl S</span></>}
+            : <><Icon name="play" size="sm" />Compile<span className="kbd" style={{ background: "transparent", color: "inherit", borderColor: "rgba(255,255,255,.35)" }}>{modKey} S</span></>}
         </button>
       </div>
       <div className="ed" style={{ gridTemplateColumns: "1fr 1fr" }}>

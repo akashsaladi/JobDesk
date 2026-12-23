@@ -3,18 +3,20 @@
 //   1. Where to keep your data   (found automatically, or Documents\JobDesk)
 //   2. Who you are               (name and resume; skipped if people already exist)
 //   3. Connect the AI            (Claude Code: install and sign in, both in a window you see)
-//   4. LaTeX, optional           (MiKTeX, for Overleaf-style resumes)
+//   4. LaTeX, optional           (MiKTeX, BasicTeX or TeX Live, for Overleaf-style resumes)
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { BrandMark, Icon } from "../icons";
 import { useApp, type Person } from "../state";
 import { latexNow } from "../engine";
+import { latexApp, os } from "../os";
+import { WindowButtons } from "../ui/bits";
 import { plainError } from "../ui/notify";
 import { Field, FormNote, rules, useForm } from "../ui/form";
 
-type Tools = { node: string | null; pdflatex: string | null; claude: string | null };
+type Tools = { node: string | null; pdflatex: string | null; claude: string | null; browser: string | null };
 type Step = "where" | "you" | "ai" | "latex";
 const STEPS: [Step, string][] = [["where", "Your folder"], ["you", "About you"], ["ai", "Connect the AI"], ["latex", "LaTeX"]];
 
@@ -71,18 +73,13 @@ export default function Setup() {
     if (id) switchPerson(id);
     go({ name: "home" });
   };
-  const w = getCurrentWindow();
   const at = STEPS.findIndex(([s]) => s === step);
 
   return (
-    <div className="window" style={{ display: "block", background: "var(--bg)", overflowY: "auto" }}>
+    <div className="window" data-os={os} style={{ display: "block", background: "var(--bg)", overflowY: "auto" }}>
       <div className="toolbar" data-tauri-drag-region style={{ borderBottom: 0 }}>
         <div className="drag" data-tauri-drag-region />
-        <div className="wincontrols">
-          <button title="Minimise" onClick={() => w.minimize()}><Icon name="min" size="sm" /></button>
-          <button title="Maximise" onClick={() => w.toggleMaximize()}><Icon name="max" size="sm" /></button>
-          <button title="Close" onClick={() => w.close()}><Icon name="x" size="sm" /></button>
-        </div>
+        {os === "win" && <WindowButtons />}
       </div>
       <div className="page on" style={{ maxWidth: 640, paddingTop: 20 }}>
         <div className="logo brand-logo" style={{ width: 56, height: 56, borderRadius: 16, marginBottom: 18 }}><BrandMark size={34} /></div>
@@ -139,12 +136,19 @@ export default function Setup() {
 
         {step === "latex" && (
           <Card title="LaTeX resumes (optional)" text="For resumes in the Overleaf style, compiled on this computer with no time limit. Everything else works without it.">
-            <Check ok={!!tools?.pdflatex} optional title="MiKTeX" detail={!tools ? "Checking…" : tools.pdflatex ? "Installed." : "Not installed. Free, about 5 minutes."}>
+            <Check ok={!!tools?.pdflatex} optional title={latexApp} detail={!tools ? "Checking…" : tools.pdflatex ? "Installed." : "Not installed. Free, about 5 minutes."}>
               {tools && !tools.pdflatex && <button className="btn" onClick={() => invoke("open_setup_terminal", { kind: "install-latex" }).catch((e) => setErr(String(e)))}>Install</button>}
             </Check>
+            {tools && !tools.browser && (
+              <div style={{ marginTop: 12 }}>
+                <Check ok={false} title="A browser for PDFs" detail="JobDesk prints resumes with Chrome, Edge, Brave or Chromium, and none was found. Install one, then check again.">
+                  <button className="btn" onClick={() => openUrl("https://www.google.com/chrome/")}>Get Chrome</button>
+                </Check>
+              </div>
+            )}
             <div className="row" style={{ gap: 8, marginTop: 16 }}>
               <button className="btn primary pill big" onClick={finish}>Start using JobDesk<span className="arr"><Icon name="arrow" size="sm" /></span></button>
-              {tools && !tools.pdflatex && <button className="btn ghost" onClick={recheck}><Icon name="refresh" size="sm" />Check again</button>}
+              {tools && (!tools.pdflatex || !tools.browser) && <button className="btn ghost" onClick={recheck}><Icon name="refresh" size="sm" />Check again</button>}
             </div>
           </Card>
         )}

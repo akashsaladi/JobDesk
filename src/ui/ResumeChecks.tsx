@@ -6,6 +6,7 @@ import { latexNow } from "../engine";
 import { Icon } from "../icons";
 import { Dialog } from "./bits";
 import { fail, ok } from "./notify";
+import { modKey } from "../os";
 import "./resume-checks.css";
 
 type Level = "fail" | "warn" | "info" | "ok";
@@ -135,7 +136,7 @@ function PlainText({ open, onClose, person, report, pdf }: { open: boolean; onCl
   }, [open, main, person, report, pdf]);
   const copy = async () => {
     if (!text) return;
-    await navigator.clipboard.writeText(text).then(() => ok("Copied", "Paste it into the application form."), () => fail("Couldn't copy", "Select the text and press Ctrl C."));
+    await navigator.clipboard.writeText(text).then(() => ok("Copied", "Paste it into the application form."), () => fail("Couldn't copy", `Select the text and press ${modKey} C.`));
   };
   return (
     <Dialog open={open} onClose={onClose} wide label="Plain-text copy">

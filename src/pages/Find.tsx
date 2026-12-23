@@ -13,6 +13,7 @@ import { FindScan } from "../ui/FindScan";
 import { CompaniesDialog } from "../ui/CompaniesDialog";
 import { Field, rules, useForm } from "../ui/form";
 import { HavelocCard, fitInput, fitExtra, doneInInbox } from "../haveloc";
+import { modKey } from "../os";
 
 export default function Find() {
   const { person, data, refresh, go } = useApp();
@@ -99,7 +100,7 @@ function AlertDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
       // career-ops reads LinkedIn alerts only (lib/linkedin-import.mjs).
       (v) => !/linkedin\.com|lnkd\.in/i.test(v) && (/naukri\.com|indeed\.|foundit\.|internshala\.com|glassdoor\./i.test(v)
         ? "Job Desk can only read LinkedIn job alerts. For a job from this email, open it and paste its link or its text under Check one job."
-        : "I can't find any LinkedIn job links in this. Open the alert email, press Ctrl A to select all of it, then copy and paste again."),
+        : `I can't find any LinkedIn job links in this. Open the alert email, press ${modKey} A to select all of it, then copy and paste again.`),
       rules.max(400000)],
   });
   const save = async () => {
@@ -115,7 +116,7 @@ function AlertDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
   return (
     <Dialog open={open} onClose={onClose} label="Paste a LinkedIn job alert" wide>
       <h2>Paste a LinkedIn job alert</h2>
-      <p className="small">Open the alert email from LinkedIn, press Ctrl A then Ctrl C, and paste it here. Job Desk picks out the jobs and adds the new ones to your inbox. Alerts from Naukri, Indeed and other sites can't be read yet: check those jobs one at a time below.</p>
+      <p className="small">Open the alert email from LinkedIn, press {modKey} A then {modKey} C, and paste it here. Job Desk picks out the jobs and adds the new ones to your inbox. Alerts from Naukri, Indeed and other sites can't be read yet: check those jobs one at a time below.</p>
       <Field error={form.error("text")}>
         <textarea className="input" rows={10} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste the whole email here" {...form.bind("text")}
           ref={(el) => { box.current = el; form.bind("text").ref(el); }} />

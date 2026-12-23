@@ -6,6 +6,7 @@ import { openPdf } from "../ui/PdfReader";
 import { useApp, dataRootOf, hasPdf, resumeName, type Application } from "../state";
 import { call, latexNow, latex, type TexFile } from "../engine";
 import { cliId, task } from "../runs";
+import { joinPath, trashName } from "../os";
 import { Icon } from "../icons";
 import { Dialog, Skeleton } from "../ui/bits";
 import { fail, notify } from "../ui/notify";
@@ -16,7 +17,7 @@ type Doc = { id: string; filename: string; kind: string; date: string; reportId?
 const TONES = ["#3C6E91", "#7A5C2E", "#4E7A4B", "#7A4FB8", "#B03A5B", "#2E6F6A"];
 const APPLIED = ["Applied", "Responded", "Assessment", "Interview", "Offer", "Hired", "Rejected"];
 
-/** What a Delete sends to the Recycle Bin. `extras` go along only if they are on disk. */
+/** What a Delete sends to the Recycle Bin or Trash. `extras` go along only if they are on disk. */
 type Doomed = { key: string; title: string; what: "main" | "job" | "editor"; files: string[]; extras: string[] };
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
@@ -28,7 +29,7 @@ export default function Shelf() {
   const [coverOpen, setCoverOpen] = useState(false);
   const [doomed, setDoomed] = useState<Doomed | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const out = `${dataRootOf(root, person)}\\output`;
+  const out = joinPath(dataRootOf(root, person), "output");
 
   const load = useCallback(async () => {
     try {
@@ -57,7 +58,7 @@ export default function Shelf() {
     for (const d of list) {
       if (/\.overflow\.pdf$/i.test(d.filename)) continue;
       const k = d.reportId ?? d.filename;
-      drafts.set(k, [...(drafts.get(k) ?? []), `${out}\\${d.filename}`]);
+      drafts.set(k, [...(drafts.get(k) ?? []), joinPath(out, d.filename)]);
     }
     for (const d of list) {
       if (/\.overflow\.pdf$/i.test(d.filename)) continue; // refused for running over its page budget
@@ -73,7 +74,7 @@ export default function Shelf() {
         key: d.id, tab: (d.company ?? "Job").split(" ")[0],
         title: a ? `${resumeName(personName, a.company, a.role)}.pdf` : d.filename,
         sub: `${d.role ?? d.title ?? ""} · ${t ? (t.pdf ? "LaTeX" : "LaTeX, not compiled yet") : "first draft"} · ${d.date}`,
-        pdf: t ? t.pdf : `${out}\\${d.filename}`, texName: t?.name, n: a?.n, job: true,
+        pdf: t ? t.pdf : joinPath(out, d.filename), texName: t?.name, n: a?.n, job: true,
         files: [...(t ? [t.pdf, t.tex].filter((f): f is string => !!f) : []), ...firsts],
         // career-ops keeps the HTML each first draft was printed from next to it
         extras: firsts.map((f) => f.replace(/\.pdf$/i, ".html")),
@@ -102,7 +103,7 @@ export default function Shelf() {
     done: (r: any) => { load(); return { title: `${personName}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`, actions: [{ label: "Open", primary: true, run: () => openPdf(r.pdf) }, { label: "Edit", run: () => go({ name: "editor", file: personName }) }] }; },
   });
 
-  // Send a resume's files to the Recycle Bin, then reread the shelf.
+  // Send a resume's files to the Recycle Bin or Trash, then reread the shelf.
   const remove = async (d: Doomed) => {
     setDeleting(d.key);
     try {
@@ -112,7 +113,7 @@ export default function Shelf() {
       const failed = (r?.failed ?? []).filter((f) => !/does not exist/i.test(f.error));
       const more = failed.length - 1;
       if (failed.length) fail(`Could not delete ${baseName(failed[0].path)}`, `${failed[0].error}${more > 0 ? ` ${more} more ${more === 1 ? "file was" : "files were"} not deleted either.` : ""}`);
-      else notify({ type: "ok", title: `${d.title} deleted`, desc: "It's in the Recycle Bin if you need it back." });
+      else notify({ type: "ok", title: `${d.title} deleted`, desc: `It's in the ${trashName} if you need it back.` });
     } catch (e) {
       fail(`Could not delete ${d.title}`, e);
     } finally {
@@ -144,7 +145,7 @@ export default function Shelf() {
             const a = d.reportId ? byReport.get(d.reportId) : undefined;
             return <Sheet key={d.id} tab={(d.company ?? "Job").split(" ")[0]} color={TONES[i % TONES.length]}
               title={d.filename} sub={`${a?.role ?? d.role ?? d.title ?? ""} · ${d.date}`}
-              onClick={() => openPdf(`${out}\\${d.filename}`)} />;
+              onClick={() => openPdf(joinPath(out, d.filename))} />;
           })}
           {jobCards.map((c, i) => {
             const code = c.texName ? () => go({ name: "editor", file: c.texName! }) : c.n ? () => go({ name: "editor", n: c.n! }) : undefined;
@@ -168,7 +169,7 @@ export default function Shelf() {
         {doomed && <>
           <div className="badge b-del"><Icon name="trash" size="lg" /></div>
           <h3>Delete {doomed.title}?</h3>
-          <p>{doomed.files.length + doomed.extras.length > 1 ? "These files go to the Recycle Bin, so you can restore them" : "This file goes to the Recycle Bin, so you can restore it"} from there:</p>
+          <p>{doomed.files.length + doomed.extras.length > 1 ? `These files go to the ${trashName}, so you can restore them` : `This file goes to the ${trashName}, so you can restore it`} from there:</p>
           <ul className="del-files">
             {doomed.files.map((f) => <li key={f}><Icon name="doc" size="sm" />{baseName(f)}{/\.tex$/i.test(f) ? <span className="hint"> (LaTeX code)</span> : null}</li>)}
             {doomed.extras.map((f) => <li key={f}><Icon name="doc" size="sm" />{baseName(f)}<span className="hint"> (if it's still there)</span></li>)}
@@ -178,7 +179,7 @@ export default function Shelf() {
             : "Nothing else on the shelf changes."}</p>
           <div className="actions">
             <button className="btn" onClick={() => setDoomed(null)} disabled={!!deleting}>Keep it</button>
-            <button className="btn primary del-go" onClick={() => remove(doomed)} disabled={!!deleting}>{deleting ? "Moving to Recycle Bin…" : "Move to Recycle Bin"}</button>
+            <button className="btn primary del-go" onClick={() => remove(doomed)} disabled={!!deleting}>{deleting ? `Moving to ${trashName}…` : `Move to ${trashName}`}</button>
           </div>
         </>}
       </Dialog>
@@ -198,7 +199,7 @@ function Views({ pdf, onCode, codeLabel = "LaTeX code", title, onDelete, busy }:
     <div className="row" style={{ gap: 10, marginTop: 4 }}>
       {pdf && <button className="link-btn" onClick={(e) => { e.stopPropagation(); openPdf(pdf); }}>PDF</button>}
       {onCode && <button className="link-btn" onClick={(e) => { e.stopPropagation(); onCode(); }}>{codeLabel}</button>}
-      {onDelete && <button className="link-btn shelf-del" title="Move to the Recycle Bin" aria-label={title ? `Delete ${title}` : "Delete"} disabled={busy}
+      {onDelete && <button className="link-btn shelf-del" title={`Move to the ${trashName}`} aria-label={title ? `Delete ${title}` : "Delete"} disabled={busy}
         onClick={(e) => { e.stopPropagation(); onDelete(); }} onKeyDown={(e) => e.stopPropagation()}><Icon name="trash" size="sm" /></button>}
     </div>
   );

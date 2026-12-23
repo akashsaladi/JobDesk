@@ -9,6 +9,7 @@ import { Empty } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { fail, notify } from "../../ui/notify";
 import { JobSelect, kit, kitNow, reportPath } from "./common";
+import { modKey } from "../../os";
 import "./kit.css";
 
 const ROUNDS = [
@@ -184,7 +185,7 @@ function Chat({ person, s, busy }: { person: string; s: Session; busy: Busy }) {
           onChange={(e) => patchS(person, (x) => ({ ...x, draft: e.target.value }))}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
         <div className="row between" style={{ marginTop: 8 }}>
-          <span className="small">Ctrl+Enter sends. Aim for about two minutes spoken: the point first, then the story.</span>
+          <span className="small">{modKey}+Enter sends. Aim for about two minutes spoken: the point first, then the story.</span>
           <button className="btn primary" disabled={!s.draft.trim()} onClick={send}>Send answer<Icon name="send" size="sm" /></button>
         </div>
       </div>}

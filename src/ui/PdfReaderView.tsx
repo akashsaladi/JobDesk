@@ -1,7 +1,7 @@
 // The viewer's window: a bar with the file name, Print, Open in another app and Show in
 // folder, and the file below, shown by the viewer that suits its type (picked by extension).
 // Esc or the back arrow closes it. Types Job Desk can't show get a note instead; programs
-// and scripts are never handed to Windows to open, only shown in their folder.
+// and scripts are never handed to the system to open, only shown in their folder.
 import { lazy, Suspense, useEffect, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Icon } from "../icons";
@@ -12,6 +12,7 @@ import { canOpenElsewhere, FailBox, isProgram, Loading, openElsewhere, showInFol
 import { ImageView } from "./viewers/ImageView";
 import { DocxView, HtmlView, MarkdownView, TableView, TextView } from "./viewers/DocViews";
 import { printImage } from "./viewers/print";
+import { modKey } from "../os";
 import "./viewers.css";
 
 const PdfPane = lazy(() => import("./viewers/pdf"));
@@ -52,7 +53,7 @@ export default function PdfReaderView({ doc, onClose }: { doc: ReaderDoc; onClos
         <Icon name={KIND_ICON[kind]} size="sm" />
         <b className="pdfr-title" title={doc.path}>{doc.title}</b>
         <span className="pdfr-gap" />
-        {canPrint && <button className="btn ghost" onClick={print} disabled={printing} title="Print (Ctrl + P)"><Icon name={printing ? "loader" : "print"} size="sm" />{printing ? "Preparing…" : "Print"}</button>}
+        {canPrint && <button className="btn ghost" onClick={print} disabled={printing} title={`Print (${modKey} + P)`}><Icon name={printing ? "loader" : "print"} size="sm" />{printing ? "Preparing…" : "Print"}</button>}
         {canOpenOut && <button className="btn ghost" onClick={() => openElsewhere(doc.path)} title="Open with the app your computer uses for this file"><Icon name="ext" size="sm" />Open in another app</button>}
         <button className="btn ghost" onClick={() => showInFolder(doc.path)}><Icon name="folder" size="sm" />Show in folder</button>
         <button className="btn ghost icon-btn" onClick={onClose} title="Close (Esc)" aria-label="Close"><Icon name="x" size="sm" /></button>
