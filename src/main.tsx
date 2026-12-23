@@ -16,6 +16,13 @@ document.addEventListener("contextmenu", (e) => {
   if (!t.closest("input, textarea, [contenteditable], .md, .log, .code")) e.preventDefault();
 });
 
+// Windows only passes a touchpad pinch on when zooming is allowed for the window
+// (tauri.windows.conf.json). PDFs and pictures use it (ui/pinch.ts); the app itself stays the same size.
+if (!isPhone) {
+  window.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  window.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && ["+", "-", "=", "_", "0"].includes(e.key)) e.preventDefault(); });
+}
+
 if (isPhone) document.documentElement.classList.add("phone");
 
 const app = <AppProvider><App /></AppProvider>;
