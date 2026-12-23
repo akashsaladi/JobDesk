@@ -31,7 +31,7 @@ struct Saved {
     seen: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Status {
     paired: bool,
     connected: bool,
