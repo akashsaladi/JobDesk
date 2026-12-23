@@ -13,6 +13,7 @@ import { isPhone, modKey, os } from "./os";
 import { PhoneBar } from "./pages/Phone";
 import { PdfReaderHost, closePdf } from "./ui/PdfReader";
 import { HavelocAuto, useHavelocNeedsYou } from "./haveloc";
+import { ScheduledScans } from "./ui/FindScan";
 import Home from "./pages/Home";
 import Jobs from "./pages/Jobs";
 import Job from "./pages/Job";
@@ -123,6 +124,7 @@ export default function App() {
       <Drawer open={drawer} onClose={closeDrawer} />
       <Notifications />
       <HavelocAuto />
+      <ScheduledScans />
       {palette && <Palette onClose={() => setPalette(false)} go={(p) => { setPalette(false); go(p); }} />}
     </div>
   );

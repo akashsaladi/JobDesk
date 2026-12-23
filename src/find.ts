@@ -9,13 +9,17 @@ export type SearchWords = {
 export type Followed = { index: number; name: string; url: string; provider: string; on: boolean };
 export type BoardId = "internshala" | "instahyre" | "wellfound";
 export type FollowList = {
+  mapOn: boolean;
   file: string; missing: boolean; companies: Followed[]; boards: Followed[];
   india: Record<BoardId, { name: string; present: boolean; on: boolean }>;
 };
 export type LookupHit = { name: string; url: string; ats: string; jobs: number | null };
 export type ScanResult = {
+  map?: { state: string; found: number; reason?: string; new_companies: { company: string; offers: number }[] };
   stopped?: boolean; scanned: number; found: number; filtered: number; duplicates: number;
   added: number; addedUrls: string[]; failed: string[]; skipped: number;
+  breakdown?: { title: number; location: number; date: number };
+  partial?: string[];
 };
 export type ScanEvent =
   | { kind: "start"; total: number } | { kind: "progress"; done: number; total: number }
@@ -23,6 +27,9 @@ export type ScanEvent =
 
 export const searchWords = (person: string) => latexNow<{ filters: SearchWords; seededFrom: string[] }>(person, { action: "find-search" });
 export const followList = (person: string) => latexNow<FollowList>(person, { action: "find-list" });
+export const setMap = (person: string, on: boolean) => latexNow<FollowList>(person, { action: "find-map", on });
+export const directory = (person: string, query: string, companies: string[], offset: number) =>
+  latexNow<{ total: number; hits: LookupHit[] }>(person, { action: "find-directory", query, companies, offset });
 export const lookupCompany = (person: string, query: string) => latexNow<{ kind: "name" | "link"; name: string; hits: LookupHit[] }>(person, { action: "find-lookup", query });
 export const addCompany = (person: string, name: string, url: string) => latexNow<FollowList & { already?: boolean }>(person, { action: "find-add", name, url });
 export const setFollowed = (person: string, list: "tracked_companies" | "job_boards", f: Followed, on: boolean) =>
