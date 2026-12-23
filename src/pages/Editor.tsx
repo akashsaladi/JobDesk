@@ -1,17 +1,19 @@
-// Resume editor: LaTeX on the left, the compiled PDF on the right, like Overleaf,
+// LaTeX editor: LaTeX on the left, the compiled PDF on the right, like Overleaf,
 // but compiled on this computer with pdfLaTeX and no time limit.
 // Opened with a file (a .tex on the shelf) or a job (the resume that job uses).
 //
 // pdfLaTeX's errors and warnings are marked on their lines. It compiles by itself a
 // moment after you stop typing (this can be switched off), keeps the last good PDF when
-// a compile fails, and saves a version after each successful compile. Double-click the
-// PDF to jump to that line; Ctrl+J jumps from the line to the PDF.
+// a compile fails, and saves a version after each successful compile. Double-click a
+// word in the PDF to put the cursor on it; Ctrl+J jumps from the line to the PDF.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { openPdf } from "../ui/PdfReader";
 import { EditorView, basicSetup } from "codemirror";
 import { keymap } from "@codemirror/view";
+import { undo, redo } from "@codemirror/commands";
+import { openSearchPanel } from "@codemirror/search";
 import { ChangeSet, Prec, type Text } from "@codemirror/state";
 import { StreamLanguage } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
@@ -25,7 +27,10 @@ import { Icon } from "../icons";
 import { notify, fail, info } from "../ui/notify";
 import { ProgressRing, useEstimatedProgress } from "../ui/ProgressRing";
 import { PdfView, type PdfMark } from "../ui/PdfView";
+import { findWord, type PageWord } from "../ui/tex-words";
+import { countWords, heading, insert, lightUp, link, list, lit, outlineOf, SIGNS, texCompletions, wrap, type Heading } from "../ui/tex-tools";
 import { modKey } from "../os";
+import "../ui/tex-editor.css";
 
 // How long the last compile took, so the progress ring's estimate fits this computer.
 const COMPILE_MS_KEY = "jobdesk.compileMs";
@@ -33,9 +38,14 @@ const lastCompileMs = () => Number(localStorage.getItem(COMPILE_MS_KEY)) || 8000
 // Compile by itself this long after the last keystroke.
 const AUTO_KEY = "jobdesk.autoCompile";
 const AUTO_DELAY_MS = 1500;
+// How the window is shared, how large the text is, and whether the outline is open.
+const LOOK_KEY = "jobdesk.latexLook";
+type Look = { view: "both" | "code" | "pdf"; split: number; size: number; outline: boolean };
+const readLook = (): Look => { try { return { view: "both", split: 50, size: 13, outline: false, ...JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}") }; } catch { return { view: "both", split: 50, size: 13, outline: false }; } };
 
+const tex = StreamLanguage.define(stex);
 const theme = EditorView.theme({
-  "&": { height: "100%", fontSize: "13px", background: "var(--surface)", color: "var(--text)" },
+  "&": { height: "100%", fontSize: "var(--ed-size, 13px)", background: "var(--surface)", color: "var(--text)" },
   ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.7" },
   ".cm-gutters": { background: "var(--surface)", color: "var(--faint)", border: "0" },
   ".cm-activeLine, .cm-activeLineGutter": { background: "var(--subtle)" },
@@ -122,6 +132,15 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   const [dirty, setDirty] = useState(false);
   const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) !== "0");
   const [mark, setMark] = useState<PdfMark | null>(null);
+  const [look, setLookState] = useState(readLook);
+  const setLook = (p: Partial<Look>) => setLookState((l) => { const n = { ...l, ...p }; localStorage.setItem(LOOK_KEY, JSON.stringify(n)); return n; });
+  const [heads, setHeads] = useState<Heading[]>([]);
+  const [words, setWords] = useState(0);
+  const [menu, setMenu] = useState<"" | "signs" | "keys">("");
+  const split = useRef<HTMLDivElement>(null);
+  const scanTimer = useRef(0);
+  const litTimer = useRef(0);
+  const scan = (doc: Text) => { setHeads(outlineOf(doc)); setWords(countWords(doc.toString())); };
   // Whether the PDF on screen came with SyncTeX data. A failed compile leaves both as they were.
   const [linked, setLinked] = useState<boolean | null>(null);
   const [problemsOpen, setProblemsOpen] = useState(false);
@@ -153,7 +172,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
       .catch((e) => { setContent(null); fail("Could not open the resume", e); });
   }, [person, name]);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(scanTimer.current); }, []);
 
   /** Mark a result's errors and warnings on their lines. */
   function showProblems(r: TexResult) {
@@ -243,11 +262,20 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   const showInPdfRef = useRef(showInPdf);
   showInPdfRef.current = showInPdf;
 
-  /** PDF -> source: the line behind a double-clicked spot. */
-  const pickInPdf = async (p: { page: number; x: number; y: number }) => {
+  /** PDF -> source: the very letter that was double-clicked, or its line when the word isn't in the source. */
+  const pickInPdf = async ({ word, ...p }: { page: number; x: number; y: number; word: PageWord | null }) => {
     try {
       const hit = await latexNow<{ line: number } | null>(person, { action: "sync-edit", name, ...p });
-      if (hit) goLine(hit.line);
+      const v = view.current;
+      if (!v) return;
+      if (look.view === "pdf") setLook({ view: "both" });
+      const spot = word && findWord(v.state.doc.toString(), word, hit?.line);
+      if (!spot) { if (hit) goLine(hit.line); return; }
+      // The cursor goes between the same two letters, and the word lights up for a moment.
+      v.dispatch({ selection: { anchor: spot.cursor }, effects: [EditorView.scrollIntoView(spot.cursor, { y: "center" }), lightUp.of(spot)] });
+      v.focus();
+      clearTimeout(litTimer.current);
+      litTimer.current = window.setTimeout(() => { if (view.current === v) v.dispatch({ effects: lightUp.of(null) }); }, 1800);
     } catch (e) { info("Can't find that spot in the source yet", e instanceof Error ? e.message : String(e)); }
   };
 
@@ -258,20 +286,25 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
       doc: content,
       parent: host.current,
       extensions: [
-        basicSetup, StreamLanguage.define(stex), theme, EditorView.lineWrapping, lintGutter(),
+        basicSetup, tex, tex.data.of({ autocomplete: texCompletions }), theme, lit, EditorView.lineWrapping, lintGutter(),
         Prec.high(keymap.of([
           { key: "Mod-s", preventDefault: true, run: () => { compileRef.current({ auto: false }); return true; } },
           { key: "Mod-j", preventDefault: true, run: () => { showInPdfRef.current(); return true; } },
+          { key: "Mod-b", preventDefault: true, run: wrap("textbf") }, { key: "Mod-i", preventDefault: true, run: wrap("textit") }, { key: "Mod-u", preventDefault: true, run: wrap("underline") },
+          { key: "Mod-Shift-k", preventDefault: true, run: link },
         ])),
         EditorView.updateListener.of((u) => {
           if (!u.docChanged) return;
           if (since.current) since.current.changes = since.current.changes.compose(u.changes);
           setDirty(true);
+          clearTimeout(scanTimer.current);
+          scanTimer.current = window.setTimeout(() => scan(u.view.state.doc), 400);
           if (autoRef.current) scheduleAuto();
         }),
       ],
     });
     view.current = v;
+    scan(v.state.doc);
     if (pendingProblems.current) { showProblems(pendingProblems.current); pendingProblems.current = null; }
     return () => { v.destroy(); view.current = null; };
   }, [content]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -364,6 +397,23 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   };
   const pickedDiff = useMemo(() => (picked && view.current ? lineDiff(view.current.state.doc.toString(), picked.content) : null), [picked]);
 
+  // Escape or a click elsewhere closes the signs and shortcuts.
+  useEffect(() => {
+    if (!menu) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(""); };
+    const down = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest(".tx-pop-wrap")) setMenu(""); };
+    window.addEventListener("keydown", key); window.addEventListener("mousedown", down);
+    return () => { window.removeEventListener("keydown", key); window.removeEventListener("mousedown", down); };
+  }, [menu]);
+  const act = (f: (v: EditorView) => unknown) => () => { if (view.current) f(view.current); };
+  const drag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const bar = e.currentTarget, box = split.current!.getBoundingClientRect(), left = split.current!.querySelector(".tx-outline")?.getBoundingClientRect().width ?? 0;
+    bar.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) => setLook({ split: Math.round(Math.min(75, Math.max(25, ((m.clientX - box.left - left) / (box.width - left)) * 100))) });
+    const up = () => { bar.removeEventListener("pointermove", move); bar.removeEventListener("pointerup", up); };
+    bar.addEventListener("pointermove", move); bar.addEventListener("pointerup", up);
+  };
+
   const pct = useEstimatedProgress(busy, lastCompileMs());
   const warnCount = res?.warnings?.length ?? 0;
   const canSync = !!pdf && content != null && linked !== false;
@@ -429,7 +479,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
             )}
           </div>
         )}
-        {canSync && <button className="btn ghost" onClick={showInPdf} title={`Show the cursor's line in the PDF (${modKey}+J). Double-click the PDF to go the other way.`} aria-label="Find in PDF"><Icon name="target" size="sm" /><span className="lbl">Find in PDF</span></button>}
+        {canSync && <button className="btn ghost" onClick={showInPdf} title={`Show the cursor's line in the PDF (${modKey}+J). Double-click a word in the PDF to go the other way.`} aria-label="Find in PDF"><Icon name="target" size="sm" /><span className="lbl">Find in PDF</span></button>}
         {pdf && <button className="btn" onClick={() => openPdf(pdf, `${name}.pdf`)} title="Open the PDF in the reader"><Icon name="eye" size="sm" />PDF</button>}
         {pdf && <button className="btn ghost" title="Show in folder" onClick={() => revealItemInDir(pdf)}><Icon name="folder" size="sm" /></button>}
         <button className={`btn ghost ed-auto${auto ? " on" : ""}`} onClick={toggleAuto} aria-pressed={auto} disabled={content == null}
@@ -442,8 +492,48 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
             : <><Icon name="play" size="sm" />Compile<span className="kbd" style={{ background: "transparent", color: "inherit", borderColor: "rgba(255,255,255,.35)" }}>{modKey} S</span></>}
         </button>
       </div>
-      <div className="ed" style={{ gridTemplateColumns: "1fr 1fr" }}>
-        <div style={{ minHeight: 0, overflow: "hidden", borderRight: "1px solid var(--hair)", background: "var(--surface)" }}>
+      {content != null && (
+        <div className="tx-bar" role="toolbar" aria-label="Writing tools">
+          <button className={look.outline ? "on" : ""} aria-pressed={look.outline} title="Sections of this file" onClick={() => setLook({ outline: !look.outline })}><Icon name="list" size="sm" />Outline</button>
+          <i />
+          <button title={`Undo (${modKey} Z)`} aria-label="Undo" onClick={act(undo)}>↶</button>
+          <button title={`Redo (${modKey} Y)`} aria-label="Redo" onClick={act(redo)}>↷</button>
+          <i />
+          <button title="Heading" onClick={act(heading)}>Heading</button>
+          <button title={`Bold (${modKey} B)`} aria-label="Bold" onClick={act(wrap("textbf"))}><b>B</b></button>
+          <button title={`Italic (${modKey} I)`} aria-label="Italic" onClick={act(wrap("textit"))}><em>I</em></button>
+          <button title={`Underline (${modKey} U)`} aria-label="Underline" onClick={act(wrap("underline"))}><u>U</u></button>
+          <button title={`Link (${modKey} Shift K)`} aria-label="Link" onClick={act(link)}><Icon name="link" size="sm" /></button>
+          <button title="Bullet list" onClick={act(list("itemize"))}>• List</button>
+          <button title="Numbered list" onClick={act(list("enumerate"))}>1. List</button>
+          <div className="tx-pop-wrap">
+            <button title="Signs and symbols" aria-label="Symbols" aria-expanded={menu === "signs"} onClick={() => setMenu(menu === "signs" ? "" : "signs")}>Ω</button>
+            {menu === "signs" && <div className="tx-pop tx-signs">{SIGNS.map(([s, code]) => <button key={s} title={code} onClick={() => { act(insert(code))(); setMenu(""); }}>{s}</button>)}</div>}
+          </div>
+          <button title={`Find and replace (${modKey} F)`} aria-label="Find and replace" onClick={act(openSearchPanel)}><Icon name="find" size="sm" /></button>
+          <span style={{ flex: 1 }} />
+          <button title="Smaller text" aria-label="Smaller text" onClick={() => setLook({ size: Math.max(10, look.size - 1) })}>A−</button>
+          <button title="Larger text" aria-label="Larger text" onClick={() => setLook({ size: Math.min(24, look.size + 1) })}>A+</button>
+          <i />
+          {([["code", "Code"], ["both", "Both"], ["pdf", "PDF"]] as const).map(([id, l]) => <button key={id} className={look.view === id ? "on" : ""} aria-pressed={look.view === id} title={id === "both" ? "Code and PDF side by side" : `Only the ${l === "PDF" ? "PDF" : "code"}`} onClick={() => setLook({ view: id })}>{l}</button>)}
+          <div className="tx-pop-wrap">
+            <button title="Keyboard shortcuts" aria-expanded={menu === "keys"} onClick={() => setMenu(menu === "keys" ? "" : "keys")}>Keys</button>
+            {menu === "keys" && (
+              <div className="tx-pop tx-keys" role="dialog" aria-label="Keyboard shortcuts">
+                {[["S", "Compile"], ["J", "Show this line in the PDF"], ["B", "Bold"], ["I", "Italic"], ["U", "Underline"], ["Shift K", "Link"], ["F", "Find and replace"], ["/", "Turn lines into comments"], ["Z", "Undo"], ["Space", "Suggestions"]].map(([k, l]) => <div key={k}><span>{l}</span><span className="kbd">{modKey} {k}</span></div>)}
+                <p className="small">Double-click a word in the PDF to go to it here. Type \\ to get suggestions.</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      <div ref={split} className="ed" style={{ gridTemplateColumns: `${look.outline && content != null && look.view !== "pdf" ? "190px " : ""}${look.view === "both" ? `minmax(0, ${look.split}fr) 6px minmax(0, ${100 - look.split}fr)` : "minmax(0, 1fr)"}`, ["--ed-size" as string]: `${look.size}px` }}>
+        {look.outline && content != null && look.view !== "pdf" && (
+          <nav className="tx-outline" aria-label="Outline">
+            {heads.length ? heads.map((h) => <button key={h.line} style={{ paddingLeft: 10 + (h.level > 1 ? h.level - 1 : 0) * 14 }} onClick={() => goLine(h.line)}>{h.title}</button>) : <p className="small">Headings you add with \\section show here.</p>}
+          </nav>
+        )}
+        <div style={{ minHeight: 0, overflow: "hidden", background: "var(--surface)", display: look.view === "pdf" ? "none" : undefined }}>
           {content === undefined ? <div style={{ padding: 20 }}><div className="sk" /></div> :
             content === null ? (
               <div className="empty-state" style={{ padding: 40 }}>
@@ -460,7 +550,8 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
               </div>
             ) : <div ref={host} style={{ height: "100%" }} />}
         </div>
-        <div className="preview" style={{ padding: 0, position: "relative" }}>
+        {look.view === "both" && <div className="tx-split" role="separator" aria-orientation="vertical" title="Drag to share the space. Double-click for half and half." onPointerDown={drag} onDoubleClick={() => setLook({ split: 50 })} />}
+        <div className="preview" style={{ padding: 0, position: "relative", display: look.view === "code" ? "none" : undefined }}>
           {/* Compiles that run while you type keep the PDF in view; the small ring in the status bar shows them. */}
           {busy && (!busyAuto || !pdf) && (
             <div className="ed-compiling" aria-live="polite">
@@ -495,7 +586,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
           {logOpen && <pre className="log" style={{ margin: 0, padding: "0 14px 10px" }}>{res.log.slice(-6000)}</pre>}
         </div>
       )}
-      <div className="ed-status">{status}<span>pdfLaTeX · same engine as Overleaf</span><span className="row" style={{ gap: 6 }}><Icon name="doc" size="sm" />{name}.pdf</span></div>
+      <div className="ed-status">{status}<span>pdfLaTeX</span>{content != null && <span>{words} words</span>}<span className="row" style={{ gap: 6 }}><Icon name="doc" size="sm" />{name}.pdf</span></div>
     </div>
   );
 }

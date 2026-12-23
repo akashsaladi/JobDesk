@@ -1,0 +1,25 @@
+/* The LaTeX editor's own tools, the split, and the new PDF sliding in. */
+.tx-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 4px 10px; border-bottom: 1px solid var(--hair); background: var(--surface); flex-shrink: 0; }
+.tx-bar > i { width: 1px; height: 18px; margin: 0 5px; background: var(--hair); }
+.tx-bar button { min-width: 28px; height: 28px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: var(--t-small); cursor: pointer; white-space: nowrap; }
+.tx-bar button:hover { background: var(--subtle); color: var(--text); }
+.tx-bar button.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.tx-bar button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.tx-pop-wrap { position: relative; }
+.tx-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; padding: 8px; border-radius: 11px; background: var(--surface); box-shadow: var(--shadow-lg); }
+[data-theme="dark"] .tx-pop { background: #2A2925; }
+.tx-signs { left: 0; right: auto; display: grid; grid-template-columns: repeat(6, 34px); gap: 2px; }
+.tx-signs button { font-size: 16px; height: 34px; }
+.tx-keys { width: 290px; padding: 10px 14px; font-size: var(--t-small); }
+.tx-keys > div { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; }
+.tx-keys p { margin: 8px 0 2px; }
+.tx-outline { overflow-y: auto; padding: 8px 6px; border-right: 1px solid var(--hair); background: var(--bg); }
+.tx-outline button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; font-size: var(--t-small); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-outline button:hover { background: var(--subtle); }
+.tx-outline p { padding: 0 10px; }
+.tx-split { cursor: col-resize; background: var(--hair); touch-action: none; transition: background .15s; }
+.tx-split:hover, .tx-split:active { background: var(--brand); }
+.cm-found { border-radius: 3px; background: rgba(240,168,71,.45); box-shadow: 0 0 0 2px rgba(240,168,71,.45); animation: tx-found 1.8s ease-out forwards; }
+@keyframes tx-found { 60% { background: rgba(240,168,71,.45); box-shadow: 0 0 0 2px rgba(240,168,71,.45); } to { background: transparent; box-shadow: 0 0 0 2px transparent; } }
+.pdfv-old { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; will-change: clip-path; }
+.pdfv-edge { position: absolute; top: 0; z-index: 3; height: 90px; pointer-events: none; border-bottom: 2px solid var(--brand); background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--brand) 22%, transparent)); will-change: transform; }

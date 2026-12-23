@@ -8,6 +8,7 @@ import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { Icon } from "../icons";
 import { onPinch } from "./pinch";
+import { wordsOf, type PageWord } from "./tex-words";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -18,9 +19,62 @@ const STEPS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const GAP = 16;
 const MIN = 0.3, MAX = 4;
 
+/** Slide the old pages away from the top down, with a soft line at the edge, so it is plain
+ *  that a new PDF has arrived. Only what is on screen moves. */
+function reveal(el: HTMLElement, box: HTMLElement, old: HTMLElement) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const top = el.scrollTop, height = el.clientHeight;
+  old.classList.add("pdfv-old");
+  const edge = document.createElement("div");
+  edge.className = "pdfv-edge";
+  edge.style.left = `${el.scrollLeft}px`; edge.style.width = `${el.clientWidth}px`;
+  box.append(old, edge);
+  const how = { duration: 750, easing: "cubic-bezier(.65, 0, .35, 1)", fill: "forwards" as const };
+  old.animate([{ clipPath: `inset(${top}px 0 0 0)` }, { clipPath: `inset(${top + height}px 0 0 0)` }], how);
+  const done = edge.animate([{ transform: `translateY(${top - 90}px)`, opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.85 }, { transform: `translateY(${top + height - 90}px)`, opacity: 0 }], how);
+  done.onfinish = done.oncancel = () => { old.remove(); edge.remove(); };
+}
+
+/** The word at a spot on a page (PDF points from the top left), with its line's other words. */
+async function wordAt(doc: pdfjs.PDFDocumentProxy, n: number, x: number, y: number): Promise<PageWord | null> {
+  const page = await doc.getPage(n), vp = page.getViewport({ scale: 1 });
+  const { items } = await page.getTextContent();
+  const all = items.flatMap((i) => {
+    if (!("str" in i) || !i.str) return [];
+    const t = pdfjs.Util.transform(vp.transform, i.transform), h = Math.hypot(t[2], t[3]);
+    return [{ str: i.str, x: t[4], y: t[5], w: i.width, h }];
+  });
+  const hit = all.filter((i) => i.str.trim() && y > i.y - i.h * 1.05 && y < i.y + i.h * 0.4)
+    .map((i) => ({ i, d: x < i.x ? i.x - x : x > i.x + i.w ? x - i.x - i.w : 0 })).sort((a, b) => a.d - b.d)[0];
+  if (!hit || hit.d > 12) return null;
+  // Everything on that printed line, from left to right, as one text.
+  const line = all.filter((i) => Math.abs(i.y - hit.i.y) < Math.max(1.5, hit.i.h * 0.25)).sort((a, b) => a.x - b.x);
+  let text = "", spot = 0, end = -Infinity;
+  for (const i of line) {
+    if (text && i.x - end > i.h * 0.12 && !/\s$/.test(text)) text += " ";
+    if (i === hit.i) spot = text.length + lettersTo(i.str, i.w ? (x - i.x) / i.w : 0);
+    text += i.str; end = i.x + i.w;
+  }
+  const words = wordsOf(text);
+  if (!words.length) return null;
+  const gap = (w: { text: string; from: number }) => (spot < w.from ? w.from - spot : Math.max(0, spot - w.from - w.text.length));
+  const index = words.reduce((b, w, k) => (gap(w) < gap(words[b]) ? k : b), 0);
+  return { words: words.map((w) => w.text), index, at: Math.max(0, Math.min(words[index].text.length, spot - words[index].from)) };
+}
+/** How many letters of a text fit in this part of its width. */
+function lettersTo(text: string, part: number) {
+  const g = (pen ??= document.createElement("canvas").getContext("2d")!);
+  g.font = '40px "Latin Modern Roman", "CMU Serif", "Times New Roman", serif';
+  const width = g.measureText(text).width * Math.max(0, Math.min(1, part));
+  let n = 0;
+  while (n < text.length && g.measureText(text.slice(0, n + 1)).width - g.measureText(text[n]).width / 2 <= width) n++;
+  return n;
+}
+let pen: CanvasRenderingContext2D | null = null;
+
 export function PdfView({ src, stamp, mark, onPick, selectable }: {
   src: string; stamp: number; mark?: PdfMark | null;
-  onPick?: (p: { page: number; x: number; y: number }) => void;
+  onPick?: (p: { page: number; x: number; y: number; word: PageWord | null }) => void;
   /** Lay pdf.js's text layer over each page so text can be selected and copied. */
   selectable?: boolean;
 }) {
@@ -35,6 +89,7 @@ export function PdfView({ src, stamp, mark, onPick, selectable }: {
   const [scale, setScale] = useState(1);
   const [pageCount, setPageCount] = useState(0);
   const scaleRef = useRef(1);
+  const shown = useRef<{ src: string; doc: pdfjs.PDFDocumentProxy } | null>(null); // what is on screen
   // ax/ay: pointer in the scroll box; cx/cy: same point in the pages box (transform origin);
   // page/px/py: the page under the pointer and the spot on it in PDF points.
   // f is relative to base, the scale the pages on screen were drawn at.
@@ -128,6 +183,10 @@ export function PdfView({ src, stamp, mark, onPick, selectable }: {
       const a = pending.current;
       pending.current = null;
       let top = el.scrollTop * ratio, left = el.scrollLeft * ratio;
+      const old = pagesBox.current.querySelector<HTMLElement>(".pdfv-pages:not(.pdfv-old)");
+      // The same file made again, not a zoom or another file.
+      const fresh = !!old && shown.current?.src === src && shown.current.doc !== doc && Math.abs(ratio - 1) < 0.001;
+      shown.current = { src, doc };
       pagesBox.current.replaceChildren(frag);
       pagesBox.current.style.transform = "";
       const target = a && frag.querySelector<HTMLElement>(`.pdfv-page[data-page="${a.page}"]`);
@@ -138,6 +197,7 @@ export function PdfView({ src, stamp, mark, onPick, selectable }: {
         top = pr.top - sr.top + el.scrollTop + a.py * s - a.ay;
       }
       el.scrollTop = top; el.scrollLeft = left;
+      if (fresh && !gesture.current) reveal(el, pagesBox.current, old);
       // Fingers still moving over pages that were just redrawn: carry on from the new size.
       const g = gesture.current;
       if (g) {
@@ -219,7 +279,8 @@ export function PdfView({ src, stamp, mark, onPick, selectable }: {
     if (!page || !onPick) return;
     const r = page.getBoundingClientRect();
     const s = scaleRef.current;
-    onPick({ page: Number(page.dataset.page), x: (e.clientX - r.left) / s, y: (e.clientY - r.top) / s });
+    const p = { page: Number(page.dataset.page), x: (e.clientX - r.left) / s, y: (e.clientY - r.top) / s };
+    (doc ? wordAt(doc, p.page, p.x, p.y) : Promise.resolve(null)).catch(() => null).then((word) => onPick({ ...p, word }));
   };
 
   const step = (dir: 1 | -1) => {
@@ -240,8 +301,8 @@ export function PdfView({ src, stamp, mark, onPick, selectable }: {
         <button className="btn ghost icon-btn" onClick={() => step(1)} title="Zoom in" aria-label="Zoom in"><Icon name="plus" size="sm" /></button>
         {pageCount > 0 && <span className="small" style={{ padding: "0 6px" }}>{pageCount} {pageCount === 1 ? "page" : "pages"}</span>}
       </div>
-      <div ref={scroller} className="pdfv-scroll" onDoubleClick={pick} title={onPick ? "Double-click to find this spot in the source" : undefined}>
-        <div ref={pagesBox} />
+      <div ref={scroller} className="pdfv-scroll" onDoubleClick={pick} title={onPick ? "Double-click a word to go to it in the LaTeX" : undefined}>
+        <div ref={pagesBox} style={{ position: "relative", minWidth: "100%", width: "max-content" }} />
       </div>
     </div>
   );

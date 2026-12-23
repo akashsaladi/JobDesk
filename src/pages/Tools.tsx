@@ -18,7 +18,7 @@ export default function Tools() {
   const tools: [string, string, string, () => void][] = [
     // On a phone the shelf has a tab of its own, and the LaTeX editor stays on the computer.
     ...(isPhone ? [] : [
-      ["code", "Resume editor", "Edit any resume in LaTeX and compile it with pdfLaTeX.", () => go({ name: "editor" })],
+      ["code", "LaTeX editor", "Edit any resume in LaTeX and compile it with pdfLaTeX.", () => go({ name: "editor" })],
       ["shelf", "Resume shelf", "Your main resume and every version made for a job.", () => go({ name: "shelf" })],
     ] as [string, string, string, () => void][]),
     ["mic", "Interview prep", "Questions, stories and research for an upcoming interview.", () => go({ name: "prep" })],

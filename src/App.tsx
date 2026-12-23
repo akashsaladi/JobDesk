@@ -38,7 +38,7 @@ export const REPO = "https://github.com/akashsaladi/JobDesk";
 
 const TITLES: Record<string, string> = {
   home: "Home", find: "Find jobs", jobs: "My jobs", job: "Job", apply: "Apply", followups: "Follow-ups", prep: "Interview prep",
-  shelf: "Resume shelf", editor: "Resume editor", insights: "Insights", me: "My profile", tools: "More tools", files: "My files", settings: "Settings", setup: "Welcome", help: "Help",
+  shelf: "Resume shelf", editor: "LaTeX editor", insights: "Insights", me: "My profile", tools: "More tools", files: "My files", settings: "Settings", setup: "Welcome", help: "Help",
 };
 
 export default function App() {
