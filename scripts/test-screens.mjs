@@ -21,7 +21,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const within = (ms, what, p) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(`${what} took more than ${ms / 1000} s`)), ms); })]).finally(() => clearTimeout(t)); };
 
 /* ===== The pretend engine. Runs inside the page, before the app does. ===== */
-function pretend({ due, dark, latex = true, resumes: own } = {}) {
+function pretend({ due, dark, latex = true, resumes: own, alsoSent = [] } = {}) {
   if (location.protocol !== "http:") return;
   const set = (k, v) => localStorage.setItem(`jd.${k}`, JSON.stringify(v));
   const job = (n) => ({ url: `https://example.com/${n}`, company: `Firm ${n}`, role: "Analyst", done: false });
@@ -56,6 +56,8 @@ function pretend({ due, dark, latex = true, resumes: own } = {}) {
     1: { resume: ACME, sent: { resume: ACME, at: 1 }, content: true }, 2: { resume: ACME, sent: { resume: ACME, at: 2 } }, 3: { resume: INITECH, content: true },
     6: { sent: { resume: "Asha Rao", at: 3 } }, 7: { sent: { resume: "Asha_Rao_Wayne_Analyst_Resume", at: 4 } },
   } : {};
+  // Set before the app reads its list, or it shows the statuses from before.
+  for (const n of alsoSent) { t.apps.find((a) => a.n === n).status = "Applied"; t.uses[n] = { sent: { resume: ACME, at: 1 } }; }
   const T = (id, name, type, about) => ({ id, name, type, about, own: false });
   t.templates = { default: "one-page", latex, templates: [
     T("one-page", "One page", "LaTeX", "Everything on a single page, with thin lines between the sections."), T("classic", "Classic", "LaTeX", "The LaTeX look Job Desk had before."),
@@ -511,9 +513,7 @@ const cases = {
     assert.equal(await p.js(() => document.querySelectorAll(".shelf .doc").length), 4);
   },
   "shelf: a long list of companies opens": async () => {
-    const p = await open(false, { resumes: true });
-    await p.js(() => { for (const n of ["3", "4", "5"]) { window.t.apps.find((a) => a.n === n).status = "Applied"; window.t.uses[n] = { sent: { resume: "Asha_Rao_Acme_Backend_Engineer_Resume", at: 1 } }; } });
-    await p.click("Resume shelf");
+    const p = await open(false, { resumes: true, start: "Resume shelf", alsoSent: ["3", "4", "5"] });
     await p.says("Applied to Acme, Globex, Initech +2 more · used 5 times");
     await p.click("+2 more");
     await p.says("Applied to Acme, Globex, Initech, Hooli and Umbrella · used 5 times");
