@@ -399,6 +399,14 @@ async function stopped() {
     }
     assert.equal(asked(), 0);
   });
+  await test("a finished HTML page cannot replace the chosen template", async () => {
+    says('<<cv-html format="a4">>\n<html><body>Asha Rao</body></html>\n<</cv-html>>\n');
+    const r = await e.run({ input: "3" });
+    assert.equal(r.last.type, "error");
+    assert.match(r.last.msg, /One page template/);
+    assert.deepEqual((await e.latex("resumes")).items, []);
+    assert.ok(!fs.existsSync(p.out(`${nameOf(3)}.html`)));
+  });
   await test("no LaTeX: the words are kept and the reason is said", async () => {
     // The default is a web page here, so this also shows the picked template reaches the run.
     await e.latex("resume-default", { template: "web-modern" });

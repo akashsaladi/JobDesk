@@ -119,11 +119,15 @@ export async function buildAndRenderTailoredCv(opts) {
   try {
     const picked = choice.getStore() ?? {};
     const template = await templateOf(picked.template);
+    // A finished HTML page bypasses both template builders.
+    if (envelope.kind !== "json") {
+      send({ type: "error", msg: `The AI returned a finished web page. To use the ${template.name} template, Job Desk needs the resume content as JSON. Try tailoring again.` });
+      return "error";
+    }
     const { name, moved } = freeName(picked.name ?? await nameFor(pdfPaths.reportNum));
     await noteOld(pdfPaths.reportNum);
     for (const m of moved) send({ type: "text", text: `${m}\n` });
-    if (template.type === "LaTeX" && envelope.kind === "json") return await latexRun(opts, template, name);
-    if (template.type === "LaTeX") send({ type: "text", text: "⚠️ The AI sent a finished web page and not only the words, so this resume is a web page.\n" });
+    if (template.type === "LaTeX") return await latexRun(opts, template, name);
     return await pageRun(opts, template, name);
   } catch (e) {
     send({ type: "error", msg: `The resume could not be made: ${messageOf(e)}` });
