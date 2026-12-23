@@ -3,8 +3,10 @@
 // then the engine's fresh answer replaces it about a second later.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { call, getRoot, setRoot as setEngineRoot } from "./engine";
-import { joinPath } from "./os";
+import { isPhone, joinPath } from "./os";
+import { onConnected, saveForLater, usePhone, withWaiting } from "./phone";
 
 export type Application = {
   n: string; date: string; company: string; role: string; location?: string; score: string; status: string;
@@ -55,7 +57,7 @@ function readPipeline(who: string, reuse: boolean): Promise<Data | null> {
     .then((r) => {
       // A newer read for this person is on its way, or the data folder changed.
       if (seqs.get(who) !== seq || getRoot() !== root) return null;
-      const d = { applications: r.applications ?? [], inbox: r.inbox ?? [] };
+      const d = { applications: withWaiting(who, r.applications ?? []), inbox: r.inbox ?? [] };
       store.set(`data.${who}`, d);
       loadedAt.set(who, Date.now());
       return d;
@@ -119,7 +121,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!list.length) {
       // Nobody here, but the data the app used before is still on disk: go back to it
       // instead of asking to start from scratch.
-      const prev = await invoke<string | null>("guess_root").catch(() => null);
+      const prev = isPhone ? null : await invoke<string | null>("guess_root").catch(() => null);
       if (prev && prev !== root && (await invoke<Person[]>("list_people", { root: prev })).length && (await invoke<boolean>("check_root", { root: prev }))) {
         setEngineRoot(prev); setRootState(prev); store.set("root", prev);
         setHistory([{ name: "home" }]);
@@ -128,13 +130,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     setPeople(list); store.set("people", list);
     // A data folder with nobody in it yet: finish setup first.
-    if (!list.length) setHistory([{ name: "setup" }]);
+    if (!list.length && !isPhone) setHistory([{ name: "setup" }]);
     // The saved person is gone (or none yet): move to the first one, with their own jobs.
     if (list.length && !list.some((p) => p.id === personRef.current)) applyPerson(list[0].id, false);
   }, [root, applyPerson]);
 
   const setRoot = useCallback(async (r: string) => {
-    const ok = await invoke<boolean>("check_root", { root: r });
+    // A phone uses the folder its computer uses.
+    const ok = isPhone || await invoke<boolean>("check_root", { root: r });
     if (!ok) return false;
     setEngineRoot(r); setRootState(r); store.set("root", r);
     return true;
@@ -144,7 +147,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!root) return;
     setEngineRoot(root);
-    invoke("check_root", { root }).catch(() => {});
+    if (!isPhone) invoke("check_root", { root }).catch(() => {});
     const before = personRef.current;
     if (before) refresh().catch(() => {});
     reloadPeople().catch(() => {}).finally(() => {
@@ -153,12 +156,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, [root]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Someone's jobs or files changed on disk while a phone was connected, on either side.
+  useEffect(() => {
+    let t = 0;
+    const off = listen<string>("changed", ({ payload }) => {
+      if (payload !== personRef.current) return;
+      clearTimeout(t);
+      t = window.setTimeout(() => refresh().catch(() => {}), 400);
+    });
+    return () => { clearTimeout(t); off.then((f) => f()); };
+  }, [refresh]);
+
+  // On a phone: read again when the computer is back, and use the folder it uses.
+  const computer = usePhone();
+  useEffect(() => { if (isPhone && computer.root && computer.root !== root) setRoot(computer.root); }, [computer.root, root, setRoot]);
+  useEffect(() => (isPhone ? onConnected(() => { refresh().catch(() => {}); reloadPeople().catch(() => {}); }) : undefined), [refresh, reloadPeople]);
+
   const switchPerson = useCallback((id: string) => {
     if (id === personRef.current) return;
     applyPerson(id, true);
   }, [applyPerson]);
 
   const personName = people.find((p) => p.id === person)?.name ?? (person || "Me");
+
+  // Then keep a copy of this person's jobs for later, once the list has settled.
+  useEffect(() => {
+    if (!isPhone || !computer.connected || !fresh) return;
+    const t = setTimeout(() => saveForLater(person, data.applications, (a) => resumeName(personName, a.company, a.role)), 3000);
+    return () => clearTimeout(t);
+  }, [computer.connected, fresh, person, personName, data]);
 
   const value = useMemo<Ctx>(() => ({
     root, setRoot, people, person, personName, switchPerson, reloadPeople, preload,

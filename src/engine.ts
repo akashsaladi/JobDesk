@@ -2,6 +2,9 @@
 // (started by the native side on first use); a reply comes back as an "engine" event.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { isPhone } from "./os";
+import { keep, kept } from "./kept";
+import { isOffline, setStatus } from "./phone";
 
 export type Reply = { status: number; json?: any; text?: string; base64?: string; type?: string };
 export type RunEvent =
@@ -79,6 +82,13 @@ function start() {
   return started;
 }
 
+/** The link to the computer dropped (phone only): nothing sent before will be answered. */
+export function dropPending(why: string) {
+  const all = [...pending.values()];
+  pending.clear();
+  all.forEach((p) => p.reject(new Error(why)));
+}
+
 async function send(person: string, msg: object, onEvent?: (e: RunEvent) => void) {
   await start();
   const id = nextId++;
@@ -94,23 +104,51 @@ async function send(person: string, msg: object, onEvent?: (e: RunEvent) => void
   return { id, done };
 }
 
+// Requests that only read. A phone keeps their answers for when the computer is away.
+const READS = new Set(["read", "list", "files", "versions", "kit-stories", "kit-tests", "kit-plan", "find-list", "find-search"]);
+function onlyReads(m: any) {
+  if (m.route) return m.method === "GET";
+  if (m.lib) return true;
+  const a = m.latex;
+  return !!a && (READS.has(a.action) || (a.action === "mode" && (a.op === "list" || a.op === "read")));
+}
+
+/** Send a request and wait for its one answer. */
+async function ask(person: string, msg: object): Promise<Reply> {
+  const now = async () => (await send(person, msg)).done;
+  if (!isPhone || !onlyReads(msg)) return now();
+  const key = `${person}\n${JSON.stringify(msg)}`;
+  try {
+    const r = await now();
+    if ((r.status ?? 200) < 400) await keep(key, r);
+    return r;
+  } catch (e) {
+    const old = isOffline(e) ? await kept<Reply>(key) : undefined;
+    if (old) return old;
+    throw e;
+  }
+}
+
 type CallOpts = { method?: "GET" | "POST" | "PUT" | "DELETE"; query?: Record<string, string | number | undefined>; body?: unknown; params?: Record<string, string> };
 
 /** Call a career-ops API route for a person and get its JSON. */
 export async function call<T = any>(person: string, route: string, opts: CallOpts = {}): Promise<T> {
-  const { done } = await send(person, { route, method: opts.method ?? "GET", query: opts.query ?? {}, body: opts.body ?? null, params: opts.params ?? {} });
-  const r = await done;
+  // On a phone a status can change without the computer; it is sent when it's back.
+  if (isPhone && route === "status" && opts.method === "POST") return (await setStatus(person, opts.body as never)) as T;
+  return callNow<T>(person, route, opts);
+}
+export async function callNow<T = any>(person: string, route: string, opts: CallOpts = {}): Promise<T> {
+  const r = await ask(person, { route, method: opts.method ?? "GET", query: opts.query ?? {}, body: opts.body ?? null, params: opts.params ?? {} });
   if (r.status >= 400) {
     const msg = r.json?.error ?? r.json?.message ?? r.text ?? `The engine said no (${r.status}).`;
-    throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+    throw Object.assign(new Error(typeof msg === "string" ? msg : JSON.stringify(msg)), { status: r.status });
   }
   return (r.json ?? r.text) as T;
 }
 
 /** Call one of career-ops' read-only library functions. */
 export async function lib<T = any>(person: string, libName: string, fn: string, ...args: unknown[]): Promise<T> {
-  const { done } = await send(person, { lib: libName, fn, args });
-  return (await done).json as T;
+  return (await ask(person, { lib: libName, fn, args })).json as T;
 }
 
 /** Start a long AI run (evaluate, tailor a resume, research...). Events arrive as they happen. */
@@ -146,12 +184,11 @@ export async function latex<T = any>(person: string, args: Record<string, unknow
     cancel: () => invoke("engine_send", { person, root, line: JSON.stringify({ id, cancel: true }) }).catch(() => {}),
   };
 }
-export const latexNow = async <T = any,>(person: string, args: Record<string, unknown>) => (await latex<T>(person, args)).done;
+export const latexNow = async <T = any,>(person: string, args: Record<string, unknown>) => (await ask(person, { latex: args })).json as T;
 
 /** Run one of career-ops' allowlisted scripts with checked input (see engine/scripts.mjs). */
 export async function script<T = any>(person: string, name: string, input: Record<string, unknown> = {}) {
-  const { done } = await send(person, { script: { name, input } });
-  return (await done).json as T;
+  return (await ask(person, { script: { name, input } })).json as T;
 }
 
 export const stopEngine = (person: string) => invoke("engine_stop", { person }).catch(() => {});

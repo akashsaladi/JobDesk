@@ -5,7 +5,7 @@ export const os: OS = /Android/.test(ua) ? "android" : /Mac OS X|Macintosh/.test
 /** Job Desk on a phone: it shows the computer's data and has no engine of its own. */
 export const isPhone = os === "android";
 
-export const trashName = os === "win" ? "Recycle Bin" : "Trash";
+export const trashName = os === "win" ? "Recycle Bin" : isPhone ? "computer's trash" : "Trash";
 export const filesApp = os === "win" ? "Explorer" : os === "mac" ? "Finder" : "the file manager";
 /** The LaTeX that Setup installs. */
 export const latexApp = os === "win" ? "MiKTeX" : os === "mac" ? "BasicTeX" : "TeX Live";
@@ -13,8 +13,8 @@ export const latexUrl = os === "win" ? "https://miktex.org/download" : os === "m
 /** The key held for shortcuts, as printed on the keyboard. */
 export const modKey = os === "mac" ? "⌘" : "Ctrl";
 
-const sep = os === "win" ? "\\" : "/";
-/** A path from folders and a file name, the way this system writes it. */
-export const joinPath = (first: string, ...rest: string[]) => [first.replace(/[\\/]+$/, ""), ...rest].join(sep);
+/** A path from folders and a file name, written the way the first folder is. On a phone
+ *  the folders are the computer's, whichever system that runs. */
+export const joinPath = (first: string, ...rest: string[]) => [first.replace(/[\\/]+$/, ""), ...rest].join(/^[A-Za-z]:|^\\\\/.test(first) ? "\\" : "/");
 /** Engine messages can name a file by its full path. The person needs the message, not the path. */
 export const hidePaths = (msg: string) => msg.replace(/[A-Z]:\\[^\s)]+|(?<![\w:/.])\/(?:Users|home|tmp|var|private|opt|usr|Applications|mnt|media|run)\/[^\s)]+/g, "a file");
