@@ -5,23 +5,24 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Icon } from "../icons";
-import { fail } from "./notify";
+import { fail, ok } from "./notify";
 import type { ReaderDoc } from "./PdfReader";
 import { assetUrl, extOf, KIND_ICON, kindOf, type Kind } from "./viewers/kinds";
 import { canOpenElsewhere, FailBox, isProgram, Loading, openElsewhere, showInFolder } from "./viewers/common";
 import { ImageView } from "./viewers/ImageView";
 import { DocxView, HtmlView, MarkdownView, TableView, TextView } from "./viewers/DocViews";
 import { printImage } from "./viewers/print";
-import { modKey } from "../os";
+import { isPhone, modKey } from "../os";
+import { give } from "../phone";
 import "./viewers.css";
 
 const PdfPane = lazy(() => import("./viewers/pdf"));
 
 export default function PdfReaderView({ doc, onClose }: { doc: ReaderDoc; onClose: () => void }) {
   const kind = kindOf(doc.path);
-  const canPrint = kind === "pdf" || kind === "image";
+  const canPrint = !isPhone && (kind === "pdf" || kind === "image");
   // PDFs and pictures are fully handled here, and the "can't show" page has its own button.
-  const canOpenOut = kind !== "pdf" && kind !== "image" && kind !== "other" && canOpenElsewhere(doc.path);
+  const canOpenOut = !isPhone && kind !== "pdf" && kind !== "image" && kind !== "other" && canOpenElsewhere(doc.path);
   const [printing, setPrinting] = useState(false);
 
   const print = async () => {
@@ -55,8 +56,13 @@ export default function PdfReaderView({ doc, onClose }: { doc: ReaderDoc; onClos
         <span className="pdfr-gap" />
         {canPrint && <button className="btn ghost" onClick={print} disabled={printing} title={`Print (${modKey} + P)`}><Icon name={printing ? "loader" : "print"} size="sm" />{printing ? "Preparing…" : "Print"}</button>}
         {canOpenOut && <button className="btn ghost" onClick={() => openElsewhere(doc.path)} title="Open with the app your computer uses for this file"><Icon name="ext" size="sm" />Open in another app</button>}
-        <button className="btn ghost" onClick={() => showInFolder(doc.path)}><Icon name="folder" size="sm" />Show in folder</button>
-        <button className="btn ghost icon-btn" onClick={onClose} title="Close (Esc)" aria-label="Close"><Icon name="x" size="sm" /></button>
+        {isPhone ? <>
+          <button className="btn ghost" onClick={() => give(doc.path, fullName(doc), true).then(() => ok("Saved", `${fullName(doc)} is in Downloads, in the Job Desk folder.`), (e) => fail("Could not save the file", e))}><Icon name="download" size="sm" />Save</button>
+          <button className="btn ghost" onClick={() => give(doc.path, fullName(doc), false).catch((e) => fail("Could not share the file", e))}><Icon name="send" size="sm" />Share</button>
+        </> : <>
+          <button className="btn ghost" onClick={() => showInFolder(doc.path)}><Icon name="folder" size="sm" />Show in folder</button>
+          <button className="btn ghost icon-btn" onClick={onClose} title="Close (Esc)" aria-label="Close"><Icon name="x" size="sm" /></button>
+        </>}
       </div>
       <div className="pdfr-body">
         <Body key={`${doc.path}|${doc.stamp}`} kind={kind} doc={doc} />
@@ -64,6 +70,13 @@ export default function PdfReaderView({ doc, onClose }: { doc: ReaderDoc; onClos
     </div>
   );
 }
+
+/** The name a saved or shared copy gets: the title, with the file's own extension. */
+const fullName = (d: ReaderDoc) => {
+  const ext = extOf(d.path);
+  const name = d.title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "File";
+  return !ext || name.toLowerCase().endsWith(`.${ext}`) ? name : `${name}.${ext}`;
+};
 
 function Body({ kind, doc }: { kind: Kind; doc: ReaderDoc }) {
   const { path, stamp } = doc;
@@ -114,13 +127,13 @@ function Unsupported({ path }: { path: string }) {
         <b>Job Desk doesn't open {what}.</b>
         <span className="small fv-detail">Job Desk won't run programs or scripts. If you need this file, find it in its folder.</span>
         <div className="fv-actions">
-          <button className="btn" onClick={() => showInFolder(path)}><Icon name="folder" size="sm" />Show in folder</button>
+          <button className="btn pc-only" onClick={() => showInFolder(path)}><Icon name="folder" size="sm" />Show in folder</button>
         </div>
       </div>
     );
   }
-  const canOpen = canOpenElsewhere(path);
-  const detail = OLD_OFFICE[ext] ?? (canOpen ? "You can open it with another app on your computer instead." : "You can find it in its folder and open it from there.");
+  const canOpen = !isPhone && canOpenElsewhere(path);
+  const detail = isPhone ? "Choose Share to open it with another app on this phone." : OLD_OFFICE[ext] ?? (canOpen ? "You can open it with another app on your computer instead." : "You can find it in its folder and open it from there.");
   return (
     <div className="fv-center">
       <Icon name="doc" size="lg" />
@@ -128,7 +141,7 @@ function Unsupported({ path }: { path: string }) {
       <span className="small fv-detail">{detail}</span>
       <div className="fv-actions">
         {canOpen && <button className="btn" onClick={() => openElsewhere(path)}><Icon name="ext" size="sm" />Open with another app</button>}
-        <button className={canOpen ? "btn ghost" : "btn"} onClick={() => showInFolder(path)}><Icon name="folder" size="sm" />Show in folder</button>
+        <button className={`${canOpen ? "btn ghost" : "btn"} pc-only`} onClick={() => showInFolder(path)}><Icon name="folder" size="sm" />Show in folder</button>
       </div>
     </div>
   );

@@ -7,7 +7,10 @@ import { useApp, store, type Page } from "./state";
 import { Avatar, WindowButtons } from "./ui/bits";
 import { Bell, Drawer, Notifications } from "./ui/notify";
 import { useRuns } from "./runs";
-import { modKey, os } from "./os";
+import { onBackButtonPress } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
+import { isPhone, modKey, os } from "./os";
+import { PhoneBar } from "./pages/Phone";
 import { PdfReaderHost, closePdf } from "./ui/PdfReader";
 import { HavelocAuto, useHavelocNeedsYou } from "./haveloc";
 import Home from "./pages/Home";
@@ -53,6 +56,47 @@ export default function App() {
   // Going to another screen closes an open PDF.
   useEffect(() => closePdf(), [page]);
 
+  // The phone's back button: close what is open, then go back, then leave.
+  const onBack = useRef(() => {});
+  onBack.current = () => {
+    if (palette) setPalette(false);
+    else if (document.querySelector(".scrim.on, .drawer.on, .pswitch.on") || (document.querySelector(".pdfr") && !document.querySelector(".pdfr-empty"))) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    else if (document.querySelector(".pdfr")) closePdf();
+    else if (canBack) back();
+    else invoke("phone_leave").catch(() => {});
+  };
+  useEffect(() => {
+    if (!isPhone) return;
+    const l = onBackButtonPress(() => onBack.current());
+    return () => { l.then((x) => x.unregister()).catch(() => {}); };
+  }, []);
+
+  if (isPhone) {
+    return (
+      <div className="window" data-os={os}>
+        <section className="content">
+          <div className="toolbar">
+            {canBack && <button className="tb-btn" aria-label="Back" onClick={back}><Icon name="left" /></button>}
+            <span className="tb-title">{TITLES[page.name]}</span>
+            <div className="drag" />
+            <button className="tb-btn" aria-label="Search" onClick={() => setPalette(true)}><Icon name="find" /></button>
+            <Bell open={drawer} onClick={() => setDrawer((d) => !d)} />
+            <PersonSwitch />
+          </div>
+          <PhoneBar />
+          <main className="main" id="main">
+            <Suspense fallback={<div className="page on"><div className="sk" style={{ height: 120 }} /></div>}><Screen key={person} page={page} /></Suspense>
+          </main>
+          <PdfReaderHost />
+          <Tabs />
+        </section>
+        <Drawer open={drawer} onClose={closeDrawer} />
+        <Notifications />
+        {palette && <Palette onClose={() => setPalette(false)} go={(p) => { setPalette(false); go(p); }} />}
+      </div>
+    );
+  }
+
   if (!root || page.name === "setup") return <><Setup /><Notifications /></>;
 
   return (
@@ -81,6 +125,24 @@ export default function App() {
       <HavelocAuto />
       {palette && <Palette onClose={() => setPalette(false)} go={(p) => { setPalette(false); go(p); }} />}
     </div>
+  );
+}
+
+/** The phone's five tabs, along the bottom. */
+function Tabs() {
+  const { page, go, data } = useApp();
+  const inbox = data.inbox.filter((j) => !j.done).length;
+  const tabs: [Page["name"], string, string, Page["name"][]][] = [
+    ["home", "home", "Home", []], ["find", "find", "Find", []], ["jobs", "list", "Jobs", ["job", "apply"]],
+    ["shelf", "shelf", "Resumes", ["editor"]], ["tools", "grid", "More", ["followups", "prep", "insights", "me", "files", "settings"]],
+  ];
+  return (
+    <nav className="ph-tabs">
+      {tabs.map(([to, icon, label, also]) => {
+        const on = page.name === to || also.includes(page.name);
+        return <button key={to} className={on ? "on" : ""} aria-current={on ? "page" : undefined} onClick={() => go({ name: to } as Page)}><span className="ph-ic"><Icon name={icon} />{to === "find" && inbox > 0 && <b>{inbox > 99 ? "99+" : inbox}</b>}</span>{label}</button>;
+      })}
+    </nav>
   );
 }
 
@@ -154,7 +216,8 @@ export function Appearance() {
       const dark = mode === "dark" || (mode === "auto" && mq.matches);
       document.documentElement.dataset.theme = dark ? "dark" : "";
       // Tint the window glass to match.
-      getCurrentWindow().setTheme(mode === "auto" ? null : mode).catch(() => {});
+      if (isPhone) invoke("phone_bars", { dark }).catch(() => {});
+      else getCurrentWindow().setTheme(mode === "auto" ? null : mode).catch(() => {});
     };
     apply();
     try { localStorage.setItem("jd.appearance", JSON.stringify(mode)); localStorage.setItem("jd.appearance.raw", mode); } catch { /* */ }
@@ -171,7 +234,7 @@ export function Appearance() {
   return (
     <div className="appear" role="radiogroup" aria-label="Appearance">
       <span className="thumb" style={{ transform: `translateX(${order.indexOf(mode) * 36}px)` }} />
-      {([["light", "sun", "Light"], ["dark", "moon", "Dark"], ["auto", "monitor", "Same as computer"]] as const).map(([m, ic, label]) => (
+      {([["light", "sun", "Light"], ["dark", "moon", "Dark"], ["auto", "monitor", isPhone ? "Same as phone" : "Same as computer"]] as const).map(([m, ic, label]) => (
         <button key={m} role="radio" aria-checked={mode === m} aria-label={label} title={label} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>
           <Icon name={ic} size="sm" />
         </button>
@@ -227,7 +290,7 @@ function PersonSwitch() {
   const toggle = () => {
     if (!open) {
       const r = btn.current?.getBoundingClientRect();
-      if (r) setAt({ left: r.left, top: r.bottom + 6 });
+      if (r) setAt({ left: Math.max(8, Math.min(r.left, innerWidth - 300)), top: r.bottom + 6 });
       // Their engines start while the menu is open, so a pick shows fresh jobs sooner.
       people.filter((p) => p.id !== person).slice(0, 3).forEach((p) => preload(p.id));
     }
@@ -291,7 +354,7 @@ function Palette({ onClose, go }: { onClose: () => void; go: (p: Page) => void }
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const items = useMemo(() => {
-    const pages = (Object.keys(TITLES) as Page["name"][]).filter((k) => !["job", "editor", "setup"].includes(k)).map((k) => ({ label: TITLES[k], hint: "Go to", run: () => go({ name: k } as Page) }));
+    const pages = (Object.keys(TITLES) as Page["name"][]).filter((k) => !["job", "apply", "editor", "setup"].includes(k)).map((k) => ({ label: TITLES[k], hint: "Go to", run: () => go({ name: k } as Page) }));
     const jobs = data.applications.map((a) => ({ label: `${a.company}: ${a.role}`, hint: "Job", run: () => go({ name: "job", n: a.n }) }));
     const all = [...pages, ...jobs];
     const s = q.trim().toLowerCase();

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Icon } from "../icons";
 import { colorsFor, initials } from "../state";
+import { isPhone } from "../os";
 
 /** A pop-up. "sheet" slides down from the toolbar (forms); "alert" sits in the middle (yes/no). */
 export function Dialog({ open, onClose, kind = "sheet", wide, children, label }: { open: boolean; onClose: () => void; kind?: "sheet" | "alert"; wide?: boolean; children: ReactNode; label: string }) {
@@ -10,14 +11,15 @@ export function Dialog({ open, onClose, kind = "sheet", wide, children, label }:
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
-    const t = setTimeout(() => box.current?.querySelector<HTMLElement>("input, textarea, select, button.primary, button")?.focus(), 30);
+    // On a phone, focusing a field would bring the keyboard up over the dialog.
+    const t = setTimeout(() => (isPhone ? box.current : box.current?.querySelector<HTMLElement>("input, textarea, select, button.primary, button"))?.focus(), 30);
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", key);
     return () => { clearTimeout(t); window.removeEventListener("keydown", key); prev?.focus?.(); };
   }, [open, onClose]);
   return (
     <div className={`scrim${kind === "sheet" ? " sheet-mode" : ""}${open ? " on" : ""}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`dialog${wide ? " wide" : ""}`} ref={box} role="dialog" aria-modal="true" aria-label={label}>
+      <div className={`dialog${wide ? " wide" : ""}`} ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label}>
         {open && children}
       </div>
     </div>

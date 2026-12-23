@@ -5,7 +5,7 @@ import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Icon } from "../../icons";
 import { fail, plainError } from "../notify";
 import { onPinch } from "../pinch";
-import { modKey } from "../../os";
+import { isPhone, modKey } from "../../os";
 import { extOf } from "./kinds";
 
 export const showInFolder = (path: string) => revealItemInDir(path).catch((e) => fail("Could not show the file", e));
@@ -52,7 +52,7 @@ export function Loading({ what = "file" }: { what?: string }) {
 }
 
 export function FailBox({ path, title, detail }: { path: string; title: string; detail?: string }) {
-  const canOpen = canOpenElsewhere(path);
+  const canOpen = !isPhone && canOpenElsewhere(path);
   return (
     <div className="fv-center">
       <Icon name="alert" size="lg" />
@@ -60,7 +60,7 @@ export function FailBox({ path, title, detail }: { path: string; title: string; 
       {detail && <span className="small fv-detail">{detail}</span>}
       <div className="fv-actions">
         {canOpen && <button className="btn" onClick={() => openElsewhere(path)}><Icon name="ext" size="sm" />Open with another app</button>}
-        <button className={canOpen ? "btn ghost" : "btn"} onClick={() => showInFolder(path)}><Icon name="folder" size="sm" />Show in folder</button>
+        <button className={`${canOpen ? "btn ghost" : "btn"} pc-only`} onClick={() => showInFolder(path)}><Icon name="folder" size="sm" />Show in folder</button>
       </div>
     </div>
   );
