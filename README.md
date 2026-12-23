@@ -164,6 +164,7 @@ In **Find jobs**, star a posting to shortlist it. Select **Check all shortlisted
 | `npm run engine:update` | Brings in the newest career-ops changes (see [docs/ENGINE.md](docs/ENGINE.md)) |
 | `npm run release` | Builds the installer |
 | `node scripts/smoke-engine.mjs` | Tests the bundled engine with a throwaway profile |
+| `node scripts/test-screens.mjs` | Tests finding jobs and the AI account screen in a hidden browser |
 
 Shortcuts in the app (on a Mac, use `⌘` in place of `Ctrl`):
 

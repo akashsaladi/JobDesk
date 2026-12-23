@@ -45,6 +45,8 @@ jobs:
         run: npm ci --no-audit --no-fund && npm run build
       - name: Changes made on a phone without the computer
         run: node scripts/test-phone-queue.mjs
+      - name: Finding jobs and the AI account
+        run: node scripts/test-screens.mjs
       - name: Linux libraries
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev
       - name: Native code
