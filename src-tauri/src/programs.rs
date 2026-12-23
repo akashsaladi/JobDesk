@@ -53,8 +53,10 @@ pub fn search_dirs() -> Vec<PathBuf> {
             more.extend(subfolders(&year.join("bin")));
         }
     }
+    // Folders that aren't there yet stay in: the engine keeps this list while it runs, and
+    // LaTeX may be installed in the meantime.
     for d in more {
-        if d.is_dir() && !dirs.contains(&d) {
+        if !dirs.contains(&d) {
             dirs.push(d);
         }
     }
