@@ -10,6 +10,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.view.View
 import android.webkit.MimeTypeMap
+import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import app.tauri.annotation.Command
@@ -18,6 +19,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.Plugin
 import java.io.File
+import kotlin.concurrent.thread
 
 @InvokeArg
 class FileArgs {
@@ -38,7 +40,8 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
   /** Opens Android's share sheet: mail, chats, Drive, print. */
   @Command
-  fun share(invoke: Invoke) {
+  fun share(invoke: Invoke) = thread {
+    // Copying a big file would freeze the screen, so it has a thread of its own.
     try {
       val a = invoke.parseArgs(FileArgs::class.java)
       // Shared under its real name, from a folder that only holds the last file shared.
@@ -61,8 +64,12 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   /** Puts a copy in Downloads, where a job site's "choose file" button can find it. */
   @Command
   fun save(invoke: Invoke) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) share(invoke) else thread { toDownloads(invoke) }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.Q)
+  private fun toDownloads(invoke: Invoke) {
     try {
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return share(invoke)
       val a = invoke.parseArgs(FileArgs::class.java)
       val files = activity.contentResolver
       val row = ContentValues().apply {
