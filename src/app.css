@@ -72,3 +72,13 @@ html, body { background: transparent !important; }
 .qr-box { display: grid; place-items: center; min-height: 260px; }
 .qr { width: 260px; height: 260px; border-radius: 10px; box-shadow: 0 0 0 1px var(--hair); }
 .prep-guides { display: grid; grid-template-columns: 220px 1fr; gap: 18px; }
+
+/* Job page: what the resume on screen is, and what can be done with it */
+.co-end { white-space: nowrap; } .co-end .link-btn { white-space: normal; text-align: left; }
+.res-head { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 12px; }
+.res-what { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.res-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.res-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); font-size: var(--t-small); }
+.res-note > .ic { color: var(--warn); }
+.res-note > span { flex: 1 1 240px; min-width: 0; }
+.res-sent { margin: 0 0 12px; }

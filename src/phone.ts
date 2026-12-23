@@ -3,9 +3,10 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { callNow, dropPending, lib, latexNow, type TexFile } from "./engine";
+import { callNow, dropPending, lib, latexNow } from "./engine";
 import { dropKept, keep, kept } from "./kept";
 import { isPhone, joinPath } from "./os";
+import { resumeFor, shelfOf, type Resumes } from "./resumes";
 
 /** How every "the computer can't be reached" message starts (sync/client.rs says the same). */
 export const OFFLINE = "Not connected to your computer.";
@@ -131,7 +132,7 @@ function saveWaiting(waiting: Waiting[]) {
 /** For steps that go on even when the phone's storage is full. */
 const saveSoon = (waiting: Waiting[]) => saveWaiting(waiting).catch(() => {});
 const same = (a: { person: string; n: string }, b: { person: string; n: string }) => a.person === b.person && a.n === b.n;
-type Row = { n: string; company: string; role: string; status: string; report: string };
+type Row = { n: string; company: string; role: string; status: string; report: string; pdf?: string };
 
 /** A job's status as this phone last set it, until the computer has it too. */
 export function withWaiting<T extends Row>(person: string, rows: T[]): T[] {
@@ -261,31 +262,30 @@ const soft = <T,>(p: Promise<T>) => p.catch((e) => { if (isOffline(e)) throw e; 
 let saving: string | null = null;
 /** Read a person's jobs, reports and resumes once, so they open without the computer.
  *  Only what changed since the last time is read again. */
-export async function saveForLater(person: string, rows: Row[], resumeOf: (r: Row) => string) {
+export async function saveForLater(person: string, name: string, rows: Row[]) {
   if (!state.connected || saving !== null) return;
   saving = person;
   set({ saving: true });
   // Someone else is on screen, or the link is gone: stop here, the next time goes on.
   const on = () => state.connected && disk.get("person", "") === person;
   try {
-    const [docs, tex] = await Promise.all([soft(callNow<Doc[]>(person, "documents")), soft(latexNow<TexFile[]>(person, { action: "list" })), soft(callNow(person, "followups"))]);
+    const [docs, resumes] = await Promise.all([soft(callNow<Doc[]>(person, "documents")), soft(latexNow<Resumes>(person, { action: "resumes" })), soft(callNow(person, "followups"))]);
     const out = joinPath(state.root ?? "", ...(person ? ["people", person] : []), "output");
-    const pdfs = new Set([...(tex ?? []).map((t) => t.pdf), ...(docs ?? []).filter((d) => d.kind !== "cv").map((d) => joinPath(out, d.filename))].filter((p): p is string => !!p));
+    // The PDFs the shelf and the job pages open. First drafts that were replaced stay behind.
+    const pdfs = new Set([...(resumes ? shelfOf(resumes, rows, name).groups.flatMap((g) => g.items.map((i) => i.pdf)) : []), ...(docs ?? []).filter((d) => d.kind !== "cv").map((d) => joinPath(out, d.filename))].filter((p): p is string => !!p));
     for (const r of [...rows].reverse()) {
       if (!on()) return;
       const rn = /\[(\d+)\]/.exec(r.report || "")?.[1];
       if (!rn) continue;
-      const name = resumeOf(r);
-      const mark = JSON.stringify([r, tex?.find((t) => t.name === name)?.mtime]);
+      const resume = resumes && resumeFor(resumes, r, name);
+      const mark = JSON.stringify([r, resume?.name, resume?.mtime]);
       const key = `mark\n${person}\n${r.n}`;
       if ((await kept<string>(key)) === mark) continue;
       const report = await soft(lib<{ content: string } | null>(person, "career-ops", "readReport", rn));
       if (report) await soft(lib(person, "report-header", "readReport", report.content));
-      const pdf = await soft(lib<{ status: string; path?: string }>(person, "career-ops", "pdfPathStatusForReport", rn));
-      await soft(latexNow(person, { action: "read", name }));
       // Reads made after the link dropped come from the copy already here: not a new one.
       if (!on()) return;
-      if (pdf?.status === "found" && pdf.path) await soft(copyOf(person, pdf.path));
+      if (resume?.pdf) await soft(copyOf(person, resume.pdf));
       if (!on()) return;
       await keep(key, mark);
     }

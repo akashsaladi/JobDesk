@@ -8,6 +8,24 @@
 .del-files { list-style: none; margin: -6px 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--subtle); text-align: left; font-size: var(--t-small); }
 .del-files li { display: flex; align-items: center; gap: 6px; padding: 2px 0; overflow-wrap: anywhere; }
 .del-files li .ic { flex: none; color: var(--muted); }
+.del-files li .hint { flex: none; }
+.del-name { overflow-wrap: anywhere; }
 .btn.primary.del-go { background: var(--bad); box-shadow: 0 0 0 1px var(--bad); color: #fff; }
 .btn.primary.del-go:hover { background: color-mix(in srgb, var(--bad) 88%, #000); }
 .btn.primary.del-go:disabled { opacity: .7; cursor: progress; }
+
+/* What each card says about its resume, and the line under the shelf */
+.doc .meta .s { overflow-wrap: anywhere; }
+.doc .meta .s + .s { margin-top: 2px; }
+.shelf-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin-top: 6px; }
+.shelf-acts .shelf-del { order: 1; }
+.shelf-acts .wide { order: 2; flex-basis: 100%; text-align: left; }
+.shelf-gone { margin: -8px 6px 0; }
+.del-sent { color: var(--text); }
+
+/* Resumes that were put away, under the others */
+.shelf-away { margin-top: 34px; }
+.shelf-away h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.shelf-away > .small { margin: 2px 0 24px; }
+.shelf-away .sheet { opacity: .72; transition: opacity .2s, transform .3s var(--spring), box-shadow .3s; } .shelf-away .doc:hover .sheet { opacity: 1; }
+.shelf-count { font-size: 12px; font-weight: 650; line-height: 20px; min-width: 20px; padding: 0 6px; border-radius: 10px; text-align: center; color: var(--muted); background: var(--neutral-soft); }

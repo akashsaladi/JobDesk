@@ -32,7 +32,12 @@ export function cliId() { return store.get("cli", "claude"); }
  *  "Try again" would pay for the same work twice. */
 const goesOn = (what: string) => notify({ type: "info", title: "The connection dropped", desc: `${what}: if it had started, it carries on on your computer and shows up here when it's done.`, dur: 12000 });
 
-export function startRun(o: { person: string; kind: RunKind; input: string; label: string; extra?: Record<string, unknown>; onDone?: (r: Run) => void; actions?: (r: Run) => NoteAction[] }) {
+export function startRun(o: {
+  person: string; kind: RunKind; input: string; label: string; extra?: Record<string, unknown>;
+  onDone?: (r: Run) => void; actions?: (r: Run) => NoteAction[];
+  /** Asked when the run failed: a way to go on without paying for the AI's part again. */
+  rescue?: () => Promise<NoteAction | null>;
+}) {
   const id = seq++;
   const r: Run = { id, person: o.person, kind: o.kind, input: o.input, label: o.label, state: "running", step: "Starting…", log: "", started: Date.now() };
   runs = [r, ...runs].slice(0, 40); emit();
@@ -62,7 +67,7 @@ export function startRun(o: { person: string; kind: RunKind; input: string; labe
       return done;
     })
     .catch((e) => patch(id, { error: e instanceof Error ? e.message : String(e) }))
-    .finally(() => {
+    .finally(async () => {
       clearInterval(tick);
       note.close();
       const fin = runs.find((x) => x.id === id)!;
@@ -75,9 +80,10 @@ export function startRun(o: { person: string; kind: RunKind; input: string; labe
       } else if (state === "failed" && isOffline(done.error ?? "")) {
         goesOn(`${VERB[o.kind]} ${o.label}`);
       } else if (state === "failed") {
+        const saved = await o.rescue?.().catch(() => null);
         notify({
           type: "error", title: `${failTitle(o.kind)} ${o.label}`, desc: plain(done.error),
-          actions: [{ label: "Try again", primary: true, run: () => startRun(o) }, ...(o.actions?.(done).filter((a) => a.label === "Show the log") ?? [])],
+          actions: [...(saved ? [saved] : []), { label: "Try again", primary: !saved, run: () => startRun(o) }, ...(o.actions?.(done).filter((a) => a.label === "Show the log") ?? [])],
         });
       } else {
         notify({ type: "info", title: "Stopped", desc: `${VERB[o.kind]} ${o.label} was stopped.` });

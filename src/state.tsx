@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { call, getRoot, setRoot as setEngineRoot } from "./engine";
 import { isPhone, joinPath } from "./os";
 import { onConnected, saveForLater, usePhone, withWaiting } from "./phone";
+export { fileSafe, hasPdf, reportNum, resumeName } from "./resumes";
 
 export type Application = {
   n: string; date: string; company: string; role: string; location?: string; score: string; status: string;
@@ -182,7 +183,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Then keep a copy of this person's jobs for later, once the list has settled.
   useEffect(() => {
     if (!isPhone || !computer.connected || !fresh) return;
-    const t = setTimeout(() => saveForLater(person, data.applications, (a) => resumeName(personName, a.company, a.role)), 3000);
+    const t = setTimeout(() => saveForLater(person, personName, data.applications), 3000);
     return () => clearTimeout(t);
   }, [computer.connected, fresh, person, personName, data]);
 
@@ -197,15 +198,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 /* Small helpers used by many screens */
 export const scoreOf = (s: string) => { const m = /([\d.]+)\s*\/\s*5/.exec(s || ""); return m ? Number(m[1]) : null; };
 export const initials = (n: string) => n.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
-export const reportNum = (a: Application) => /\[(\d+)\]/.exec(a.report || "")?.[1] ?? null;
-export const hasPdf = (a: Application) => /✅/.test(a.pdf || "");
 const PALETTE = [["#1E5F74", "#4FA3B8"], ["#7A4FB8", "#B48CE6"], ["#B8602E", "#E8A06A"], ["#2E7D4F", "#6CC28F"], ["#B03A5B", "#E57C98"], ["#3A5FB0", "#7C9BE5"]];
 export function colorsFor(id: string) {
   let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return PALETTE[h % PALETTE.length];
 }
-export const fileSafe = (s: string) => s.normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "_");
 /** A person's data folder, the same rule the native side uses when it starts their engine. */
 export const dataRootOf = (root: string, person: string) => (person ? joinPath(root, "people", person) : root);
-/** The tailored-resume file name for a job: Full_Name_Company_Role_Resume. */
-export const resumeName = (personName: string, company: string, role: string) => fileSafe(`${personName} ${company} ${role} Resume`).slice(0, 110);

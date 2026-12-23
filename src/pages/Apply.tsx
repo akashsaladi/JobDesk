@@ -94,7 +94,7 @@ function Start({ ready, url, onStart, onSite }: { ready: { ready: boolean; why?:
           <li><Icon name="ext" size="sm" className="ic" /><span>Job Desk opens their real application form in a browser window.</span></li>
           <li><Icon name="zap" size="sm" className="ic" /><span>AI drafts an answer for each question from your resume and profile. Questions about visas, salary, background or personal details, and essay questions you haven't saved an answer for, are left for you.</span></li>
           <li><Icon name="pen" size="sm" className="ic" /><span>You check and change the answers here.</span></li>
-          <li><Icon name="check-c" size="sm" className="ic" /><span>Job Desk types them into the form, attaches your tailored resume and shows you the window.</span></li>
+          <li><Icon name="check-c" size="sm" className="ic" /><span>Job Desk types them into the form, attaches the resume this job uses and shows you the window.</span></li>
           <li><Icon name="shield" size="sm" className="ic" /><span>Signing in, cookie and consent boxes, any "I'm not a robot" check and the Submit button are always yours.</span></li>
         </ul>
         {ready && !ready.ready && (
@@ -114,7 +114,7 @@ function Start({ ready, url, onStart, onSite }: { ready: { ready: boolean; why?:
       </div>
       <div className="card">
         <h2>Good to know</h2>
-        <p className="small">Make your tailored resume first: Job Desk attaches it to the form. Without one, attach a resume yourself in the window.</p>
+        <p className="small">Make a resume for this job first, or pick one you have, on the job's page. Job Desk attaches it to the form. Without one, attach a resume yourself in the window.</p>
         <p className="small">You can use the rest of Job Desk while the form is open. Come back here from the job's page.</p>
       </div>
     </div>
@@ -220,7 +220,7 @@ function Left({ ap }: { ap: ApplyState }) {
   const ok = ap.steps.filter((s) => s.ok).length;
   return <>
     <h2 style={{ marginTop: 0 }}>The form is filled. The rest is yours.</h2>
-    <p className="small" style={{ marginTop: 0 }}>Job Desk filled {ok} of {ap.steps.length} answers{ap.cvAttached ? " and attached your tailored resume" : ""}, and brought the browser window to the front. Finish there:</p>
+    <p className="small" style={{ marginTop: 0 }}>Job Desk filled {ok} of {ap.steps.length} answers{ap.cvAttached ? " and attached your resume" : ""}, and brought the browser window to the front. Finish there:</p>
     {ap.note && <Note kind="info">{ap.note}</Note>}
     <ol className="apply-left">
       <li><b>Sign in</b> if the site asks you to. Job Desk never types passwords.</li>
@@ -228,7 +228,7 @@ function Left({ ap }: { ap: ApplyState }) {
       {boxes.length > 0 && <li><b>Tick the boxes yourself</b> where they apply{consent.length ? ", including the consent ones" : ""}: {boxes.map((f) => clean(f.label)).join("; ")}.</li>}
       <li>{has("captcha-present") ? <b>Solve the "I'm not a robot" check.</b> : <b>Solve any "I'm not a robot" check</b>} if one shows.</li>
       {(empty.length > 0 || blanks.length > 0) && <li><b>Fill what's still empty:</b> {[...new Set([...empty, ...blanks.map((f) => clean(f.label))])].slice(0, 8).join("; ")}.</li>}
-      {files.length > 0 && <li><b>Attach</b> {files.map((f) => clean(f.label)).join(", ")} yourself{!ap.cvAttached && files.some((f) => /resume|cv/i.test(f.label)) ? ". No tailored resume was found for this job" : ""}.</li>}
+      {files.length > 0 && <li><b>Attach</b> {files.map((f) => clean(f.label)).join(", ")} yourself{!ap.cvAttached && files.some((f) => /resume|cv/i.test(f.label)) ? ". No resume was found for this job" : ""}.</li>}
       {has("multi-step") && <li><b>More pages:</b> after you press Continue in the window, press "Read the next page" here and Job Desk fills that page too.</li>}
       <li><b>Read every answer once more, then press Submit</b> in the window. Come back and press "I submitted it".</li>
     </ol>
@@ -244,7 +244,7 @@ function FieldRow({ f, ap }: { f: ApplyField; ap: ApplyState }) {
   const label = <span className="fld-label">{clean(f.label) || "Unnamed field"}{f.required && <span className="req" aria-hidden> *</span>}</span>;
   if (f.type === "file") {
     const resume = /resume|cv|curriculum/i.test(f.label);
-    return <div className="fld apply-fld">{label}<div className="apply-fixed"><Icon name="doc" size="sm" />{resume && ap.cvAttached ? "Your tailored resume is attached here." : "Attach this yourself in the window."}</div></div>;
+    return <div className="fld apply-fld">{label}<div className="apply-fixed"><Icon name="doc" size="sm" />{resume && ap.cvAttached ? "This job's resume is attached here." : "Attach this yourself in the window."}</div></div>;
   }
   if (leftForYou(f)) return <div className="fld apply-fld">{label}<div className="apply-fixed"><Icon name="shield" size="sm" />{isConsent(f) ? "A consent box: you tick it yourself in the window." : "You tick this yourself in the window, if it applies."}</div></div>;
   const change = (x: string) => setAnswer(ap.key, f.id, x);

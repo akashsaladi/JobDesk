@@ -12,6 +12,9 @@ import { notify, fail } from "../ui/notify";
 import { HavelocAdvanced } from "../haveloc";
 import { PhoneCard } from "../ui/PhoneCard";
 import { AiAccount } from "../ui/AiAccount";
+import { TemplateDialog } from "../ui/TemplateDialog";
+import { readTemplates, saveDefault } from "../resume-work";
+import type { Templates } from "../resumes";
 import { PhoneSettings } from "./Phone";
 
 type Cli = { id: string; name: string; installed: boolean; path?: string };
@@ -27,7 +30,8 @@ function ComputerSettings() {
   const [tex, setTex] = useState<string | null | undefined>(undefined);
   const [ver, setVer] = useState("");
   const [engineVer, setEngineVer] = useState("");
-  const [autoPdf, setAutoPdf] = useState<boolean>(() => store.get("autoPdf", true));
+  const [templates, setTemplates] = useState<Templates | null>(null);
+  const [choosing, setChoosing] = useState(false);
 
   useEffect(() => {
     // The AI tools check takes a few seconds, so it runs only on this screen.
@@ -35,7 +39,9 @@ function ComputerSettings() {
     call<{ version: string; coreVersion: string }>(person, "version").then((r) => setEngineVer(r.coreVersion)).catch(() => {});
     invoke<{ pdflatex: string | null }>("find_tools").then((t) => setTex(t.pdflatex));
     getVersion().then(setVer);
+    readTemplates(person).then(setTemplates, () => {});
   }, [person]);
+  const template = templates?.templates.find((t) => t.id === templates.default);
 
   const changeRoot = async () => {
     const dir = await open({ directory: true, title: "Choose your career-ops folder" });
@@ -66,10 +72,10 @@ function ComputerSettings() {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <h2>Resumes</h2>
+        <div className="setting"><div><b>Resume template</b><span className="small">{template ? `${template.name} (${template.type}). ` : ""}New resumes start with it. You can pick another each time you make one.</span></div>
+          <button className="btn" onClick={() => setChoosing(true)}>Change</button></div>
         <div className="setting"><div><b>LaTeX engine</b><span className="small">{tex === undefined ? "Checking…" : tex ? `pdfLaTeX, the same engine Overleaf uses, with no time limit · ${tex}` : `Not installed. Install ${latexApp} (free) to make LaTeX resumes.`}</span></div>
           {tex === null && <button className="btn" onClick={() => openUrl(latexUrl)}>Get {latexApp}</button>}</div>
-        <div className="setting"><div><b>Make the PDF automatically</b><span className="small">After the AI writes a tailored resume, compile it and save the PDF.</span></div>
-          <button className={`toggle${autoPdf ? "" : " off"}`} aria-pressed={autoPdf} onClick={() => { setAutoPdf(!autoPdf); store.set("autoPdf", !autoPdf); }} /></div>
         <div className="setting"><div><b>PDF file names</b><span className="small">Main resume: <code>Full Name.pdf</code> · For a job: <code>Full_Name_Company_Role_Resume.pdf</code></span></div></div>
       </div>
 
@@ -77,6 +83,12 @@ function ComputerSettings() {
         <h2>Engine</h2>
         <div className="setting"><div><b>career-ops folder</b><span className="small" style={{ overflowWrap: "anywhere" }}>{root}{engineVer ? ` · version ${engineVer}` : ""}</span></div><button className="btn" onClick={changeRoot}>Change</button></div>
       </div>
+
+      <TemplateDialog open={choosing} onClose={() => setChoosing(false)} mode="default" onTemplate={async (t) => {
+        setChoosing(false);
+        try { setTemplates(await saveDefault(person, t.id)); notify({ type: "ok", title: `New resumes use ${t.name}` }); }
+        catch (e) { fail("Could not change the template", e); }
+      }} />
 
       <PhoneCard />
 

@@ -1,6 +1,6 @@
 // Resume editor: LaTeX on the left, the compiled PDF on the right, like Overleaf,
 // but compiled on this computer with pdfLaTeX and no time limit.
-// Opened with a file (a .tex on the shelf) or a job (its tailored resume, turned into LaTeX).
+// Opened with a file (a .tex on the shelf) or a job (the resume that job uses).
 //
 // pdfLaTeX's errors and warnings are marked on their lines. It compiles by itself a
 // moment after you stop typing (this can be switched off), keeps the last good PDF when
@@ -17,8 +17,10 @@ import { StreamLanguage } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { setDiagnostics, lintGutter, type Diagnostic } from "@codemirror/lint";
 import { useApp, resumeName, reportNum } from "../state";
-import { call, latex, latexNow, type TexResult, type TexProblem, type TexVersion, type SyncSpot } from "../engine";
+import { latex, latexNow, type TexResult, type TexProblem, type TexVersion, type SyncSpot } from "../engine";
 import { cliId, task } from "../runs";
+import { madeForJob, ownResume, reportKey, resumeFor, type Resumes } from "../resumes";
+import { readResumes, readTemplates } from "../resume-work";
 import { Icon } from "../icons";
 import { notify, fail, info } from "../ui/notify";
 import { ProgressRing, useEstimatedProgress } from "../ui/ProgressRing";
@@ -32,7 +34,6 @@ const lastCompileMs = () => Number(localStorage.getItem(COMPILE_MS_KEY)) || 8000
 const AUTO_KEY = "jobdesk.autoCompile";
 const AUTO_DELAY_MS = 1500;
 
-type Doc = { filename: string; kind: string; reportId?: string };
 const theme = EditorView.theme({
   "&": { height: "100%", fontSize: "13px", background: "var(--surface)", color: "var(--text)" },
   ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.7" },
@@ -96,8 +97,19 @@ function problemRange(doc: Text, p: TexProblem) {
 export default function Editor({ file, n }: { file?: string; n?: string }) {
   const { person, personName, data, go } = useApp();
   const app = n ? data.applications.find((a) => a.n === n) : undefined;
-  const name = file ?? (app ? resumeName(personName, app.company, app.role) : personName);
-  const label = app ? `${app.role} · ${app.company}` : name === personName ? "Main resume" : name;
+  // Undefined until the list of resumes is in: a job's resume can have any name.
+  const [resumes, setResumes] = useState<Resumes | null | undefined>(undefined);
+  const name = file ?? (!app ? personName : resumes === undefined ? "" : (resumes && resumeFor(resumes, app, personName)?.name) ?? resumeName(personName, app.company, app.role));
+  const isMain = name === personName;
+  const item = resumes?.items.find((i) => i.name === name);
+  // The job this resume was made for, and the jobs that use it.
+  const uses = resumes ? data.applications.filter((a) => ownResume(resumes, a, personName)?.name === name) : [];
+  const job = item && !isMain ? uses.find((a) => madeForJob(item, a, personName)) : undefined;
+  const label = isMain ? "Main resume" : app ? `${app.role} · ${app.company}` : job ? `${job.role} · ${job.company}` : name;
+  // What it can be made again from: the profile, or the words kept for the job.
+  const canRebuild = isMain || (!!job && !!resumes?.jobs[reportKey(job) ?? ""]?.content);
+  // An older resume still has the web page it was printed from: the AI checks a fix against it.
+  const html = item?.html ?? (job && resumes?.items.find((i) => i.html && i.reports.some((r) => String(Number(r)) === reportKey(job)))?.html);
 
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -108,7 +120,6 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   const [busy, setBusy] = useState(false);
   const [busyAuto, setBusyAuto] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [source, setSource] = useState<{ kind: "cv" } | { kind: "html"; file: string }>({ kind: "cv" });
   const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) !== "0");
   const [mark, setMark] = useState<PdfMark | null>(null);
   // Whether the PDF on screen came with SyncTeX data. A failed compile leaves both as they were.
@@ -131,17 +142,11 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   // Problems from a rebuild that replaced the whole text, shown once the editor is rebuilt.
   const pendingProblems = useRef<TexResult | null>(null);
 
-  // The tailored resume career-ops already made (and fact-checked) for this job, if any.
-  useEffect(() => {
-    if (!app) return;
-    const rn = /\[(\d+)\]/.exec(app.report)?.[1];
-    call<Doc[]>(person, "documents").then((docs) => {
-      const d = docs.find((x) => x.kind === "cv" && x.reportId === rn);
-      if (d) setSource({ kind: "html", file: `output/${d.filename.replace(/\.pdf$/i, ".html")}` });
-    }).catch(() => {});
-  }, [app?.n, person]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reread = () => readResumes(person).then(setResumes, () => setResumes((r) => r ?? null));
+  useEffect(() => { reread(); }, [person]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (!name) return;
     setContent(undefined); setRes(null); setMark(null); setLinked(null); setVersions(null); setHistOpen(false); setProblemsOpen(false);
     latexNow<{ content: string | null; pdf: string | null }>(person, { action: "read", name })
       .then((r) => { setContent(r.content); setPdf(r.pdf); setStamp(Date.now()); })
@@ -188,7 +193,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
       showProblems(r);
       if (!r.ok && !isAuto) {
         setProblemsOpen(true);
-        notify({ type: "error", title: r.factBlocked ? "The fact check stopped this resume" : "pdfLaTeX found a problem", desc: r.errors[0] ? `${r.errors[0].line ? `Line ${r.errors[0].line}: ` : ""}${r.errors[0].msg}` : "See the log below.", actions: [fixAction(r)] });
+        notify({ type: "error", title: r.factBlocked ? "The fact check stopped this resume" : "pdfLaTeX found a problem", desc: r.errors[0] ? `${r.errors[0].line ? `Line ${r.errors[0].line}: ` : ""}${r.errors[0].msg}` : "See the log below.", actions: fixAction(r) });
       }
     } catch (e) { if (!isAuto) fail("Could not compile", e); }
     finally {
@@ -279,37 +284,51 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
     if (r.ok) { setPdf(r.pdf); setStamp(Date.now()); setLinked(r.synctex ?? null); }
   };
 
-  // What fixes a failed compile: the main resume and a job's resume are rebuilt from their
-  // content by code (always valid LaTeX, facts from your resume); anything else goes to the AI.
-  const rebuildJob = () => n && task<TexResult>({
-    title: `Rebuilding ${name}.pdf`, typical: 20, failTitle: "Could not rebuild the resume",
-    work: async () => { const h = await latex<TexResult>(person, { action: "tailored", report: reportNum(app!), name }); return h.done; },
-    done: (r) => { took(r); if (r.ok) return { title: `${name}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.` }; return null; },
-  });
-  const fixAction = (r: TexResult) =>
-    source.kind === "cv" ? { label: "Rebuild from my resume", primary: true, run: () => aiWrite() }
-    : app && r.factBlocked ? { label: "Rebuild from the job's content", primary: true, run: () => rebuildJob() }
-    : { label: "Let the AI fix it", primary: true, run: () => aiWrite(r) };
-
-  const aiWrite = (fix?: TexResult) => task({
-    title: fix ? "Fixing the LaTeX" : source.kind === "html" ? `Converting ${name} to LaTeX` : `Writing ${name}.tex`, typical: fix || source.kind !== "html" ? 120 : 20,
-    failTitle: fix ? "Could not fix the LaTeX" : "Could not write the LaTeX",
+  // What fixes a failed compile: the main resume and a job's resume are made again from
+  // their content by code (always valid LaTeX, facts from your resume). An older one with no
+  // content kept goes to the AI.
+  const rebuild = () => task<TexResult>({
+    title: `Making ${name}.pdf again`, typical: isMain ? 120 : 20, failTitle: "Could not make the resume again",
     work: async (step, onCancel) => {
-      const prev = view.current?.state.doc.toString();
+      // It keeps its template. One from before templates could be chosen has the Classic one.
+      const now = (resumes ?? await readResumes(person)).items.find((i) => i.name === name);
+      let template = now?.type === "LaTeX" ? now.template ?? "classic" : undefined;
+      if (!template) {
+        const t = await readTemplates(person);
+        template = (t.templates.find((x) => x.id === t.default && x.type === "LaTeX") ?? t.templates.find((x) => x.type === "LaTeX"))?.id;
+      }
+      const h = await latex<TexResult>(person, isMain ? { action: "write", source: { kind: "cv", cli: cliId() }, name, template }
+        : { action: "tailored", report: reportNum(job!), name, template }, (e) => { if (e.type === "status") step(e.label); });
+      onCancel(h.cancel);
+      return h.done;
+    },
+    done: finished,
+  });
+  const aiFix = (fix: TexResult) => task<TexResult>({
+    title: "Fixing the LaTeX", typical: 120, failTitle: "Could not fix the LaTeX",
+    work: async (step, onCancel) => {
+      const errors = fix.errors.map((e) => `${e.line ? `line ${e.line}: ` : ""}${e.msg}`).join("\n") || fix.log.slice(-2000);
       const h = await latex<TexResult>(person, {
-        action: "write", name, source: { ...source, cli: cliId() },
-        fix: fix && prev ? { tex: prev, errors: fix.errors.map((e) => `${e.line ? `line ${e.line}: ` : ""}${e.msg}`).join("\n") || fix.log.slice(-2000) } : undefined,
+        action: "write", name, source: { kind: "html", file: html, cli: cliId() }, fix: { tex: view.current?.state.doc.toString() ?? "", errors },
       }, (e) => { if (e.type === "status") step(e.label); });
       onCancel(h.cancel);
       return h.done;
     },
-    done: (r) => {
-      took(r);
-      if (r.ok) return { title: `${name}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`, actions: [{ label: "Open PDF", primary: true, run: () => r.pdf && openPdf(r.pdf, `${name}.pdf`) }] };
-      notify({ type: "error", title: "The LaTeX still has a problem", desc: r.errors[0]?.msg, actions: [fixAction(r)] });
-      return null;
-    },
+    done: finished,
   });
+  function finished(r: TexResult) {
+    // One in the archive is never replaced: the new one has a name of its own, so open that.
+    if (file && r.name && r.name !== name) go({ name: "editor", file: r.name });
+    else took(r);
+    reread();
+    if (r.ok) return { title: `${r.name || name}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`, actions: [{ label: "Open PDF", primary: true, run: () => r.pdf && openPdf(r.pdf, `${r.name || name}.pdf`) }] };
+    notify({ type: "error", title: "The LaTeX still has a problem", desc: r.errors[0]?.msg, actions: fixAction(r) });
+    return null;
+  }
+  const fixAction = (r: TexResult) =>
+    canRebuild && (isMain || r.factBlocked || !html) ? [{ label: isMain ? "Rebuild from my resume" : "Rebuild from the job's content", primary: true, run: () => rebuild() }]
+    : html ? [{ label: "Let the AI fix it", primary: true, run: () => aiFix(r) }]
+    : [];
 
   /* ----- History ----- */
   // Escape or a click elsewhere closes the History panel.
@@ -375,7 +394,8 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
         <button className="btn ghost" onClick={() => go({ name: "shelf" })}><Icon name="left" size="sm" />Shelf</button>
         <b style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</b>
         <div style={{ flex: 1 }} />
-        {content != null && <button className="btn ghost" onClick={() => aiWrite()} title="Have the AI rewrite this file from your resume" aria-label="Rewrite with AI"><Icon name="zap" size="sm" /><span className="lbl">Rewrite with AI</span></button>}
+        {content != null && canRebuild && <button className="btn ghost" onClick={() => rebuild()} aria-label="Rebuild"
+          title={isMain ? "Make it again from your profile, in the same template. Edits made here are not kept." : "Lay the job's words out again in the same template, with no AI. Edits made here are not kept."}><Icon name="refresh" size="sm" /><span className="lbl">Rebuild</span></button>}
         {content != null && (
           <div className="ed-hist-wrap">
             <button className="btn ghost" onClick={toggleHistory} aria-expanded={histOpen} title="Versions saved by earlier compiles" aria-label="History"><Icon name="history" size="sm" /><span className="lbl">History</span></button>
@@ -426,12 +446,15 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
             content === null ? (
               <div className="empty-state" style={{ padding: 40 }}>
                 <div className="badge b-brand"><Icon name="code" size="lg" /></div>
-                <h2>No LaTeX file yet</h2>
-                <p className="small" style={{ maxWidth: 360 }}>
-                  {source.kind === "html" ? "Job Desk turns the tailored resume it made for this job into LaTeX on this computer, with no AI, and pdfLaTeX compiles it." : "The AI turns your resume into LaTeX, adding nothing, and pdfLaTeX compiles it."}
-                  {" "}It saves as {name}.pdf.
-                </p>
-                <button className="btn primary" onClick={() => aiWrite()}>{source.kind === "html" ? <><Icon name="code" size="sm" />Convert to LaTeX</> : <><Icon name="zap" size="sm" />Write the LaTeX</>}</button>
+                {isMain ? <>
+                  <h2>{item ? "Your main resume is a web page now" : "No main resume yet"}</h2>
+                  <p className="small" style={{ maxWidth: 360 }}>{item ? "Make it with a LaTeX template to edit it here." : "The AI lays out what is in your profile, adding nothing, and pdfLaTeX compiles it."} It saves as {name}.pdf.</p>
+                  <button className="btn primary" onClick={() => rebuild()}><Icon name="zap" size="sm" />{item ? "Make it in LaTeX" : "Write the LaTeX"}</button>
+                </> : <>
+                  <h2>This resume has no LaTeX code</h2>
+                  <p className="small" style={{ maxWidth: 360 }}>It was made with a web page template, or not made yet. Choose a LaTeX template on the job's page to edit it here.</p>
+                  {(app ?? job) && <button className="btn primary" onClick={() => go({ name: "job", n: (app ?? job)!.n })}>Open the job</button>}
+                </>}
               </div>
             ) : <div ref={host} style={{ height: "100%" }} />}
         </div>

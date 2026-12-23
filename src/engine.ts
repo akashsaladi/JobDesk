@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { isPhone } from "./os";
 import { keep, kept } from "./kept";
 import { isOffline, setStatus } from "./phone";
+import type { ResumeType } from "./resumes";
 
 export type Reply = { status: number; json?: any; text?: string; base64?: string; type?: string };
 export type RunEvent =
@@ -105,7 +106,7 @@ async function send(person: string, msg: object, onEvent?: (e: RunEvent) => void
 }
 
 // Requests that only read. A phone keeps their answers for when the computer is away.
-const READS = new Set(["read", "list", "files", "versions", "kit-stories", "kit-tests", "kit-plan", "find-list", "find-search"]);
+const READS = new Set(["read", "resumes", "resume-templates", "files", "versions", "kit-stories", "kit-tests", "kit-plan", "find-list", "find-search"]);
 function onlyReads(m: any) {
   if (m.route) return m.method === "GET";
   if (m.lib) return true;
@@ -171,12 +172,14 @@ export type TexResult = {
   tex?: string; factBlocked?: boolean; factWarning?: string;
   /** SyncTeX data was kept, so the PDF and the source can be linked. */
   synctex?: boolean;
+  type?: ResumeType; template?: string;
+  /** Said to the person: a section with no place in the template, a page too many. */
+  notes?: string[];
 };
 export type TexVersion = { id: string; time: number; bytes: number; lines: number };
 export type SyncSpot = { page: number; line: number; x: number; y: number; w: number; h: number };
-export type TexFile = { name: string; tex: string; pdf: string | null; mtime: number };
 
-/** LaTeX resumes: list, read, compile, or have the AI write one (see engine/latex.mjs). */
+/** Resumes: list, read, lay out, compile, or have the AI write one (see engine/latex.mjs). */
 export async function latex<T = any>(person: string, args: Record<string, unknown>, onEvent?: (e: RunEvent) => void) {
   const { id, done } = await send(person, { latex: args }, onEvent);
   return {

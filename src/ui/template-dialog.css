@@ -1,0 +1,52 @@
+/* The template dialog (TemplateDialog.tsx): title and buttons stay, the list scrolls. */
+.dialog.tpl-dialog { width: min(780px, 94vw); padding: 0; overflow: hidden; display: flex; }
+.tpl { display: flex; flex-direction: column; min-height: 0; flex: 1; min-width: 0; }
+.tpl-head { padding: 22px 24px 14px; }
+.tpl-head p { margin: 0; color: var(--muted); }
+.tpl-head .seg { margin-top: 12px; }
+.tpl-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 24px 18px; }
+.tpl-foot { padding: 14px 24px 18px; border-top: 1px solid var(--hair); }
+.dialog .tpl-foot .actions { margin-top: 0; align-items: center; }
+.tpl-foot .btn:disabled { opacity: .5; cursor: default; }
+
+.tpl-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.tpl-card { scroll-margin: 6px; position: relative; display: flex; flex-direction: column; gap: 3px; padding: 9px 9px 11px; border-radius: 12px; cursor: pointer; box-shadow: 0 0 0 1px var(--border); transition: background .12s, box-shadow .12s; }
+.tpl-card:hover { background: var(--subtle); }
+.tpl-card.on { box-shadow: 0 0 0 2px var(--brand); background: var(--brand-soft); }
+.tpl-card:has(input:focus-visible), .tpl-mine .choice:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 3px; }
+.tpl-pic { display: block; aspect-ratio: 1 / 1.12; margin-bottom: 7px; border-radius: 6px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.09), 0 2px 6px rgba(0,0,0,.06); }
+.tpl-pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.tpl-name { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; line-height: 1.35; }
+.tpl-type { font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: 6px; color: var(--muted); background: var(--neutral-soft); white-space: nowrap; }
+.tpl-card.on .tpl-type { background: var(--surface); }
+.tpl-type.def, .tpl-card.on .tpl-type.def { color: var(--on-brand); background: var(--brand); }
+.tpl-needs { color: var(--warn); }
+/* A page drawn with lines, for a template with no picture. */
+.tpl-page { display: block; padding: 16px 15px; }
+.tpl-page i { display: block; height: 4px; margin: 6px 0; border-radius: 2px; background: #D9D6CF; }
+.tpl-page .nm { width: 52%; height: 8px; margin: 0 auto 7px; background: #23221F; opacity: .85; }
+.tpl-page .mid { width: 72%; margin: 0 auto 12px; }
+.tpl-page .hd { width: 34%; height: 5px; margin: 14px 0 7px; background: #1E5F74; opacity: .8; }
+.tpl-page .s { width: 78%; }
+
+.tpl-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); font-size: var(--t-small); }
+.tpl-note > .ic { color: var(--warn); }
+.tpl-note > span { flex: 1 1 260px; min-width: 0; }
+.tpl-default { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: var(--t-small); cursor: pointer; }
+.tpl-default input { margin: 0; accent-color: var(--brand); }
+
+.tpl-find { margin-bottom: 12px; }
+.tpl-mine { gap: 8px; }
+.tpl-mine .choice { position: relative; align-items: flex-start; }
+.tpl-mine .choice .radio { margin-top: 3px; }
+.tpl-mine .choice.off { cursor: default; opacity: .6; } .tpl-mine .choice.off:hover { background: none; }
+.tpl-row { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.tpl-none { padding: 20px 0; text-align: center; }
+
+@media (max-width: 720px) { .tpl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+.phone .dialog.tpl-dialog { width: 100%; padding: 0; }
+.phone .tpl-head { padding: 20px 18px 12px; }
+.phone .tpl-body { padding: 4px 18px 16px; overscroll-behavior: contain; }
+.phone .tpl-foot { padding: 12px 18px 16px; }
+.phone .tpl-default { flex: 1 1 100%; min-height: 32px; }
+.phone .tpl-default input { width: 18px; height: 18px; }

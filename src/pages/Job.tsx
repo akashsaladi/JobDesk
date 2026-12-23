@@ -1,18 +1,21 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { openPdf, useFileSrc } from "../ui/PdfReader";
 import { isPhone } from "../os";
 import { isOffline, onConnected } from "../phone";
 import { Icon } from "../icons";
-import { call, lib, latex, latexNow, type TexResult } from "../engine";
-import { useApp, scoreOf, reportNum, colorsFor, resumeName } from "../state";
-import { startRun, useRuns, task } from "../runs";
+import { call, lib, latexNow } from "../engine";
+import { useApp, scoreOf, reportNum, colorsFor } from "../state";
+import { startRun, useRuns } from "../runs";
+import { copyName, isOldDraft, labelsOf, listOf, lookOf, madeForJob, newName, othersUsing, ownResume, reportKey, sentWith, titleOf, shelfOf, type Resume, type Resumes, type Template } from "../resumes";
+import { layOut, makeMain, readResumes, useTemplates } from "../resume-work";
 import { Dialog, StatusChip, companyMark, statusLabel } from "../ui/bits";
 import { Markdown } from "../ui/Markdown";
-import { notify, fail } from "../ui/notify";
+import { notify, fail, plainError } from "../ui/notify";
 import { confetti, askForStarOnce } from "../ui/celebrate";
 import { CoverDialog, writeCover } from "../ui/CoverDialog";
+import { TemplateDialog } from "../ui/TemplateDialog";
+import { Companies } from "../ui/ResumeUse";
 import { WriteMenu } from "./job-drafts/WriteMenu";
 import { ResumeChecks } from "../ui/ResumeChecks";
 import { JobExtras } from "./tracker/JobExtras";
@@ -23,7 +26,6 @@ const PdfView = lazy(() => import("../ui/PdfView").then((m) => ({ default: m.Pdf
 
 
 type Header = { title: string; fields: { label: string; value: string }[]; legitimacy?: string; body: string };
-type PdfInfo = { status: string; path?: string };
 
 const STAGES = ["Checked", "Applied", "Interview", "Result"];
 function stageOf(status: string) {
@@ -40,35 +42,41 @@ export default function Job({ n }: { n: string }) {
   const [report, setReport] = useState<Header | null | undefined>(undefined);
   // On a phone: the report is on the computer, and this phone has no copy yet.
   const [away, setAway] = useState(false);
-  const [pdf, setPdf] = useState<PdfInfo | null>(null);
-  // The LaTeX version of the tailored resume (built by code from the same content), if made.
-  const [texPdf, setTexPdf] = useState<string | null>(null);
-  const [texBusy, setTexBusy] = useState(false);
-  const texName = a ? resumeName(personName, a.company, a.role) : "";
+  // Every resume there is, and which job uses which. Undefined: still being read.
+  const [resumes, setResumes] = useState<Resumes | null | undefined>(undefined);
+  const [resumesErr, setResumesErr] = useState("");
+  const [laying, setLaying] = useState(false);
+  const templates = useTemplates(person)?.templates;
+  // The template dialog: make a new resume (or take one that is there), or change its look.
+  const [pick, setPick] = useState<"" | "make" | "have" | "change">("");
   const [tab, setTab] = useState<"report" | "resume" | "notes">("report");
-  const [dlg, setDlg] = useState<"" | "applied" | "result" | "skip" | "cover" | "lowfit">("");
+  const [dlg, setDlg] = useState<"" | "applied" | "result" | "skip" | "cover" | "lowfit" | "shared">("");
   const runs = useRuns().filter((r) => r.person === person && r.input === rn && r.state === "running");
   const ap = useApply(person, n);
   // After the weak-fit warning: assisted apply, or their own site.
   const [next, setNext] = useState<"apply" | "site">("apply");
 
   const [stamp, setStamp] = useState(0);
-  const load = useCallback(async () => {
+  const loadReport = useCallback(async () => {
     if (!rn) { setReport(null); return; }
     let off = false;
     const r = await lib<{ content: string } | null>(person, "career-ops", "readReport", rn).catch((e) => { off = isOffline(e); return null; });
     setAway(off);
     setReport(r ? await lib<Header>(person, "report-header", "readReport", r.content).catch(() => ({ title: "", fields: [], body: r.content })) : null);
-    setPdf(await lib<PdfInfo>(person, "career-ops", "pdfPathStatusForReport", rn).catch(() => null));
-    setStamp(Date.now());
-    setTexPdf(texName ? (await latexNow<{ pdf: string | null }>(person, { action: "read", name: texName }).catch(() => null))?.pdf ?? null : null);
-  }, [person, rn, texName]);
-  useEffect(() => { setReport(undefined); load(); return onConnected(load); }, [load]);
+  }, [person, rn]);
+  useEffect(() => { setReport(undefined); loadReport(); return onConnected(loadReport); }, [loadReport]);
+  const loadResumes = useCallback(async () => {
+    try { setResumes(await readResumes(person)); setResumesErr(""); setStamp(Date.now()); }
+    catch (e) { setResumes((r) => r ?? null); setResumesErr(plainError(e) ?? "Your resumes could not be read."); }
+  }, [person]);
+  // Again when a run ends, even a failed one: the words may be written and kept. And when
+  // the status changes: the engine notes which resume an application went out with.
+  useEffect(() => { loadResumes(); return onConnected(loadResumes); }, [loadResumes, runs.length, a?.status]);
 
-  // One resume per job: the LaTeX version once it exists (its PDF and its code are the
-  // same document). The HTML-made PDF is only the first draft, shown until then.
-  const htmlPdf = pdf?.status === "found" ? pdf.path : undefined;
-  const pdfPath = texPdf ?? htmlPdf;
+  // The job's own resume. After applying without one, the main resume that went out instead.
+  const went = resumes && a ? sentWith(resumes, a, personName) : null;
+  const shown = (resumes && a && ownResume(resumes, a, personName)) || (went !== "gone" ? went : null);
+  const pdfPath = shown?.pdf ?? undefined;
   const { src: pdfSrc, stamp: pdfStamp } = useFileSrc(person, pdfPath, stamp);
 
   if (!a) return <div className="page on"><h1>Job not found</h1><p className="lead">It may belong to another person, or was removed.</p><button className="btn" onClick={() => go({ name: "jobs" })}>Back to my jobs</button></div>;
@@ -96,33 +104,60 @@ export default function Job({ n }: { n: string }) {
     }
   };
 
-  /** The LaTeX version, built by code from the content the tailoring run kept. No AI. */
-  const makeLatex = (quiet = false) => {
-    setTexBusy(true);
-    return task<TexResult>({
-      title: `LaTeX resume for ${a.company}`, typical: 15, failTitle: `Could not make the LaTeX resume for ${a.company}`, retry: !quiet,
-      work: async (step, onCancel) => {
-        const h = await latex<TexResult>(person, { action: "tailored", report: rn, name: texName }, (e) => { if (e.type === "status") step(e.label); });
-        onCancel(h.cancel);
-        const r = await h.done;
-        if (!r.ok) throw new Error(r.errors?.[0]?.msg ?? "pdfLaTeX could not compile it.");
-        return r;
-      },
-      done: (r) => ({ title: `${texName}.pdf is ready`, desc: `Built from your tailored resume and compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`,
-        actions: [{ label: "Open", primary: true, run: () => r.pdf && openPdf(r.pdf, undefined, person) }, ...(isPhone ? [] : [{ label: "Edit", run: () => go({ name: "editor", file: texName }) }])] }),
-    }).finally(() => { setTexBusy(false); load(); });
+  /* ----- The resume ----- */
+  const jobs = data.applications;
+  const isMain = !!shown && shown.name === personName;
+  const others = resumes && shown ? othersUsing(resumes, shown, jobs, a, personName) : [];
+  const content = !!resumes?.jobs[reportKey(a) ?? ""]?.content;
+  const canChange = !!shown && !isOldDraft(shown) && (isMain || (content && madeForJob(shown, a, personName)));
+  const sentAs = resumes && went && went !== "gone" && went !== shown && went.same !== shown?.same ? shelfOf(resumes, jobs, personName).groups.find((g) => g.items.includes(went)) : undefined;
+  const working = runs.length > 0 || laying;
+  const editor = () => go({ name: "editor", n: a.n });
+
+  /** Lay the kept words out in a template, no AI. The main resume is made from the profile. */
+  const lay = async (t: Template, main = isMain) => {
+    const now = await readResumes(person).catch(() => resumes);
+    setLaying(true);
+    const o = { person, template: t.id, onDone: () => { refresh(); setTab("resume"); } };
+    await (main ? makeMain({ ...o, name: personName, edit: () => go({ name: "editor", file: personName }) })
+      : layOut({ ...o, report: rn!, company: a.company, name: newName(now ?? { items: [], jobs: {} }, jobs, a, personName), edit: editor }));
+    setLaying(false);
+    loadResumes();
   };
 
-  const makeResume = () => startRun({
+  const make = (t: Template) => startRun({
     person, kind: "pdf", input: rn!, label: a.company,
-    onDone: async () => {
-      refresh(); load(); setTab("resume");
-      // With LaTeX installed, every tailored resume also gets its LaTeX version.
-      const tools = await invoke<{ pdflatex: string | null }>("find_tools").catch(() => null);
-      if (tools?.pdflatex) makeLatex(true);
+    extra: { template: t.id, name: newName(resumes ?? { items: [], jobs: {} }, jobs, a, personName) },
+    onDone: () => { refresh(); setTab("resume"); },
+    rescue: async () => {
+      const r = await readResumes(person);
+      return r.jobs[reportKey(a) ?? ""]?.content && !ownResume(r, a, personName) ? { label: "Lay it out without AI", primary: true, run: () => lay(t, false) } : null;
     },
     actions: () => [{ label: "Open the job", primary: true, run: () => go({ name: "job", n: a.n }) }],
   });
+
+  const use = async (r: Resume) => {
+    try {
+      const { warnings } = await latexNow<{ warnings?: string[] }>(person, { action: "resume-use", report: reportKey(a), resume: r.name });
+      const card = shelfOf(resumes!, jobs, personName).groups.find((g) => g.items.includes(r));
+      notify({ type: "ok", title: `${a.company} uses this resume now`, desc: [card ? titleOf(card, jobs, personName) : `${r.name}.pdf`, ...(warnings ?? [])].join(". ") });
+      setTab("resume");
+      refresh();
+    } catch (e) { fail("Could not use that resume", e); }
+    loadResumes();
+  };
+
+  /** Give the job its own copy, so changing it leaves the other jobs' resume alone. */
+  const copyAndEdit = async () => {
+    try {
+      const { warnings } = await latexNow<{ warnings?: string[] }>(person, { action: "resume-copy", report: reportKey(a), from: shown!.name, name: copyName(resumes!, a, personName) });
+      if (warnings?.length) notify({ type: "info", title: "The copy is ready", desc: warnings.join(" ") });
+      refresh();
+      editor();
+    } catch (e) { fail("Could not copy the resume", e); }
+  };
+  const openCode = () => (isMain || others.length ? setDlg("shared") : editor());
+  const makeButton = <button className="btn primary" style={{ marginTop: 8 }} disabled={!rn || working} onClick={() => setPick("make")}><Icon name="zap" size="sm" />Make tailored resume</button>;
 
   return (
     <div className="page on">
@@ -160,20 +195,38 @@ export default function Job({ n }: { n: string }) {
           </div>
           {tab === "report" && (report === undefined ? <div className="stack"><div className="shimmer" /><div className="shimmer" style={{ width: "80%" }} /><div className="shimmer" style={{ width: "60%" }} /></div>
             : report ? <Markdown text={report.body} /> : <p className="hint">{away ? "This report isn't on your phone yet. Connect to your computer to read it." : "No report is linked to this job yet."}</p>)}
-          {tab === "resume" && (pdfPath ? (<>
-            <div className="row between" style={{ marginBottom: 10 }}>
-              {texPdf ? (
-                <div className="seg pc-only"><button className="on">PDF</button><button onClick={() => go({ name: "editor", file: texName })}>LaTeX code</button></div>
-              ) : (
-                <span className="small">First draft. Make the LaTeX version to edit it as code; it then replaces this one.</span>
-              )}
-              <span className="small">{texPdf ? `${texName}.pdf` : ""}</span>
+          {tab === "resume" && (resumes === undefined ? <div className="stack"><div className="shimmer" /><div className="shimmer" style={{ width: "70%" }} /></div> : shown ? (<>
+            <div className="res-head">
+              <div className="res-what">
+                <b>{isMain ? "Main resume" : `${shown.name}.pdf`}</b>
+                <div className="small">{lookOf(shown, templates)}{shown.archived && " · in the archive"}{others.length > 0 && <> · also used for <Companies jobs={others} /></>}</div>
+              </div>
+              <div className="res-acts">
+                {canChange && <button className="btn" disabled={working} onClick={() => setPick("change")}>Change template</button>}
+                <button className="btn" disabled={!rn || working} onClick={() => setPick("have")}>Use a different resume</button>
+              </div>
             </div>
-            {pdfSrc === "" ? <p className="hint">This resume isn't on your phone yet. Connect to your computer to see it.</p>
+            {isOldDraft(shown) && !isMain && (
+              <div className="res-note"><Icon name="alert" size="sm" /><span>This is an early draft, made as a web page. {content ? "It can be made again in the template you choose, with the same words and no AI." : "The AI can make it again in the template you choose."}</span>
+                <button className="btn" disabled={!rn || working} onClick={() => setPick(content ? "change" : "make")}>Make it again</button></div>
+            )}
+            {went === "gone" && <p className="small res-sent">You applied with a resume that has since been deleted.</p>}
+            {sentAs && <p className="small res-sent">You applied with {sentAs.main ? "your main resume" : titleOf(sentAs, jobs, personName)}.</p>}
+            {isMain && went === shown && <p className="small res-sent">You applied with your main resume.</p>}
+            {!pdfPath ? <p className="hint">This resume has no PDF yet. {isPhone ? "Compile it in the editor on your computer." : "Open its LaTeX code and compile it."}</p>
+              : pdfSrc === "" ? <p className="hint">This resume isn't on your phone yet. Connect to your computer to see it.</p>
               : <div className="job-pdf"><Suspense fallback={<div className="sk" style={{ height: "100%" }} />}>{pdfSrc ? <PdfView key={pdfPath} src={pdfSrc} stamp={pdfStamp} selectable /> : <div className="sk" style={{ height: "100%" }} />}</Suspense></div>}
-          </>) : (
-            <div className="empty-state"><div className="badge b-brand"><Icon name="doc" size="lg" /></div><h2>No tailored resume yet</h2><p>Job Desk can rewrite your resume for this job, using only what is already in your resume, and save it as a PDF.</p>
-              <button className="btn primary" style={{ marginTop: 8 }} disabled={!rn || runs.length > 0} onClick={makeResume}><Icon name="zap" size="sm" />Make tailored resume</button></div>
+          </>) : !resumes ? <p className="hint">{resumesErr}</p> : (
+            <div className="empty-state"><div className="badge b-brand"><Icon name="doc" size="lg" /></div>
+              {content ? <>
+                <h2>The words are written</h2><p>This job has no resume right now, but its words are kept. Job Desk can lay them out in the template you choose, without the AI.</p>
+                <div className="row" style={{ marginTop: 8, flexWrap: "wrap", justifyContent: "center" }}>
+                  <button className="btn primary" disabled={working} onClick={() => setPick("change")}><Icon name="doc" size="sm" />Lay it out</button>
+                  <button className="btn" disabled={working} onClick={() => setPick("make")}><Icon name="zap" size="sm" />Write it again with AI</button>
+                </div>
+              </> : <><h2>No tailored resume yet</h2><p>Job Desk can rewrite your resume for this job, using only what is already in your resume, and save it as a PDF. Until then this job uses your main resume.</p>{makeButton}</>}
+              {went === "gone" && <p className="small">You applied with a resume that has since been deleted.</p>}
+            </div>
           ))}
           {tab === "notes" && <p className="note-text">{a.notes || "No notes."}</p>}
         </div>
@@ -191,11 +244,10 @@ export default function Job({ n }: { n: string }) {
             </>}
             {stage >= 1 && stage < 3 && <button className="btn primary full" onClick={() => setDlg("result")}><Icon name="flag" size="sm" />Record what happened</button>}
             <div className="section" style={{ marginTop: 6, paddingTop: 10 }} />
-            {!pdfPath && <button className="btn full left" disabled={!rn || runs.length > 0} onClick={makeResume}><Icon name="zap" size="sm" />Make tailored resume</button>}
+            {!shown && resumes && <button className="btn full left" disabled={!rn || working} onClick={() => setPick(content ? "change" : "make")}><Icon name={content ? "doc" : "zap"} size="sm" />{content ? "Lay out the resume" : "Make tailored resume"}</button>}
             {pdfPath && <button className="btn full left" onClick={() => openPdf(pdfPath)}><Icon name="doc" size="sm" />Open resume PDF</button>}
             {pdfPath && !isPhone && <button className="btn full left" onClick={() => revealItemInDir(pdfPath)}><Icon name="folder" size="sm" />Show in folder</button>}
-            {texPdf && !isPhone && <button className="btn full left" onClick={() => go({ name: "editor", file: texName })}><Icon name="code" size="sm" />Open LaTeX code</button>}
-            {htmlPdf && !texPdf && <button className="btn full left" disabled={texBusy} onClick={() => makeLatex()}><Icon name="code" size="sm" />{texBusy ? "Making the LaTeX version…" : "Make LaTeX version"}</button>}
+            {shown?.type === "LaTeX" && shown.tex && !isPhone && <button className="btn full left" onClick={openCode}><Icon name="code" size="sm" />Open LaTeX code</button>}
             <button className="btn full left" disabled={!rn} onClick={() => setDlg("cover")}><Icon name="pen" size="sm" />Write a cover letter</button>
             {postUrl && <button className="btn full left" onClick={() => openPosting(postUrl)}><Icon name="ext" size="sm" />Open the posting</button>}
             {a.status === "Evaluated" && <button className="btn ghost full left" onClick={() => setDlg("skip")}><Icon name="x" size="sm" />Not for me</button>}
@@ -238,6 +290,20 @@ export default function Job({ n }: { n: string }) {
         <h3>Skip {a.company}?</h3><p>It stays in your list as skipped, so it won't come up again.</p>
         <div className="actions"><button className="btn" onClick={() => setDlg("")}>Keep it</button><button className="btn primary" onClick={() => { setDlg(""); setStatus("SKIP"); }}>Skip it</button></div>
       </Dialog>
+
+      <Dialog open={dlg === "shared"} onClose={() => setDlg("")} kind="alert" label="Used for other jobs">
+        <div className="badge b-brand"><Icon name="copy" size="lg" /></div>
+        <h3>{isMain ? "This is your main resume" : `${listOf(others.length > 3 ? [...labelsOf(others).slice(0, 3), `${others.length - 3} more`] : labelsOf(others))} ${others.length > 1 ? "use" : "uses"} this resume too`}</h3>
+        <p>{isMain ? "Change it everywhere it is used" : `Change it for ${others.length > 1 ? "all of them" : "both"}`}, or make a copy for {a.company} and leave this one as it is?</p>
+        <div className="actions"><button className="btn" onClick={() => { setDlg(""); editor(); }}>{isMain ? "Change the main one" : `Change it for ${others.length > 1 ? "all" : "both"}`}</button>
+          <button className="btn primary" disabled={!rn} onClick={() => { setDlg(""); copyAndEdit(); }}>Make a copy for {a.company}</button></div>
+      </Dialog>
+
+      <TemplateDialog open={!!pick} onClose={() => setPick("")} mode={pick === "change" ? "change" : "make"} company={pick === "change" && isMain ? undefined : a.company}
+        current={shown && !isOldDraft(shown) ? shown.template : undefined}
+        note={pick !== "change" ? undefined : isMain ? "It changes everywhere this resume is used." : shown?.tex ? "Edits you made in the LaTeX code are not kept." : undefined}
+        onTemplate={(t) => { const change = pick === "change"; setPick(""); if (change) lay(t); else make(t); }}
+        have={pick !== "change" && resumes ? { resumes, now: shown?.name, first: pick === "have", onUse: (r) => { setPick(""); use(r); } } : undefined} />
 
       <ResultDialog open={dlg === "result"} onClose={() => setDlg("")} onPick={(s) => { setDlg(""); setStatus(s); if (s === "Offer" || s === "Hired") confetti(innerWidth / 2, innerHeight / 3); }} />
       <CoverDialog open={dlg === "cover"} onClose={() => setDlg("")} onStart={(brief) => {
