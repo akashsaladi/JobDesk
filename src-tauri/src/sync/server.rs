@@ -85,9 +85,9 @@ struct Link {
     /// own: a phone that stops reading must never hold up the engine.
     queue: mpsc::SyncSender<String>,
     queued: Arc<AtomicUsize>,
-    /// Let go for being too far behind. Closing the connection can take the system a while
-    /// to notice when the phone reads nothing, so this counts from the first moment.
-    dropped: AtomicBool,
+    /// Let go: too far behind, removed, or phones turned off. Closing the connection can
+    /// take the system a while to notice, so this counts from the first moment.
+    dropped: Arc<AtomicBool>,
     /// The phone's own request ids, and the ids the engine knows them by.
     ids: Mutex<HashMap<u64, u64>>,
     /// People whose engine this phone has used.
@@ -98,32 +98,42 @@ impl Link {
     fn new(phone: String, tx: Sender) -> Arc<Self> {
         let (queue, lines) = mpsc::sync_channel::<String>(MAX_QUEUE);
         let queued = Arc::new(AtomicUsize::new(0));
-        let (out, left) = (tx.clone(), queued.clone());
+        let dropped = Arc::new(AtomicBool::new(false));
+        let (out, left, over) = (tx.clone(), queued.clone(), dropped.clone());
         std::thread::spawn(move || {
             for line in lines {
                 let sent = out.send(wire::TEXT, line.as_bytes());
                 left.fetch_sub(line.len(), Ordering::SeqCst);
                 if sent.is_err() {
                     // The phone would wait for this line for ever. It asks again when it is back.
+                    over.store(true, Ordering::SeqCst);
                     out.close();
                     return;
                 }
             }
         });
-        Arc::new(Link { phone, tx, queue, queued, dropped: AtomicBool::new(false), ids: Default::default(), people: Default::default() })
+        Arc::new(Link { phone, tx, queue, queued, dropped, ids: Default::default(), people: Default::default() })
+    }
+
+    fn gone(&self) -> bool {
+        self.dropped.load(Ordering::SeqCst)
+    }
+
+    fn close(&self) {
+        self.dropped.store(true, Ordering::SeqCst);
+        self.tx.close();
     }
 
     /// Send without waiting for the phone. One that is too far behind is disconnected.
     fn push(&self, v: &Value) {
-        if self.dropped.load(Ordering::SeqCst) {
+        if self.gone() {
             return;
         }
         let line = v.to_string();
         let n = line.len();
         if self.queued.fetch_add(n, Ordering::SeqCst) > MAX_QUEUE_BYTES || self.queue.try_send(line).is_err() {
             self.queued.fetch_sub(n, Ordering::SeqCst);
-            self.dropped.store(true, Ordering::SeqCst);
-            self.tx.close();
+            self.close();
         }
     }
 }
@@ -185,7 +195,7 @@ impl<H: Host> Server<H> {
     }
 
     pub fn status(&self) -> Status {
-        let live: Vec<String> = lock(&self.links).values().filter(|l| !l.dropped.load(Ordering::SeqCst)).map(|l| l.phone.clone()).collect();
+        let live: Vec<String> = lock(&self.links).values().filter(|l| !l.gone()).map(|l| l.phone.clone()).collect();
         let s = lock(&self.state);
         Status {
             on: s.saved.on,
@@ -226,7 +236,7 @@ impl<H: Host> Server<H> {
         };
         if !on {
             for l in lock(&self.links).values() {
-                l.tx.close();
+                l.close();
             }
         }
         self.host.phones_changed();
@@ -353,7 +363,7 @@ impl<H: Host> Server<H> {
         };
         // Cut it off even when the file could not be written.
         for l in lock(&self.links).values().filter(|l| l.phone == id) {
-            l.tx.close();
+            l.close();
         }
         self.host.phones_changed();
         kept
@@ -373,6 +383,10 @@ impl<H: Host> Server<H> {
             return;
         }
         while let Ok((kind, body)) = rx.next() {
+            // Removed while this was on its way: it doesn't get one more request through.
+            if link.gone() {
+                break;
+            }
             let Some(m) = (kind == wire::TEXT).then(|| serde_json::from_slice::<Value>(&body).ok()).flatten() else { break };
             let id = m["id"].clone();
             let op = m["op"].as_str().unwrap_or_default();
@@ -532,7 +546,7 @@ impl<H: Host> Server<H> {
         let more = rest.split_once(',').is_some_and(|(status, r)| status.starts_with("\"status\"") && r.starts_with("\"event\""));
         let to = if more { lock(&self.routes).get(&id).copied() } else { lock(&self.routes).remove(&id) };
         if let Some((link, theirs)) = to {
-            let link = lock(&self.links).get(&link).filter(|l| !l.dropped.load(Ordering::SeqCst)).cloned();
+            let link = lock(&self.links).get(&link).filter(|l| !l.gone()).cloned();
             if let Some(l) = link {
                 if !more {
                     lock(&l.ids).remove(&theirs);
@@ -602,7 +616,7 @@ impl<H: Host> Server<H> {
 fn mark(dir: &Path) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    for f in ["data/applications.md", "applications.md", "data/pipeline.md", "data/follow-ups.md", "cv.md", "reports", "output", "output/latex"] {
+    for f in ["data/applications.md", "applications.md", "data/pipeline.md", "data/follow-ups.md", "cv.md", "portals.yml", "data/.career-ops-index.json", "reports", "output", "output/latex"] {
         std::fs::metadata(dir.join(f)).ok().and_then(|m| Some((m.modified().ok()?, m.len()))).hash(&mut h);
     }
     h.finish()
