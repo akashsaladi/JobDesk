@@ -56,6 +56,7 @@
 .phone .setting > div:first-child { flex: 1 1 60%; min-width: 0; }
 .phone form.row { flex-wrap: wrap; }
 .phone form.row > .btn { flex: 1; }
+.phone form.row > .fld:first-child { flex: 1 1 100%; }
 .phone .kit-star div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .phone .kit-plan-head { display: none; }
 .phone .kit-plan-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
