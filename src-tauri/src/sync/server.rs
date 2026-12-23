@@ -7,7 +7,7 @@ use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -21,8 +21,13 @@ const PAIR_FOR: Duration = Duration::from_secs(300);
 /// Request ids at or above this belong to a phone; the window's own start at 1.
 const PHONE_IDS: u64 = 1 << 40;
 const MAX_FILE: u64 = 200 << 20;
-/// Connections that have not shown their key yet.
-const MAX_WAITING: usize = 12;
+/// Connections that have not shown their key yet: in all, and from one address. A phone
+/// tries every address of this computer at once, so one address may need a few.
+const MAX_WAITING: usize = 24;
+const MAX_WAITING_EACH: usize = 6;
+/// How much may wait for a phone that has stopped reading before it is let go.
+const MAX_QUEUE: usize = 2000;
+const MAX_QUEUE_BYTES: usize = 64 << 20;
 
 /// What the server needs from the app around it.
 pub trait Host: Send + Sync + 'static {
@@ -76,10 +81,44 @@ struct State {
 struct Link {
     phone: String,
     tx: Sender,
+    /// Lines for the phone from the engine and the folder watch, sent by a thread of their
+    /// own: a phone that stops reading must never hold up the engine.
+    queue: mpsc::SyncSender<String>,
+    queued: Arc<AtomicUsize>,
     /// The phone's own request ids, and the ids the engine knows them by.
     ids: Mutex<HashMap<u64, u64>>,
     /// People whose engine this phone has used.
     people: Mutex<Vec<String>>,
+}
+
+impl Link {
+    fn new(phone: String, tx: Sender) -> Arc<Self> {
+        let (queue, lines) = mpsc::sync_channel::<String>(MAX_QUEUE);
+        let queued = Arc::new(AtomicUsize::new(0));
+        let (out, left) = (tx.clone(), queued.clone());
+        std::thread::spawn(move || {
+            for line in lines {
+                let sent = out.send(wire::TEXT, line.as_bytes());
+                left.fetch_sub(line.len(), Ordering::SeqCst);
+                if sent.is_err() {
+                    // The phone would wait for this line for ever. It asks again when it is back.
+                    out.close();
+                    return;
+                }
+            }
+        });
+        Arc::new(Link { phone, tx, queue, queued, ids: Default::default(), people: Default::default() })
+    }
+
+    /// Send without waiting for the phone. One that is too far behind is disconnected.
+    fn push(&self, v: &Value) {
+        let line = v.to_string();
+        let n = line.len();
+        if self.queued.fetch_add(n, Ordering::SeqCst) > MAX_QUEUE_BYTES || self.queue.try_send(line).is_err() {
+            self.queued.fetch_sub(n, Ordering::SeqCst);
+            self.tx.close();
+        }
+    }
 }
 
 pub struct Server<H: Host> {
@@ -91,7 +130,7 @@ pub struct Server<H: Host> {
     /// Engine request id -> the phone waiting for it, and the id it used.
     routes: Mutex<HashMap<u64, (u64, u64)>>,
     next: AtomicU64,
-    waiting: AtomicUsize,
+    waiting: Mutex<HashMap<IpAddr, usize>>,
 }
 
 #[derive(Serialize)]
@@ -127,7 +166,7 @@ impl<H: Host> Server<H> {
             links: Default::default(),
             routes: Default::default(),
             next: AtomicU64::new(PHONE_IDS),
-            waiting: AtomicUsize::new(0),
+            waiting: Default::default(),
         })
     }
 
@@ -174,8 +213,9 @@ impl<H: Host> Server<H> {
                     Err(e) => s.error = Some(format!("Could not listen for phones: {e}")),
                 }
             }
-            self.keep(&s)?;
-            s.error.clone().map_or(Ok(()), Err)
+            // Whatever happens to the file, off has to mean off right now.
+            let kept = self.keep(&s);
+            s.error.clone().map_or(kept, Err)
         };
         if !on {
             for l in lock(&self.links).values() {
@@ -194,10 +234,8 @@ impl<H: Host> Server<H> {
                     let stop = Arc::new(AtomicBool::new(false));
                     let (me, flag) = (self.clone(), stop.clone());
                     std::thread::spawn(move || me.welcome(l, flag));
-                    if let Ok(u) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)) {
-                        let (me, flag) = (self.clone(), stop.clone());
-                        std::thread::spawn(move || me.answer_search(u, port, flag));
-                    }
+                    let (me, flag) = (self.clone(), stop.clone());
+                    std::thread::spawn(move || me.answer_search(port, flag));
                     let (me, flag) = (self.clone(), stop.clone());
                     std::thread::spawn(move || me.watch(flag));
                     return Ok(Listening { port, stop });
@@ -217,18 +255,28 @@ impl<H: Host> Server<H> {
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
             };
-            if self.waiting.fetch_add(1, Ordering::SeqCst) >= MAX_WAITING {
-                self.waiting.fetch_sub(1, Ordering::SeqCst);
-                continue;
+            let Ok(from) = s.peer_addr().map(|a| a.ip()) else { continue };
+            {
+                let mut w = lock(&self.waiting);
+                if w.values().sum::<usize>() >= MAX_WAITING || w.get(&from).is_some_and(|n| *n >= MAX_WAITING_EACH) {
+                    continue;
+                }
+                *w.entry(from).or_default() += 1;
             }
-            let (me, stop) = (self.clone(), stop.clone());
+            let me = self.clone();
             std::thread::spawn(move || {
                 let got = wire::accept(s, |id| me.key_of(&wire::encode(id)));
-                me.waiting.fetch_sub(1, Ordering::SeqCst);
-                if let Ok((id, tx, rx)) = got {
-                    if !stop.load(Ordering::SeqCst) {
-                        me.serve(wire::encode(&id), tx, rx);
+                {
+                    let mut w = lock(&me.waiting);
+                    if let Some(n) = w.get_mut(&from) {
+                        *n -= 1;
+                        if *n == 0 {
+                            w.remove(&from);
+                        }
                     }
+                }
+                if let Ok((id, key, tx, rx)) = got {
+                    me.serve(wire::encode(&id), &key, tx, rx);
                 }
             });
         }
@@ -236,7 +284,17 @@ impl<H: Host> Server<H> {
 
     /// A phone whose computer got a new address asks the network where it went. Only
     /// phones paired here get an answer, and the answer says nothing but "here".
-    fn answer_search(&self, u: UdpSocket, port: u16, stop: Arc<AtomicBool>) {
+    fn answer_search(&self, port: u16, stop: Arc<AtomicBool>) {
+        // Turned off and on quickly, the port can still belong to the thread from before.
+        let u = loop {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            match UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)) {
+                Ok(u) => break u,
+                Err(_) => std::thread::sleep(Duration::from_millis(500)),
+            }
+        };
         let _ = u.set_read_timeout(Some(Duration::from_secs(1)));
         let mut b = [0u8; 64];
         while !stop.load(Ordering::SeqCst) {
@@ -281,27 +339,31 @@ impl<H: Host> Server<H> {
 
     /// Forget a phone. Its key stops working at once.
     pub fn remove(&self, id: &str) -> Result<(), String> {
-        {
+        let kept = {
             let mut s = lock(&self.state);
             s.saved.phones.retain(|p| p.id != id);
-            self.keep(&s)?;
-        }
+            self.keep(&s)
+        };
+        // Cut it off even when the file could not be written.
         for l in lock(&self.links).values().filter(|l| l.phone == id) {
             l.tx.close();
         }
         self.host.phones_changed();
-        Ok(())
+        kept
     }
 
     /// One phone's connection, from its first message until it leaves.
-    fn serve(self: Arc<Self>, phone: String, tx: Sender, mut rx: wire::Receiver) {
+    /// `used` is the key it came in with.
+    fn serve(self: Arc<Self>, phone: String, used: &Key, tx: Sender, mut rx: wire::Receiver) {
         let me = self.next.fetch_add(1, Ordering::SeqCst);
-        let paired = lock(&self.state).saved.phones.iter().any(|p| p.id == phone);
-        let link = Arc::new(Link { phone: phone.clone(), tx: tx.clone(), ids: Default::default(), people: Default::default() });
-        let mut known = paired;
+        let link = Link::new(phone.clone(), tx.clone());
+        // Only the phone's own key makes it known. The key from the QR code is good for
+        // pairing and nothing else, even if this connection began before the code was used.
+        let mut known = self.arrive(me, &link, used);
         let mut offer: Option<(Key, String)> = None;
-        if paired {
-            self.arrive(me, &link);
+        if !known && !self.pairing_with(&phone, used) {
+            tx.close();
+            return;
         }
         while let Ok((kind, body)) = rx.next() {
             let Some(m) = (kind == wire::TEXT).then(|| serde_json::from_slice::<Value>(&body).ok()).flatten() else { break };
@@ -309,6 +371,9 @@ impl<H: Host> Server<H> {
             let op = m["op"].as_str().unwrap_or_default();
             // Until the phone has saved its own key, pairing is all it can do.
             if !known && !["hello", "saved"].contains(&op) {
+                break;
+            }
+            if !known && op == "hello" && !self.pairing_with(&phone, used) {
                 break;
             }
             let answer = match op {
@@ -324,10 +389,9 @@ impl<H: Host> Server<H> {
                     Ok(ok)
                 }
                 "saved" => match offer.take() {
-                    Some((key, name)) => self.adopt(&phone, &key, name).map(|_| {
-                        known = true;
-                        self.arrive(me, &link);
-                        json!(true)
+                    Some((key, name)) => self.adopt(&phone, &key, name).and_then(|_| {
+                        known = self.arrive(me, &link, &key);
+                        if known { Ok(json!(true)) } else { Err("Scan the code again.".into()) }
                     }),
                     None => Err("Scan the code again.".into()),
                 },
@@ -373,10 +437,24 @@ impl<H: Host> Server<H> {
         self.host.root().ok_or_else(|| "Finish setting up Job Desk on your computer first.".to_string())
     }
 
-    fn arrive(&self, me: u64, link: &Arc<Link>) {
-        lock(&self.links).insert(me, link.clone());
+    /// Let a phone in if this is still its key and phones are still on. Checked and added
+    /// under one lock, so turning phones off or removing this one can't miss it.
+    fn arrive(&self, me: u64, link: &Arc<Link>, key: &Key) -> bool {
+        {
+            let s = lock(&self.state);
+            let key = wire::encode(key);
+            if s.listening.is_none() || !s.saved.phones.iter().any(|p| p.id == link.phone && p.key == key) {
+                return false;
+            }
+            lock(&self.links).insert(me, link.clone());
+        }
         self.seen(&link.phone);
         self.host.phones_changed();
+        true
+    }
+
+    fn pairing_with(&self, id: &str, key: &Key) -> bool {
+        lock(&self.state).pairing.as_ref().is_some_and(|p| p.id == id && p.key == *key && p.until > Instant::now())
     }
 
     fn seen(&self, phone: &str) {
@@ -393,9 +471,13 @@ impl<H: Host> Server<H> {
         if !s.pairing.as_ref().is_some_and(|p| p.id == id && p.until > Instant::now()) {
             return Err("That code was already used or has expired. Show a new one.".into());
         }
-        s.pairing = None;
         s.saved.phones.push(Phone { id: id.into(), key: wire::encode(key), name, paired: now(), seen: now() });
-        self.keep(&s)
+        if let Err(e) = self.keep(&s) {
+            s.saved.phones.pop();
+            return Err(e);
+        }
+        s.pairing = None;
+        Ok(())
     }
 
     /// Pass a phone's request to the engine under an id of its own, so its answer can
@@ -432,7 +514,7 @@ impl<H: Host> Server<H> {
             // The engine itself is leaving: the window and every phone using it need to know.
             let using: Vec<Arc<Link>> = lock(&self.links).values().filter(|l| lock(&l.people).iter().any(|p| p == person)).cloned().collect();
             for l in using {
-                let _ = l.tx.text(&json!({ "engine": { "person": person, "line": line, "gen": gen } }));
+                l.push(&json!({ "engine": { "person": person, "line": line, "gen": gen } }));
             }
             return false;
         };
@@ -448,7 +530,7 @@ impl<H: Host> Server<H> {
                 if !more {
                     lock(&l.ids).remove(&theirs);
                 }
-                let _ = l.tx.text(&json!({ "engine": { "person": person, "line": format!("{{\"id\":{theirs},{rest}"), "gen": gen } }));
+                l.push(&json!({ "engine": { "person": person, "line": format!("{{\"id\":{theirs},{rest}"), "gen": gen } }));
             }
         }
         true
@@ -500,7 +582,7 @@ impl<H: Host> Server<H> {
                 let mark = mark(&root.join("people").join(&p));
                 if last.insert(p.clone(), mark).is_some_and(|m| m != mark) {
                     for l in &links {
-                        let _ = l.tx.text(&json!({ "changed": p }));
+                        l.push(&json!({ "changed": p }));
                     }
                     self.host.data_changed(&p);
                 }
@@ -528,12 +610,20 @@ fn split_id(line: &str) -> Option<(u64, &str)> {
 
 /// Steps that open a window on the computer, or read any file on it, stay on the computer.
 fn allowed(line: &Value) -> Result<(), String> {
-    let action = line["latex"]["action"].as_str().unwrap_or_default();
-    let blocked = line["route"].as_str().is_some_and(|r| r.starts_with("apply/"))
+    let latex = &line["latex"];
+    // The engine would read ["apply"] as "apply", and "apply//x" or "Apply/x" as "apply/x".
+    let odd = [&line["route"], &latex["action"], &latex["op"], &latex["step"]].iter().any(|v| !v.is_null() && !v.is_string());
+    let route = line["route"].as_str().map(str::to_lowercase);
+    let first = route.as_deref().and_then(|r| r.split('/').next()).unwrap_or_default();
+    if odd || route.as_deref().is_some_and(|r| r.split('/').any(str::is_empty)) {
+        return Err("bad request".into());
+    }
+    let action = latex["action"].as_str().unwrap_or_default();
+    let blocked = ["apply", "cv-reveal"].contains(&first)
         || action == "apply"
         // "ref" only looks up the posting saved for a job.
-        || (action == "haveloc" && line["latex"]["step"] != "ref")
-        || (action == "profile" && line["latex"]["op"] == "file");
+        || (action == "haveloc" && latex["step"] != "ref")
+        || (action == "profile" && latex["op"] == "file");
     if blocked {
         return Err("Do this in Job Desk on your computer.".into());
     }

@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use super::client::{Client, OFFLINE};
 use super::server::{Host, Server};
+use super::wire;
 
 /// An engine that answers from memory, and a data folder on disk.
 struct Fake {
@@ -140,10 +141,104 @@ fn engine_answers_reach_only_the_phone_that_asked() {
     assert_eq!(last, json!({ "person": "asha", "line": r#"{"id":7,"status":200,"json":{"n":"é"}}"#, "gen": 3 }));
 
     // Steps that open windows or read other files stay on the computer.
-    for blocked in [json!({ "id": 8, "route": "apply/session" }), json!({ "id": 8, "latex": { "action": "apply" } }), json!({ "id": 8, "latex": { "action": "profile", "op": "file", "path": "C:/x" } })] {
+    for blocked in [json!({ "id": 8, "route": "apply/session" }), json!({ "id": 8, "route": "Apply/session" }), json!({ "id": 8, "route": "cv-reveal" }), json!({ "id": 8, "latex": { "action": "apply" } }), json!({ "id": 8, "latex": { "action": "profile", "op": "file", "path": "C:/x" } })] {
         assert!(r.client.request(json!({ "op": "engine", "person": "asha", "line": blocked.to_string() })).unwrap_err().contains("on your computer"));
     }
+    // Other ways to spell the same thing.
+    for odd in [json!({ "id": 8, "route": "/apply/session" }), json!({ "id": 8, "route": "apply//session" }), json!({ "id": 8, "route": ["apply/session"] }), json!({ "id": 8, "latex": { "action": ["apply"] } })] {
+        assert_eq!(r.client.request(json!({ "op": "engine", "person": "asha", "line": odd.to_string() })).unwrap_err(), "bad request");
+    }
     assert_eq!(r.asked.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_used_code_is_worth_nothing_even_to_someone_already_connecting() {
+    let _t = turn();
+    let r = rig("late");
+    let code = r.code();
+    let part = |k: &str| code.split(['?', '&']).find_map(|p| p.strip_prefix(k)).unwrap().to_string();
+    let (id, key) = (wire::decode::<16>(&part("d=")).unwrap(), wire::decode::<32>(&part("k=")).unwrap());
+    let to = std::net::SocketAddr::from(([127, 0, 0, 1], part("p=").parse().unwrap()));
+    // Someone who photographed the code is through the door before the phone pairs.
+    let (tx, mut rx) = wire::connect(std::net::TcpStream::connect(to).unwrap(), &id, &key).unwrap();
+    r.client.pair(&code, "Pixel").unwrap();
+    for op in ["hello", "saved", "people"] {
+        let _ = tx.text(&json!({ "id": 1, "op": op, "name": "Thief" }));
+    }
+    let mut got = Vec::new();
+    while let Ok((_, b)) = rx.next() {
+        got.push(String::from_utf8(b).unwrap());
+    }
+    assert!(got.is_empty(), "{got:?}");
+    assert_eq!(json_of(r.server.status())["phones"].as_array().unwrap().len(), 1);
+    assert_eq!(r.client.request(json!({ "op": "people" })).unwrap()[0]["name"], "Asha Rao");
+}
+
+#[test]
+fn a_phone_that_stops_reading_does_not_hold_up_the_engine() {
+    let _t = turn();
+    let r = rig("stalled");
+    r.client.pair(&r.code(), "Pixel").unwrap();
+    // The phone's own link, opened again by hand and never read from.
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(r.dir.join("phone/computer.json")).unwrap()).unwrap();
+    r.client.disconnect();
+    let (id, key) = (wire::decode::<16>(saved["id"].as_str().unwrap()).unwrap(), wire::decode::<32>(saved["key"].as_str().unwrap()).unwrap());
+    let to = std::net::SocketAddr::from(([127, 0, 0, 1], saved["port"].as_u64().unwrap() as u16));
+    let (tx, _rx) = wire::connect(std::net::TcpStream::connect(to).unwrap(), &id, &key).unwrap();
+    let line = json!({ "id": 1, "route": "run", "method": "POST" }).to_string();
+    tx.text(&json!({ "id": 1, "op": "engine", "person": "asha", "line": line })).unwrap();
+    r.wait("the request", || r.asked.lock().unwrap().len() == 1);
+    let id = r.asked.lock().unwrap()[0].1["id"].as_u64().unwrap();
+    let text = "x".repeat(100_000);
+    let t = Instant::now();
+    for _ in 0..3000 {
+        assert!(r.server.engine_line("asha", &format!(r#"{{"id":{id},"status":200,"event":{{"type":"text","text":"{text}"}}}}"#), 3));
+    }
+    assert!(t.elapsed() < Duration::from_secs(8), "the engine waited {:?}", t.elapsed());
+    r.wait("it to be let go", || json_of(r.server.status())["phones"][0]["connected"] == false);
+}
+
+#[test]
+fn off_and_remove_work_even_when_the_file_cannot_be_written() {
+    let _t = turn();
+    let r = rig("full");
+    r.client.pair(&r.code(), "Pixel").unwrap();
+    let id = json_of(r.server.status())["phones"][0]["id"].as_str().unwrap().to_string();
+    // A folder where the file belongs: saving fails, as on a full disk.
+    std::fs::remove_file(r.dir.join("phones.json")).unwrap();
+    std::fs::create_dir_all(r.dir.join("phones.json/x")).unwrap();
+    assert!(r.server.remove(&id).is_err());
+    r.wait("the link to end", || json_of(r.client.status())["connected"] == false);
+    assert!(!r.client.connect("Pixel"));
+
+    // A phone that could not be saved is not half paired, and the code still works after.
+    let code = r.code();
+    let other = Client::new(r.dir.join("other"), Box::new(|_, _| {}));
+    assert!(other.pair(&code, "Pixel 2").unwrap_err().contains("Could not save"));
+    assert_eq!(json_of(other.status())["paired"], false);
+    assert_eq!(json_of(r.server.status())["phones"], json!([]));
+    std::fs::remove_dir_all(r.dir.join("phones.json")).unwrap();
+    other.pair(&code, "Pixel 2").unwrap();
+    other.disconnect();
+}
+
+#[test]
+fn forgetting_wins_over_a_connection_under_way() {
+    let _t = turn();
+    let r = rig("forget");
+    r.client.pair(&r.code(), "Pixel").unwrap();
+    for _ in 0..5 {
+        r.client.disconnect();
+        let c = r.client.clone();
+        let t = std::thread::spawn(move || c.connect("Pixel"));
+        std::thread::sleep(Duration::from_millis(3));
+        r.client.forget().unwrap();
+        t.join().unwrap();
+        let s = json_of(r.client.status());
+        assert_eq!((&s["paired"], &s["connected"]), (&json!(false), &json!(false)));
+        assert!(!r.dir.join("phone/computer.json").exists());
+        r.client.pair(&r.code(), "Pixel").unwrap();
+    }
 }
 
 #[test]
@@ -194,4 +289,18 @@ fn off_means_off() {
     assert!(!r.client.connect("Pixel"));
     r.server.turn(true).unwrap();
     assert!(r.client.connect("Pixel"));
+}
+
+#[test]
+fn a_computer_that_moved_is_found_again() {
+    let _t = turn();
+    let r = rig("moved");
+    r.client.pair(&r.code(), "Pixel").unwrap();
+    // Off and on at once: whichever port it gets, it answers a search there.
+    for _ in 0..3 {
+        r.server.turn(false).unwrap();
+        r.server.turn(true).unwrap();
+    }
+    r.client.disconnect();
+    r.wait("the computer to be found", || r.client.connect("Pixel"));
 }

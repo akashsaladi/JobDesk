@@ -109,12 +109,16 @@ impl Client {
     }
 
     fn keep(&self, s: Option<Saved>) -> Result<(), String> {
+        self.keep_in(&mut lock(&self.saved), s)
+    }
+
+    fn keep_in(&self, saved: &mut Option<Saved>, s: Option<Saved>) -> Result<(), String> {
         let file = self.dir.join("computer.json");
         let done = match &s {
             Some(s) => serde_json::to_string(s).map_err(|e| e.to_string()).and_then(|t| save(&file, &t).map_err(|e| e.to_string())),
             None => std::fs::remove_file(&file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }).map_err(|e| e.to_string()),
         };
-        *lock(&self.saved) = s;
+        *saved = s;
         done.map_err(|e| format!("Could not save it on this phone: {e}"))
     }
 
@@ -125,7 +129,18 @@ impl Client {
         let (at, (tx, rx)) = reach(&c.at, c.port, &c.id, &c.key)
             .ok_or("Could not reach your computer. Check that both are on the same Wi-Fi and that the code is still on its screen. If the computer asks whether Job Desk may use the network, allow it.")?;
         let link = self.start(tx, rx);
-        let hi = self.ask(&link, json!({ "op": "hello", "name": me }))?;
+        let done = self.finish_pairing(&link, &c, at, me);
+        if done.is_err() {
+            link.tx.close();
+        }
+        done?;
+        self.clear_files();
+        self.attach(link);
+        Ok(self.status())
+    }
+
+    fn finish_pairing(&self, link: &Link, c: &Code, at: IpAddr, me: &str) -> Result<(), String> {
+        let hi = self.ask(link, json!({ "op": "hello", "name": me }))?;
         let key = hi["key"].as_str().filter(|k| wire::decode::<32>(k).is_some()).ok_or("Your computer did not finish pairing. Show a new code and try again.")?;
         let mut all = c.at.clone();
         all.retain(|a| *a != at);
@@ -139,12 +154,15 @@ impl Client {
             at: all,
             seen: now(),
         };
-        // The computer switches to the new key only once this phone has it.
-        self.ask(&link, json!({ "op": "saved" }))?;
-        self.clear_files();
-        self.keep(Some(s))?;
-        self.attach(link);
-        Ok(self.status())
+        // The computer switches to the new key only once this phone really has it.
+        let before = lock(&self.saved).clone();
+        if let Err(e) = self.keep(Some(s)) {
+            let _ = self.keep(before);
+            return Err(e);
+        }
+        self.ask(link, json!({ "op": "saved" })).map(|_| ()).inspect_err(|_| {
+            let _ = self.keep(before);
+        })
     }
 
     /// Connect to the paired computer if it is on this network. True when connected.
@@ -181,15 +199,28 @@ impl Client {
         if let Some(r) = hi["root"].as_str() {
             s.root = Some(r.into());
         }
-        let _ = self.keep(Some(s));
-        self.attach(link);
+        {
+            // Forgotten or paired again meanwhile: this connection must not bring it back.
+            let mut saved = lock(&self.saved);
+            if saved.as_ref().map(|n| (&n.id, &n.key)) != Some((&s.id, &s.key)) {
+                link.tx.close();
+                return false;
+            }
+            let _ = self.keep_in(&mut saved, Some(s));
+            self.hold(link);
+        }
+        (self.emit)("phone", json!({ "connected": true }));
         true
     }
 
-    fn attach(&self, link: Arc<Link>) {
+    fn hold(&self, link: Arc<Link>) {
         if let Some(old) = lock(&self.link).replace(link) {
             old.tx.close();
         }
+    }
+
+    fn attach(&self, link: Arc<Link>) {
+        self.hold(link);
         (self.emit)("phone", json!({ "connected": true }));
     }
 
@@ -205,9 +236,11 @@ impl Client {
         if let Some(l) = self.live() {
             let _ = self.ask(&l, json!({ "op": "bye" }));
         }
+        // First, so an attempt to connect that is under way finds nothing to come back to.
+        let done = self.keep(None);
         self.disconnect();
         self.clear_files();
-        self.keep(None)
+        done
     }
 
     fn clear_files(&self) {
@@ -280,7 +313,7 @@ impl Client {
         match r {
             Ok(mut m) if m["error"].is_null() => Ok(m["ok"].take()),
             Ok(m) => Err(m["error"].as_str().unwrap_or("Something went wrong on your computer.").into()),
-            Err(mpsc::RecvTimeoutError::Timeout) => Err("Your computer took too long to answer.".into()),
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(format!("{OFFLINE} It took too long to answer.")),
             Err(_) => Err(OFFLINE.into()),
         }
     }
@@ -331,7 +364,7 @@ impl Client {
         match out {
             Ok(()) => Ok(to),
             // The connection dropped half way: the copy from before is still good.
-            Err(e) if e == OFFLINE && have.is_some() => Ok(to),
+            Err(e) if e.starts_with(OFFLINE) && have.is_some() => Ok(to),
             Err(e) => Err(e),
         }
     }
@@ -369,9 +402,19 @@ fn search(id: &Id) -> Option<(IpAddr, u16)> {
     let ask = [FIND.as_slice(), id].concat();
     let until = Instant::now() + Duration::from_millis(1800);
     let mut b = [0u8; 64];
+    // Every network this phone is on as well: when it is the hotspot itself, the general
+    // address can go out over mobile data instead.
+    let mut all = vec![Ipv4Addr::BROADCAST];
+    for i in if_addrs::get_if_addrs().unwrap_or_default() {
+        if let if_addrs::IfAddr::V4(v) = i.addr {
+            all.extend(v.broadcast.filter(|_| v.ip.is_private()));
+        }
+    }
     while Instant::now() < until {
         for port in PORT..PORT + PORTS {
-            let _ = u.send_to(&ask, (Ipv4Addr::BROADCAST, port));
+            for to in &all {
+                let _ = u.send_to(&ask, (*to, port));
+            }
         }
         while let Ok((n, from)) = u.recv_from(&mut b) {
             if n == HERE.len() + 18 && b.starts_with(HERE) && &b[HERE.len()..HERE.len() + 16] == id {
