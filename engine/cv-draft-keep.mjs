@@ -8,18 +8,24 @@ import { clearCvDraft as clearReal, cvDraftPath } from "jobdesk-real:cv-draft-st
 
 export * from "jobdesk-real:cv-draft-store";
 
+/** Do one file step. Another program (a virus scanner, a viewer) can hold a file for a moment on Windows: then try again. */
+export function patient(step) {
+  for (let i = 0; ; i++) {
+    try { return step(); } catch (e) {
+      if (i >= 6 || !/EBUSY|EPERM|EACCES/.test(String(e?.code))) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * (i + 1));
+    }
+  }
+}
+
 /** Write a file in one step: a reader sees the old text or the new one, never half of it. */
 export function writeWhole(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const part = path.join(path.dirname(file), `.${path.basename(file).slice(0, 60)}.${process.pid}.part`);
-  fs.writeFileSync(part, text, "utf8");
-  for (let i = 0; ; i++) {
-    try { fs.renameSync(part, file); return; } catch (e) {
-      // Another program (a virus scanner, a viewer) can hold the old file for a moment on Windows.
-      if (i >= 6 || !/EBUSY|EPERM|EACCES/.test(String(e?.code))) { fs.rmSync(part, { force: true }); throw e; }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * (i + 1));
-    }
-  }
+  try {
+    fs.writeFileSync(part, text, "utf8");
+    patient(() => fs.renameSync(part, file));
+  } catch (e) { fs.rmSync(part, { force: true }); throw e; }
 }
 
 /** A report number the way career-ops writes it in file names: "1" and "001" are both "001". */

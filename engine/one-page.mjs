@@ -1,4 +1,4 @@
-// The "One page" resume: templates/one-page.tex filled in by code, no AI.
+// The "Simple" resume: templates/one-page.tex filled in by code, no AI.
 //
 //  fromTailored  the JSON a tailoring run gives (career-ops' HTML builder shape) -> Content
 //  fromMain      the JSON of the main resume (the shape mainPrompt in latex.mjs asks for) -> Content
@@ -15,8 +15,8 @@
 //   experience:     Entry[],  projects: Entry[],
 //   sections:       [{ title, kind, entries: Entry[] }],
 //   skills:         [{ category, items }],
-//   certifications: [{ name, issuer, dates, url }],
-//   achievements:   [{ name, result, dates, url }],
+//   certifications: [{ name, issuer, dates, url, more: [] }],     more: its other links
+//   achievements:   [{ name, result, dates, url, more: [] }],
 //   titles:         { experience: "..." }     headings, only for a resume not in English
 // }
 // Entry = { name, context, dates, links: [], bullets: [], plain }
@@ -35,8 +35,17 @@ const texts = (v) => (Array.isArray(v) ? v : [v]).map(str).filter(Boolean);
 const joined = (...parts) => parts.flat().map(str).filter(Boolean).join(" | ");
 
 const DOMAIN = "[\\w-]+(?:\\.[\\w-]+)*\\.(?:com|org|net|dev|io|in|ai|app|co|me|edu|gov|info|tech|site|xyz|page|link|be|uk|de|eu|us|ca|au|fr|gg|sh|so|ly)";
+// Tools with a name like an address.
+const TOOL = /^(?:(?:asp|vb|ado|ml|diagrams)\.net|(?:socket|draw|crates)\.io|(?:fast|h2o)\.ai)\b/i;
 /** A whole string that is a web address: with a scheme, or a plain domain such as github.com/x/y. */
-const isUrl = (s) => /^https?:\/\/\S+$/i.test(s) || new RegExp(`^${DOMAIN}(?:/\\S*)?$`, "i").test(s);
+const isUrl = (s) => /^https?:\/\/\S+$/i.test(s) || (!TOOL.test(s) && new RegExp(`^${DOMAIN}(?:/\\S*)?$`, "i").test(s));
+/** The same for one of the parts of "(...)": "Booking.com" and "Fly.io, Redis" are names, "asha.dev" is an address. */
+const isLink = (p, all) => isUrl(p) && (/^www\.|\//i.test(p) || (!/[A-Z]/.test(p) && (!/\.(?:net|io|ai)$/.test(p) || all.every((x) => x === p || isDate(x)))));
+/** What may stand in an address: brackets too, when they close again, as in many DOIs. */
+const ADDRESS = "(?:[^\\s()]|\\([^\\s()]*\\))+";
+const LINK = new RegExp(`\\[([^\\]]+)\\]\\((${ADDRESS})\\)`, "g");
+/** Links without repeats. */
+const unique = (urls) => urls.filter((u, i) => urls.findIndex((x) => bare(x).toLowerCase() === bare(u).toLowerCase()) === i);
 const withScheme = (u) => (!u ? "" : /^(?:https?|mailto):/i.test(u) ? u : `https://${u}`);
 const bare = (u) => u.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
 const isCode = (u) => /^(?:www\.)?github\.com\b/i.test(bare(u));
@@ -54,7 +63,7 @@ const unmark = (s) => str(s).replace(/`([^`]*)`/g, "$1").replace(/(?<!\w)(?:\*\*
 /** A title on its own, and the link it carried if it was written as [title](link). */
 function titled(v) {
   const links = [];
-  const name = squash(str(v).replace(/\[([^\]]+)\]\((\S+?)\)/g, (_, t, u) => { links.push(u); return t; }));
+  const name = squash(str(v).replace(LINK, (_, t, u) => { links.push(u); return t; }));
   return { name: unmark(name), links };
 }
 
@@ -80,25 +89,50 @@ function visible(cv) {
 // The first match wins. Only the sections the JSON covers need names in other languages:
 // they must never be printed twice.
 const KINDS = [
+  ["other", /\b(?:coding|programming|online|social|web)\s+(?:profiles?|presence)\b/i],
   ["por", /responsibilit|leadership|volunteer|extra-?\s?curricular|co-?curricular|\bactivit|\bclubs?\b|\bsociet/i],
   ["research", /research|publication|\bpapers?\b|patent|thesis|dissertation|conference|\btalks?\b|teaching/i],
   ["hackathons", /hackathon|competition/i],
   ["projects", /projec|projekt|projet|proyec|progett|projet|prosjekt|proyek|open.?source/i],
-  ["experience", /experien|exp[eé]rien|experi[eê]n|erfahrung|werdegang|do[sś]wiadczeni|esperienz|ervaring|erfaring|pengalaman|deneyim|employment|internship|work history|trayectoria|parcours prof/i],
-  ["education", /educat|academic|ausbildung|bildung|studium|formation|formaci|formazione|forma[cç][aã]o|[eé]tudes|opleiding|utdann|uddann|e[gğ]itim|wykszta|pendidikan|istruzione|qualification/i],
+  ["experience", /experien|exp[eé]rien|experi[eê]n|erfahrung|werdegang|do[sś]wiadczeni|esperienz|ervaring|erfaring|pengalaman|deneyim|employment|internship|(?:work|career) history|professional background|trayectoria|parcours prof/i],
+  ["education", /educat|\bacademics?$|\bacademic\s+(?:background|record|history|detail|information|profile|credential|performance|score|result|career|course)|ausbildung|bildung|studium|\bformation|\bformaci|\bformazion|\bforma[cç][aã]o|[eé]tudes|opleiding|utdann|uddann|e[gğ]itim|wykszta|pendidikan|istruzione|qualification/i],
   ["certifications", /certif|zertif|certyf|sertif|licen[cs]e|credential|weiterbildung|\bcourses\b/i],
   ["achievements", /achievement|award|hono[u]?rs?\b|scholarship|auszeichnung|distinction|\bprix\b|premio|pr[eê]mio|nagrod|recognition/i],
-  ["skills", /skill|competenc|comp[eé]tenc|kenntnis|f[aä]higkeit|umiej|habilidad|competenz|vaardighe|kompeten|technolog|tech stack/i],
-  ["summary", /summary|profil|objective|\babout\b|zusammenfassung|r[eé]sum[eé]|resumen|perfil|sommario|samenvatting|resumo|podsumowanie/i],
+  ["skills", /skill|competenc|comp[eé]tenc|kenntnis|f[aä]higkeit|umiej|habilidad|competenz|vaardighe|kompeten|technolog|tech stack|programming languages|^proficienc|\b(?:technical|computer|software|it)\s+(?:proficienc|expertise)|f[æa]rdighed|ferdighet/i],
+  ["summary", /summary|profil[eo]?\b|objective|\babout\b|zusammenfassung|r[eé]sum[eé]|resumen|perfil|sommario|samenvatting|resumo|podsumowanie/i],
 ];
 const kindOf = (title) => KINDS.find(([, re]) => re.test(title))?.[0] ?? "other";
 
-/** The "## " sections of cv.md, in order. */
+// Text pasted from Word or a PDF has no "## ". Its headings are short lines made of these words
+// only, so "Research Assistant" or a company in capitals is never taken for one.
+const HEADING = /^(?:experiences?|employment|internships?|education|academics?|qualifications?|skills?|proficienc(?:y|ies)|expertise|projects?|research|publications?|papers|patents?|certifications?|certificates?|licen[cs]es|courses|coursework|trainings?|achievements?|accomplishments?|awards?|hono[u]?rs?|scholarships?|recognitions?|responsibility|leadership|volunteering|activities|curriculars?|extracurriculars?|cocurriculars?|hackathons?|competitions?|languages?|interests?|hobbies|references?|summary|profiles?|objective|about|contact|memberships?|affiliations?|conferences?|talks|teaching|workshops?|seminars?|information|details|background|history|strengths|declaration|service|involvement|contributions?|scores|sports|presentations?|fellowships?|grants|blogs?|articles|projekte?|projets?|proyectos?|progetti|projetos?|experiencia|exp[eé]riences?|experi[eê]ncia|\p{L}*erfahrung|werdegang|esperienz[ae]|ervaring|erfaring|ausbildung|bildung|studium|formation|formaci[oó]n|formazione|forma[cç][aã]o|opleiding|comp[eé]tences|compet[eê]ncias|competenze|kenntnisse|f[aä]higkeiten|habilidades|langues|idiomas|sprachen|lingue|certificaciones|zertifikate|premios|pr[eê]mios|auszeichnungen|publicaciones|publikationen|perfil|profil|profilo|resumen|resumo|zusammenfassung|int[eé]r[eê]ts|intereses|interessen|voluntariado|ehrenamt)$/iu;
+const BESIDE = /^(?:work|professional|relevant|technical|key|core|academic|personal|other|additional|selected|career|coding|online|social|programming|community|open|source|industrial|major|notable|student|soft|computer|it|software|tools|technologies|links|top|areas|test|known|attended|completed|military|volunteer|voluntary|extra|co|positions?|clubs|societies|and|of|the|in|me|profesional(?:es)?|professionnelles?|acad[eé]mic[ao]s?|laboral|y|et|und|e|de)$/iu;
+function plainHeading(line, now) {
+  if (/^\s*(?:[-*+\u2022]|\d+[.)])\s/.test(line)) return "";
+  const t = unmark(line.replace(/^\s*#+\s*/, ""));
+  // "Achievements:" inside a job belongs to the job.
+  if (t.length > 50 || (/:$/.test(t) && /[a-z]/.test(t) && ["experience", "projects"].includes(now))) return "";
+  const all = t.replace(/:$/, "").replace(/\b(extra|co)-(?=c)/gi, "$1").split(/[\s/&,-]+/).filter(Boolean);
+  const heads = all.filter((w) => HEADING.test(w));
+  return all.length < 7 && (heads.length || /^(?:volunteer|voluntary|community) work$/i.test(t)) && all.every((w) => heads.includes(w) || BESIDE.test(w)) ? t : "";
+}
+
+/** The "## " sections of cv.md, in order. Without any "## ", the headings it does have: "# ", or plain lines. */
 function cvSections(cv) {
   const out = [];
-  for (const line of visible(cv).split("\n")) {
-    const h = /^ {0,3}##\s+(.+?)\s*#*\s*$/.exec(line);
-    if (h) { const title = titled(h[1]).name.replace(/:$/, ""); out.push({ title, kind: kindOf(title), lines: [] }); }
+  const lines = visible(cv).split("\n");
+  const read = (re) => lines.map((l) => re.exec(l)?.[1] ?? "");
+  let heads = read(/^ {0,3}##\s+(.+?)\s*#*\s*$/);
+  if (!heads.some(Boolean)) {
+    heads = read(/^ {0,3}#\s+(.+?)\s*#*\s*$/);
+    // The first "# " is the person's name.
+    const name = heads.findIndex(Boolean);
+    if (name >= 0 && !plainHeading(heads[name])) heads[name] = "";
+    if (!heads.some(Boolean)) heads = null;
+  }
+  for (const [i, line] of lines.entries()) {
+    const h = heads ? heads[i] : plainHeading(line, out.at(-1)?.kind);
+    if (h) { const title = titled(h).name.replace(/:$/, ""); out.push({ title, kind: kindOf(title), lines: [], pasted: !heads }); }
     else out.at(-1)?.lines.push(line);
   }
   return out;
@@ -113,6 +147,8 @@ function cvHead(cv, label) {
 }
 
 const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|vs|cf|al|approx|ca|dept|univ|nos?|figs?|vol|pp|eqs?|sec|ed|eds|mr|mrs|ms|dr|prof|sr|jr|st|mt|inc|ltd|co|corp|pvt|govt|asst|assoc|b\.?\s?tech|m\.?\s?tech|b\.?\s?sc|m\.?\s?sc|ph\.?\s?d|u\.s|u\.k|[a-z])\.$/i;
+// These end a sentence as often as not: only before a number they do not, as in "Rs. 500" or "Jan. 2024".
+const BEFORE_NUMBER = /(?:^|[\s(])(?:rs|inr|usd|max|(?<!\d\s)min|avg|est|ver|ch|art|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.$/i;
 /** Split at sentence ends. Only spaces go away; "e.g.", "Node.js", "v1.2" and "3.5%" stay whole. */
 export function sentences(text) {
   const t = squash(String(text ?? ""));
@@ -121,7 +157,8 @@ export function sentences(text) {
   for (const m of t.matchAll(/[.!?]["'\u201d\u2019)\]]*(?:\*\*)?\s+(?=["'\u201c\u2018([]?(?:\*\*)?["'\u201c\u2018([]?[\p{Lu}\p{N}$\u20b9])/gu)) {
     const part = t.slice(from, m.index + m[0].trimEnd().length);
     const open = (a, b) => part.split(a).length > part.split(b).length;
-    if (ABBREVIATION.test(t.slice(from, m.index + 1)) || open("(", ")") || open("[", "]") || part.split("**").length % 2 === 0) continue;
+    const end = t.slice(from, m.index + 1);
+    if (ABBREVIATION.test(end) || (BEFORE_NUMBER.test(end) && /^[\d$\u20b9]/.test(t.slice(m.index + m[0].length))) || open("(", ")") || open("[", "]") || part.split("**").length % 2 === 0) continue;
     out.push(part);
     from = m.index + m[0].length;
   }
@@ -142,15 +179,19 @@ const LINK_WORD = /^(?:link|url|certificate|credential|verify|view|show|see|demo
 /** Take a date and links out of "(...)"; whatever else it says comes back as text. */
 function aside(text, e) {
   if (isDate(text) && !e.dates) { e.dates = text; return ""; }
-  const rest = text.split(/\s*[,;|]\s*/).filter((p) => {
+  const all = text.split(/\s*[,;|]\s*/);
+  const rest = all.filter((p) => {
     const link = /^\[([^\]]+)\]\((\S+)\)$/.exec(p);
-    if (isUrl(p) || (link && LINK_WORD.test(link[1]))) { e.links.push(link ? link[2] : p); return false; }
+    if (isLink(p, all) || (link && LINK_WORD.test(link[1]))) { e.links.push(link ? link[2] : p); return false; }
     if (isDate(p) && !e.dates) { e.dates = p; return false; }
     return true;
   });
-  return rest.length === text.split(/\s*[,;|]\s*/).length ? text : rest.join(", ");
+  return rest.length === all.length ? text : rest.join(", ");
 }
 
+const TAIL = new RegExp(`(?:^|\\s)\\(?((?:https?://|[\\w-]+(?:\\.[\\w-]+)+/)${ADDRESS})\\)?[.,;]?$`, "i");
+const BOLD = new RegExp(`^(\\[?)(\\*\\*|__)(.+?)\\2(\\]\\((${ADDRESS})\\))?`);
+const LINKED = new RegExp(`^()()\\[([^\\]]+)\\](\\((${ADDRESS})\\))`);
 /** "**Title** (2026) -- Tech, tech. Sentence. link" and the other ways an item is written. */
 function parseItem(raw) {
   const e = { name: "", context: "", dates: "", links: [], text: "", marked: false };
@@ -158,14 +199,14 @@ function parseItem(raw) {
   let t = squash(raw);
   // Links at the end first: "... https://x.y/z", "... [Certificate](https://x.y/z)", "... (github.com/x/y)".
   const tail = [];
-  for (let m; (m = /(?:^|\s)\(?((?:https?:\/\/|[\w-]+(?:\.[\w-]+)+\/)[^\s()]+)\)?[.,;]?$/i.exec(t) ?? /\s*[|,]?\s*\(?\[([^\]]+)\]\((\S+?)\)\)?[.,;]?$/.exec(t));) {
+  for (let m; (m = TAIL.exec(t) ?? /\s*[|,]?\s*\(?\[([^\]]+)\]\((\S+?)\)\)?[.,;]?$/.exec(t));) {
     const url = (m[2] ?? m[1]).replace(/[.,;]+$/, "");
     if (m[2] ? !LINK_WORD.test(unmark(m[1])) || !m.index : !isUrl(url)) break;
     tail.unshift(url);
     // "Code: https://..." loses its label with its address.
     t = t.slice(0, m.index).replace(/(^|[\s(])([a-z]+)\s*:$/i, (all, before, w) => (LINK_WORD.test(w) ? before : all)).replace(/\s*(?:--|\u2014|\u2013|[|,:])\s*$/, "").trim();
   }
-  const bold = /^(\[?)(\*\*|__)(.+?)\2(\]\((\S+?)\))?/.exec(t) ?? /^()()\[([^\]]+)\](\((\S+?)\))/.exec(t);
+  const bold = BOLD.exec(t) ?? LINKED.exec(t);
   if (bold && (!bold[1] || bold[4])) {
     const head = titled(bold[3]);
     e.name = head.name;
@@ -173,11 +214,13 @@ function parseItem(raw) {
     e.marked = true;
     t = t.slice(bold[0].length);
   } else {
-    // No bold: the title runs up to " -- ", or to a date or a link in brackets.
+    // No bold: the title runs up to " -- ", or to a date or an address in brackets. "[text](address)" is part of it.
     const stop = /\s+(?:--|\u2014|\u2013|\|)\s+/.exec(t)?.index ?? t.length;
-    const brackets = [...t.slice(0, stop).matchAll(/\s*\(([^()]+)\)/g)].find((m) => m[1].split(/\s*[,;|]\s*/).some((p) => isDate(p) || isUrl(p)));
+    const brackets = [...t.slice(0, stop).matchAll(/(?<!\])\s*\(([^()]+)\)/g)].find((m) => m[1].split(/\s*[,;|]\s*/).some((p, _, all) => isDate(p) || isLink(p, all)));
     const end = brackets ? brackets.index : stop;
-    e.name = titled(t.slice(0, end)).name;
+    const head = titled(t.slice(0, end));
+    e.name = head.name;
+    e.links.push(...head.links);
     e.marked = end < t.length || tail.length > 0;
     t = t.slice(end);
   }
@@ -207,39 +250,48 @@ function itemEntry(raw, kind, subs = []) {
   return { name, context: joined(extra), dates: dates(when), links, bullets: [...parts, ...subs].filter(Boolean), plain: "" };
 }
 
-/** One section of cv.md as entries: list items, "### Title" blocks and plain paragraphs. */
-function cvEntries({ lines, kind }) {
+/** A line that is the title of the list under it: "**Student Lead, Example Club** (2024 - 2025)". Pasted text has no bold. */
+const isTitle = (line, pasted) => {
+  if (pasted && line.length <= 100 && line.split(/\s+/).length <= 12 && !/[.;!?]$/.test(line)) return true;
+  const m = /^(\*\*|__)(.+?)\1\s*(.*)$/.exec(line);
+  return !!m && m[2].split(/\s+/).length <= 12 && m[3].length <= 100 && (!m[3] || /^[(|,:\u2013\u2014-]/.test(m[3]) || isDate(m[3]));
+};
+
+/** One section of cv.md as entries: list items, "### Title" or "**Title**" with what is under it, and plain paragraphs. */
+function cvEntries({ lines, kind, pasted }) {
   const blocks = [];
   let gap = true;
   for (const line of lines) {
     if (!line.trim()) { gap = true; continue; }
-    if (/^\s*(?:[-*_]\s*){3,}$/.test(line) || /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(line)) continue; // a rule, or the line under a table's heading
+    if (/^\s*(?:[-*_=]\s*){3,}$/.test(line) || /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(line)) continue; // a rule, or the line under a table's heading
     const last = blocks.at(-1);
     const row = /^\s*\|(.+)\|\s*$/.exec(line);
     if (row) { blocks.push({ text: row[1].split("|").map((x) => x.trim()).filter(Boolean).join(" | "), subs: [] }); gap = true; continue; }
     const head = /^ {0,3}#{3,6}\s+(.+?)\s*#*\s*$/.exec(line);
-    const item = /^(\s*)(?:[-*+\u2022]|\d{1,2}[.)])\s+(.*)$/.exec(line);
+    const item = /^(\s*)(?:[-*+\u2022\u25cf\u25aa\uf0b7]|\d{1,2}[.)])\s+(.*)$/.exec(line);
+    if (item && last?.lines && isTitle(last.lines[0], pasted) && !/^(?:\*\*|__)/.test(item[2])) { [last.title, ...last.under] = last.lines; delete last.text; delete last.lines; }
     if (head) blocks.push({ head: head[1], under: [], subs: [] });
-    else if (item && last && (last.head || (item[1].length >= 2 && last.item))) last.subs.push(item[2]);
+    else if (item && last && (last.head || last.title || (item[1].length >= 2 && last.item))) last.subs.push(item[2]);
     else if (item) blocks.push({ item: item[2], subs: [] });
-    else if (!gap && last && (last.subs.length || last.item || last.text)) {
+    else if (!gap && last && (last.subs.length || last.item || last.text) && !(last.title && isTitle(line.trim(), pasted && /[.;!?]$/.test(last.subs.at(-1) ?? "")))) {
       if (last.subs.length) last.subs.push(`${last.subs.pop()} ${line.trim()}`);
-      else last[last.item ? "item" : "text"] += ` ${line.trim()}`;
+      else { last[last.item ? "item" : "text"] += ` ${line.trim()}`; last.lines?.push(line.trim()); }
     } else if (last?.head) last.under.push(line.trim());
-    else blocks.push({ text: line.trim(), subs: [] });
+    else blocks.push({ text: line.trim(), lines: [line.trim()], under: [], subs: [] });
     gap = false;
   }
   return blocks.map((b) => {
     if (b.item) return itemEntry(b.item, kind, b.subs);
     if (b.text) return { name: "", context: "", dates: "", links: [], bullets: [], plain: b.text };
     // "### Name -- place", then "**Role**", a line of dates, a line of text.
-    const { name: head, links } = titled(b.head);
-    const e = { dates: "", links };
+    const item = b.title ? parseItem(b.title) : null;
+    const { name: head, links } = item ?? titled(b.head);
+    const e = { dates: item?.dates ?? "", links };
     const title = head.replace(/\s*\(([^()]+)\)$/, (all, x) => { const left = aside(x, e); return left === x ? all : left && ` (${left})`; });
-    const cut = /^(.+?)\s+(?:--|\u2014|\u2013|\|)\s+(.+)$/.exec(title);
-    const extra = cut ? [cut[2]] : [];
+    const cut = item ? null : /^(.+?)\s+(?:--|\u2014|\u2013|\|)\s+(.+)$/.exec(title);
+    const extra = cut ? [cut[2]] : item?.extra ?? [];
     const own = [];
-    for (const l of b.under) {
+    for (const l of [item?.text, ...b.under].filter(Boolean)) {
       const left = aside(unmark(l), e);
       if (left && (/^\*\*.+\*\*$/.test(l) || isLabel(l))) extra.push(left); else if (left) own.push(...sentences(l));
     }
@@ -333,17 +385,24 @@ const experienceRows = (rows) => list(rows).map((e) => {
 const projectRows = (rows, known) => list(rows).map((e) => {
   const { name, links } = titled(e.name);
   const bullets = texts(e.bullets ?? []);
-  const all = [...links, ...texts(address(e.url)), ...texts(address(e.demo)), ...(find(name, known)?.links ?? [])];
+  // What it is comes before its points, unless a point says the same.
+  const about = sentences(str(e.description)).filter((s) => !bullets.some((b) => words(s).every((w) => words(b).includes(w))));
   return {
     name, context: joined(str(e.tech), str(e.context), str(e.badge)), dates: dates(e.dates),
-    links: all.filter((u, i) => all.findIndex((x) => bare(x).toLowerCase() === bare(u).toLowerCase()) === i),
-    bullets: bullets.length ? bullets : sentences(str(e.description)), plain: "",
+    links: unique([...links, ...texts(address(e.url)), ...texts(address(e.demo)), ...(find(name, known)?.links ?? [])]),
+    bullets: [...about, ...bullets], plain: "",
   };
 }).filter((e) => e.name);
 
 const cutYear = (name, when) => {
   const m = when ? null : /^(.+?)\s*\(([^()]+)\)$/.exec(name);
   return m && isDate(m[2]) ? [m[1], dates(m[2])] : [name, dates(when)];
+};
+/** The link of a certification or award, and the others when cv.md gives more than one. */
+const rowLinks = (x, own, known = []) => {
+  const all = [...own, ...texts(address(x.url)), ...list(x.links).map(address)];
+  const [url = "", ...more] = unique([...all, ...(known.length > 1 || !all.length ? known : [])]);
+  return { url, more };
 };
 const certificationRows = (rows, known) => list(rows).map((x) => {
   const t = titled(x.title ?? x.name);
@@ -353,7 +412,7 @@ const certificationRows = (rows, known) => list(rows).map((x) => {
   // "Program (Issuer, credit)": the brackets become the small line next to the title.
   const m = issuer ? null : /^(.+?)\s+\(([^()]+)\)$/.exec(name);
   if (m) { name = m[1]; issuer = m[2]; }
-  return { name, issuer, dates: when || cv?.dates || "", url: t.links[0] ?? (address(x.url) || cv?.links[0] || "") };
+  return { name, issuer, dates: when || cv?.dates || "", ...rowLinks(x, t.links, cv?.links) };
 }).filter((x) => x.name);
 
 /** Awards: the part before ": " or " -- " is the bold name, the rest is the result. */
@@ -362,16 +421,75 @@ const achievementRows = (rows, known) => list(rows).map((x) => {
   const [full, when] = cutYear(t.name, x.year ?? x.dates);
   const cv = find(full, known);
   const m = /^(.{2,}?)(?::\s+|\s+(?:--|\u2014|\u2013)\s+)(.+)$/.exec(full);
-  return { name: m ? m[1] : full, result: joined(m ? m[2] : "", unmark(x.org), unmark(x.description)), dates: when || cv?.dates || "", url: t.links[0] ?? (address(x.url) || cv?.links[0] || "") };
+  return { name: m ? m[1] : full, result: joined(m ? m[2] : "", unmark(x.org), unmark(x.description)), dates: when || cv?.dates || "", ...rowLinks(x, t.links, cv?.links) };
 }).filter((x) => x.name);
 
 const skillRows = (rows) => list(rows).map((k) => ({ category: unmark(k?.category).replace(/\s*:$/, ""), items: unmark(k && typeof k === "object" ? k.items : k) })).filter((k) => k.items);
 
 const TAKEN = ["education", "experience", "projects", "skills", "certifications", "achievements", "summary"];
-/** Sections of cv.md the JSON has no place for, without what it already shows somewhere else. */
-const ownSections = (secs, shown) => secs.filter((s) => !TAKEN.includes(s.kind)).map((s) => ({
-  title: s.title, kind: s.kind, entries: s.entries.filter((e) => e.plain || !shown.some((n) => same(n, e.name))),
-})).filter((s) => s.entries.length);
+/** Is this entry on the page already? By its title, or as a job: the same company and the same role. */
+function placed(c, rows) {
+  const names = [...c.experience, ...c.projects, ...c.certifications, ...c.achievements].map((e) => e.name);
+  const jobs = list(rows).map((e) => ({ role: titled(e?.role).name, company: titled(e?.company).name })).filter((j) => j.role && j.company);
+  const holds = (e, role) => [e.name, ...e.context.split(" | "), e.bullets[0]].some((p) => {
+    const n = alike(role, p);
+    return n === 1 || (n >= 0.8 && Math.min(words(role).length, words(p).length) > 1);
+  });
+  return (e) => !!e.name && (names.some((n) => same(n, e.name)) || jobs.some((j) => same(j.company, e.name) && holds(e, j.role)));
+}
+
+const pieces = (s) => str(s).split(/[,;:|\u2022\u00b7]|\s(?:--|\u2013|\u2014|and|&)\s/).map((p) => words(p).join(" ")).filter(Boolean);
+const CONTACT = /^contact|^personal (?:details|info)/i;
+/** Does this entry only say what Skills, Education or the header say? For a heading KINDS does not know. */
+function repeated(c, place) {
+  const skills = new Set(c.skills.flatMap((k) => [...pieces(k.category), ...pieces(k.items)]));
+  const studied = new Set(words(c.education.flatMap((e) => [e.degree, e.school, e.score, e.dates, ...e.notes]).join(" ")));
+  const { phone, email, website, github, linkedin, credly } = c.contact;
+  const digits = (t) => t.replace(/\D/g, "").slice(-10);
+  const known = [email, website, credly, github && `github.com/${github}`, linkedin && `linkedin.com/in/${linkedin}`, github, linkedin].filter(Boolean);
+  return (e, title) => {
+    const all = [e.name, e.context, e.dates, ...e.bullets, e.plain].filter(Boolean);
+    let left = [...all, ...e.links].join(" ").toLowerCase().replace(/https?:\/\/|mailto:|www\./g, "");
+    // The place is no part of this template's header, so only a list of contact details leaves it out.
+    for (const v of CONTACT.test(title) && place ? [...known, place] : known) if (![github, linkedin].includes(v) || /github|linkedin/.test(left)) left = left.replaceAll(bare(v).toLowerCase(), " ");
+    left = left.replace(/\+?\d[\d\s().-]{6,}/g, (n) => (phone && digits(n) === digits(phone) ? " " : n));
+    if (!/[\p{L}\p{N}]/u.test(left.replace(/\b(?:e-?mail|mail|phone|mobile|tel|telephone|number|no|contact|github|linkedin|website|portfolio|credly|link|profile|id|location|address)\b/g, ""))) return true;
+    if (e.links.length) return false;
+    const label = e.name && c.skills.some((k) => alike(k.category, e.name) > 0) ? all.slice(1) : all;
+    if (label.length && label.flatMap(pieces).every((p) => skills.has(p))) return true;
+    const w = all.flatMap(words);
+    return w.length > 3 && w.every((x) => studied.has(x));
+  };
+}
+
+/** Sections the JSON has no place for, without what the page already shows somewhere else. */
+function onlyNew(secs, c, rows, place) {
+  const [isPlaced, isRepeated] = [placed(c, rows), repeated(c, place)];
+  return secs.map((s) => {
+    const entries = s.entries.filter((e) => !isPlaced(e));
+    // One word of a list in Skills too is no reason to break the list: the whole section repeats, or it stays.
+    const fresh = s.kind !== "other" || /interest|hobb/i.test(s.title) ? entries : entries.filter((e) => !isRepeated(e, s.title));
+    return { ...s, entries: fresh.length && !CONTACT.test(s.title) ? entries : fresh };
+  }).filter((s) => s.entries.length);
+}
+const ownSections = (secs) => secs.filter((s) => !TAKEN.includes(s.kind)).map(({ title, kind, entries }) => ({ title, kind, entries }));
+
+/** "First Prize: Example Hackathon" as an award, when cv.md describes that hackathon: the prize goes there, so it stands on the page once. */
+function joinWins(c) {
+  for (const e of c.sections.filter((s) => s.kind === "hackathons").flatMap((s) => s.entries)) c.achievements = c.achievements.filter((x) => {
+    const told = x.result.split(" | ");
+    if (!e.name || !told.some((t) => same(t, e.name))) return true;
+    const has = new Set(words([e.name, e.context, e.dates, ...e.bullets].join(" ")));
+    if (!e.dates) e.dates = x.dates;
+    for (const t of [x.name, ...told, x.dates === e.dates ? "" : x.dates]) {
+      if (words(t).every((w) => has.has(w))) continue;
+      if (isLabel(t)) e.context = joined(e.context, t); else e.bullets = [...e.bullets, t];
+    }
+    e.links = unique([...e.links, ...[x.url, ...x.more].filter(Boolean)]);
+    return false;
+  });
+  return c;
+}
 
 /** A tailored resume: career-ops' HTML builder JSON. */
 export function fromTailored(payload, { profile = {}, cv = "" } = {}) {
@@ -384,9 +502,9 @@ export function fromTailored(payload, { profile = {}, cv = "" } = {}) {
     sections: [], skills: skillRows(p.skills), certifications: certificationRows(p.certifications, of()), achievements: achievementRows(p.awards, of()),
   };
   if (!c.skills.length) c.skills = skillRows(texts(p.competencies ?? []).length ? [{ items: texts(p.competencies) }] : []);
-  c.sections = ownSections(secs, [...c.experience, ...c.projects, ...c.certifications, ...c.achievements].map((e) => e.name).concat(list(p.experience).map((e) => str(e?.company)).filter(Boolean)));
+  c.sections = onlyNew(ownSections(secs), c, p.experience, str(p.candidate?.location) || str(profile?.candidate?.location));
   if (p.lang && !/^en\b/i.test(p.lang) && p.sections) c.titles = { ...p.sections, achievements: p.sections.awards };
-  return c;
+  return joinWins(c);
 }
 
 /** The main resume: the LaTeX builder's JSON plus certifications and sections. */
@@ -401,23 +519,26 @@ export function fromMain(data, { profile = {}, cv = "" } = {}) {
   };
   // The main resume holds everything: a list the AI left out comes from cv.md.
   if (!c.projects.length) c.projects = of("projects");
-  if (!c.certifications.length) c.certifications = certificationRows(of("certifications").map((e) => ({ title: e.name, org: joined(e.context, e.bullets), year: e.dates, url: e.links[0] })), []);
-  if (!c.achievements.length) c.achievements = achievementRows(of("achievements").map((e) => ({ title: e.name, org: e.context, description: e.bullets.join(" "), year: e.dates, url: e.links[0] })), []);
-  const shown = [...c.experience, ...c.projects, ...c.certifications, ...c.achievements].map((e) => e.name);
-  const mine = ownSections(secs, shown);
+  if (!c.certifications.length) c.certifications = certificationRows(of("certifications").map((e) => ({ title: e.name, org: joined(e.context, e.bullets), year: e.dates, links: e.links })), []);
+  if (!c.achievements.length) c.achievements = achievementRows(of("achievements").map((e) => ({ title: e.name, org: e.context, description: e.bullets.join(" "), year: e.dates, links: e.links })), []);
+  const fresh = (some) => onlyNew(some, c, d.experience, str(profile?.candidate?.location));
+  const mine = fresh(ownSections(secs));
   const theirs = list(d.sections).filter((s) => str(s?.title) && !mine.some((m) => alike(m.title, s.title) === 1)).map((s) => {
     const title = titled(s.title).name;
     const kind = kindOf(title);
     return {
-      title, kind: TAKEN.includes(kind) ? "other" : kind, entries: list(s.entries).map((e) => {
+      title, kind: TAKEN.includes(kind) ? "other" : kind, entries: list(s.entries).flatMap((e) => {
         const { name, links } = titled(e.name);
         const bullets = texts(e.bullets ?? []);
-        return { name, context: str(e.context), dates: dates(e.dates), links: [...links, ...texts(address(e.url)), ...(find(name, of())?.links ?? [])].filter((u, i, a) => a.indexOf(u) === i), bullets, plain: "" };
-      }).filter((e) => e.name && !shown.some((n) => same(n, e.name))),
+        const blank = { name: "", context: "", dates: "", links: [], bullets: [], plain: "" };
+        // Without a title, such as a list of languages: each line on its own.
+        if (!name) return [joined(e.context, dates(e.dates)), ...bullets, address(e.url)].filter(Boolean).map((plain) => ({ ...blank, plain }));
+        return { ...blank, name, context: str(e.context), dates: dates(e.dates), links: unique([...links, ...texts(address(e.url)), ...(find(name, of())?.links ?? [])]), bullets };
+      }),
     };
-  }).filter((s) => s.entries.length);
-  c.sections = [...mine, ...theirs];
-  return c;
+  });
+  c.sections = [...mine, ...fresh(theirs)];
+  return joinWins(c);
 }
 
 /* ===== Text -> LaTeX ===== */
@@ -490,6 +611,7 @@ const href = (u) => {
   return ascii === url ? tex : `\ue001${tex}\ue002`;
 };
 
+const MARKS = new RegExp(`\\*\\*(\\S(?:.*?\\S)?)\\*\\*|(?<!\\w)__(\\S(?:.*?\\S)?)__(?!\\w)|\`([^\`]+)\`|${LINK.source}|https?://(?:[^\\s<>()]|\\([^\\s<>()]*\\))*(?:[^\\s<>().,;:!?'\u201d]|\\([^\\s<>()]*\\))`, "g");
 /**
  * Text with **bold**, [links](...) and `code` as LaTeX. `bold` counts what may still be
  * bold: { left: in the whole resume, entry: in this entry }. Without it nothing is.
@@ -499,7 +621,7 @@ function rich(text, bold = null) {
   let at = 0;
   const t = str(text).replace(/(^|[\s(\[{/*\u2013\u2014-])"(?=\S)/g, "$1\u201c").replace(/"/g, "\u201d");
   const plain = (s) => esc(s.replace(/(?<!\w)\*\*|\*\*(?!\w)/g, "").replace(/(^|[\s(])[*_](\S(?:[^*_]*\S)?)[*_](?=[\s).,;:!?]|$)/g, "$1$2"));
-  for (const m of t.matchAll(/\*\*(\S(?:.*?\S)?)\*\*|(?<!\w)__(\S(?:.*?\S)?)__(?!\w)|`([^`]+)`|\[([^\]]+)\]\((\S+?)\)|https?:\/\/[^\s<>()]*[^\s<>().,;:!?'\u201d]/g)) {
+  for (const m of t.matchAll(MARKS)) {
     out += plain(t.slice(at, m.index));
     at = m.index + m[0].length;
     const strong = m[1] ?? m[2];
@@ -550,6 +672,9 @@ const icon = (u, mark) => `\\href{${href(u)}}{${mark}}`;
 const linked = (name, url, tail = "") => (url ? `\\href{${href(url)}}{${cell(name)}~\\external}` : cell(name)) + tail;
 const details = (bullets, bold) => (bullets.length ? `\\begin{details}\n${bullets.map((b) => { const t = point(b, bold); return `  \\item ${t.startsWith("[") ? "{}" : ""}${t}\n`; }).join("")}\\end{details}\n` : "");
 
+/** Links after the first one, as small icons. */
+const icons = (urls) => list(urls).map((u) => `~${icon(u, isCode(u) ? "\\faGithub" : "\\faLink")}`).join("");
+
 /** An entry with a small italic line under its title. */
 function project(e, bold) {
   // A very long date would squeeze the title: it joins the small line.
@@ -565,14 +690,13 @@ function project(e, bold) {
 /** An entry with its description under its title, as in Positions of Responsibility. */
 function role(e, bold, one) {
   const [first, ...more] = e.links;
-  const extra = more.map((u) => `~${icon(u, isCode(u) ? "\\faGithub" : "\\faLink")}`).join("");
   const text = [parts(e.context), one ? cell(e.bullets.join(" "), bold) : ""].filter(Boolean).join("\\sep ");
-  return `\\resumeRole{${linked(e.name, first, extra)}}\n  {${text}}{${e.small && e.dates ? "\\footnotesize " : ""}${right(e.name, esc(e.dates))}}\n${one ? "" : details(e.bullets, bold)}`;
+  return `\\resumeRole{${linked(e.name, first, icons(more))}}\n  {${text}}{${e.small && e.dates ? "\\footnotesize " : ""}${right(e.name, esc(e.dates))}}\n${one ? "" : details(e.bullets, bold)}`;
 }
 
 function award(x) {
   const when = right(`${x.name}: ${x.result}`, esc(x.dates));
-  const name = linked(x.name, x.url);
+  const name = linked(x.name, x.url, icons(x.more));
   // A whole sentence is not a title: it stays plain.
   const long = x.name.split(/\s+/).length > 10;
   if (x.result && !long) return `\\resumePOR{${name}}{${parts(x.result)}}{${when}}\n`;
@@ -592,7 +716,7 @@ function sectionBody({ kind, entries }, start) {
       out += run.length > 1 ? details(run, null) : `{\\small ${cell(run[0])}\\par}\n`;
     } else if (kind === "por") out += role(e, start(), e.bullets.slice(0, -1).every((b) => /[.;!?]\W*$/.test(b)));
     else if (kind === "hackathons" && !e.context && e.bullets.length < 2) out += role(e, start(), true);
-    else if (kind === "other" && !e.context && e.bullets.length < 2) out += award({ name: e.name, result: e.bullets[0] ?? "", dates: e.dates, url: e.links[0] });
+    else if (kind === "other" && !e.context && e.bullets.length < 2 && e.links.length < 2) out += award({ name: e.name, result: e.bullets[0] ?? "", dates: e.dates, url: e.links[0] });
     else out += project(e, start());
   }
   return out;
@@ -693,6 +817,19 @@ ${signs.map(([, name, print]) => `  \\DeclareTextCommand{${name}}{OT1}{${print}}
 ${odd.map((c) => `\\sign{${hex(c.codePointAt(0))}}{${units(c)}}{${letter(c)}}\n`).join("")}`;
 }
 
+/**
+ * How many letters of a finished .tex this template prints as "?" (the \sign lines say which),
+ * out of all letters on the page. Russian or Hindi text ends up like that.
+ */
+export const unprintable = (tex) => {
+  const [top, page = ""] = String(tex ?? "").split("\\begin{document}");
+  const lost = new Set([...top.matchAll(/\\sign\{([0-9A-F]+)\}\{[0-9A-F]+\}\{\?\}/g)].map((m) => String.fromCodePoint(parseInt(m[1], 16))));
+  const seen = [...top.matchAll(/^\\newcommand\{\\(?:name|course|university)\}\{(.*)\}$/gm)].map((m) => m[1]).join(" ") + page.replace(/^%.*$/gm, "");
+  const read = [...seen.replace(/\{(?:https?|mailto):[^{}]*\}|\\(?:begin|end|vspace)\{\w+\}|\\[a-z]+\*?/gi, " ")];
+  const missing = read.filter((c) => lost.has(c)).length;
+  return { missing, letters: read.filter((c) => lost.has(c) || /[\p{L}\p{M}]/u.test(c)).length };
+};
+
 let template;
 /** The resume as a .tex file. fit 0: the template as it is, 1: tighter, 2: the tightest that still reads well. */
 export function render(content, { fit = 0, paper = "a4paper" } = {}) {
@@ -716,7 +853,7 @@ export function render(content, { fit = 0, paper = "a4paper" } = {}) {
     own("por"),
     section(title("certifications"), c.certifications.length && "% Arguments: credential URL, name, optional issuer or details, year\n" + c.certifications.map((x) => {
       const when = right(`${x.name}  ${x.issuer}`, esc(x.dates));
-      return x.url ? `\\credential{${href(x.url)}}{${cell(x.name)}}{${parts(x.issuer)}}{${when}}\n` : `\\textbf{${cell(x.name)}}${x.issuer ? ` {\\footnotesize ${parts(x.issuer)}}` : ""}${when ? `\\hfill ${braced(when)}` : ""}\\par\n`;
+      return x.url ? `\\credential{${href(x.url)}}{${cell(x.name)}}{${parts(x.issuer)}${icons(x.more)}}{${when}}\n` : `\\textbf{${cell(x.name)}}${x.issuer ? ` {\\footnotesize ${parts(x.issuer)}}` : ""}${when ? `\\hfill ${braced(when)}` : ""}\\par\n`;
     }).join("")),
     section(title("achievements"), c.achievements.map(award).join("")),
     own("other"),

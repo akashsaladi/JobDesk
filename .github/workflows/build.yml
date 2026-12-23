@@ -141,13 +141,13 @@ jobs:
       - name: Claude Code
         shell: powershell
         run: |
-          & powershell -NoProfile -ExecutionPolicy Bypass -Command (Get-Content -Raw src-tauri/src/setup/claude-windows.ps1)
+          node scripts/run-setup.mjs claude
           & "$env:USERPROFILE\.local\bin\claude.exe" --version
           if ($LASTEXITCODE) { exit 1 }
       - name: MiKTeX, and a page made with it
         shell: powershell
         run: |
-          & powershell -NoProfile -ExecutionPolicy Bypass -Command (Get-Content -Raw src-tauri/src/setup/latex-windows.ps1)
+          node scripts/run-setup.mjs latex
           $tex = "$env:LOCALAPPDATA\Programs\MiKTeX", "$env:ProgramFiles\MiKTeX" | ForEach-Object { "$_\miktex\bin\x64\pdflatex.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $tex) { exit 1 }
           Set-Content page.tex '\documentclass{article}\usepackage{geometry,titlesec,enumitem,tabularx,fontawesome5}\usepackage[hidelinks]{hyperref}\begin{document}Asha \faGithub\end{document}'

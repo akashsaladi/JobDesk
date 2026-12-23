@@ -17,7 +17,7 @@ import { buildAndRenderTailoredCv as webRun } from "jobdesk-real:tailored-cv-run
 import * as checks from "jobdesk-real:cv-checks";
 import { fillMissingDates, keepPayload, padded, readPayload } from "./cv-draft-keep.mjs";
 import { TEX_APP, keepVersion, layOut, mainData, ownSections, pdfPath, pickEngine, profile, rareBold, safeName, sheetFor, str, texPath } from "./latex.mjs";
-import { choice, exists, freeOf, nameFor, noteOld, settle, templateOf } from "./resumes.mjs";
+import { choice, exists, freeOf, nameFor, noteOld, settle, takeName, templateOf } from "./resumes.mjs";
 
 const codeRoot = () => process.env.CAREER_OPS_CODE_ROOT;
 const dataRoot = () => process.env.CAREER_OPS_ROOT;
@@ -53,12 +53,15 @@ async function tidy(raw) {
 /**
  * career-ops' own checks on a tailored resume, in its order: titles against cv.md, roles
  * newest first, structure, and bullets whose wording drifted put back. `error` is a resume
- * the title check can't read.
+ * the title check can't read, or one with a list in a shape nothing here can read.
  */
 async function checkWords(raw) {
-  const [words, titles, order, structure] = await Promise.all([tidy(raw), core("cv-title-check.mjs"), core("cv-experience-order.mjs"), core("verify-cv-structure.mjs")]);
+  const [words, titles, order, structure, schema] = await Promise.all([tidy(raw), core("cv-title-check.mjs"), core("cv-experience-order.mjs"), core("verify-cv-structure.mjs"), core("lib/cv-payload-schema.mjs")]);
   const cv = readCv();
-  const warnings = [];
+  const shape = schema.validatePayload(raw, "html");
+  const bad = shape.errors.filter((e) => /expected an array/.test(e)).map((e) => e.split(":")[0]).filter((k) => Object.keys(Object(raw[k])).length);
+  const odd = shape.warnings.filter((w) => /not a section/.test(w)).map((w) => w.split(":")[0]);
+  const warnings = odd.length ? [`The AI also wrote ${odd.map((k) => `"${k}"`).join(", ")}, which no resume template knows, so it is left out.`] : [];
   const title = checks.titleWarnings?.(titles, words, cv) ?? { ok: true, warnings: [] };
   if (title.ok) warnings.push(...title.warnings);
   const sorted = checks.restoreNewestFirst(words.experience, order.parseExperienceStart);
@@ -68,7 +71,15 @@ async function checkWords(raw) {
   }
   if (checks.structureWarnings) warnings.push(...checks.structureWarnings(structure.verifyStructure(words, cv)));
   if (checks.restoreDriftedBullets) warnings.push(...(await checks.restoreDriftedBullets({ coreRoot: codeRoot(), dataRoot: dataRoot(), payload: words, html: asPage(words) })).warnings);
-  return { words, warnings, error: title.ok ? null : title.error };
+  return { words, warnings, error: bad.length ? `the AI wrote ${bad.join(" and ")} in a form that can't be read. Make it again with the AI` : title.ok ? null : title.error };
+}
+
+/** What a LaTeX template has no place for, said in one line. Simple prints the key skills when there are no others. */
+function noPlace(template, words) {
+  const some = (v) => (Array.isArray(v) ? v.length > 0 : !!str(v));
+  const key = some(words.competencies) && (template.id !== "one-page" || some(words.skills));
+  const what = [some(words.summary) && "summary", key && "key skills"].filter(Boolean);
+  return what.length ? [`This template has no place for your ${what.join(" and ")}, so ${key ? "they are" : "it is"} left out.`] : [];
 }
 
 // Where a web page template prints each list, in career-ops' names for them.
@@ -90,14 +101,16 @@ function leftOut(template, words, own) {
   const all = [...lists, ...titles];
   if (!all.length) return [];
   const many = all.length > 1;
-  return [`This template has no place for ${all.join(", ")}, so ${many ? "they are" : "it is"} left out.${lists.length ? "" : ` The One page and Classic templates show ${many ? "them" : "it"}.`}`];
+  return [`This template has no place for ${all.join(", ")}, so ${many ? "they are" : "it is"} left out.${lists.length ? "" : ` The Simple and Classic templates show ${many ? "them" : "it"}.`}`];
 }
 const ownTitles = async (words) => (await ownSections(words)).map((s) => s.title);
 
+/** What to say when the resume of that name stays as it is and this one gets the next name. */
+const movedTo = (name, free, taken) => (free === name ? [] : [`${name}.pdf ${taken ? "was sent already, or another job uses it, so it" : "is in your archive and"} stays as it is. This one is ${free}.pdf.`]);
 /** The file name to use: an archived resume keeps its own, so this one gets the next. */
 function freeName(name) {
   const free = freeOf(name);
-  return { name: free, moved: free === name ? [] : [`${name}.pdf is in your archive and stays as it is. This one is ${free}.pdf.`] };
+  return { name: free, moved: movedTo(name, free) };
 }
 
 /** Which of the job's keywords the resume doesn't have, as career-ops' own run says it. */
@@ -116,6 +129,7 @@ async function keywords(words, { reportFile, reportNum }) {
 
 export async function buildAndRenderTailoredCv(opts) {
   const { envelope, pdfPaths, send } = opts;
+  let release = null;
   try {
     const picked = choice.getStore() ?? {};
     const template = await templateOf(picked.template);
@@ -124,15 +138,17 @@ export async function buildAndRenderTailoredCv(opts) {
       send({ type: "error", msg: `The AI returned a finished web page. To use the ${template.name} template, Job Desk needs the resume content as JSON. Try tailoring again.` });
       return "error";
     }
-    const { name, moved } = freeName(picked.name ?? await nameFor(pdfPaths.reportNum));
     await noteOld(pdfPaths.reportNum);
-    for (const m of moved) send({ type: "text", text: `${m}\n` });
-    if (template.type === "LaTeX") return await latexRun(opts, template, name);
-    return await pageRun(opts, template, name);
+    const asked = picked.name ?? await nameFor(pdfPaths.reportNum);
+    const got = await takeName(asked, pdfPaths.reportNum);
+    release = got.release;
+    for (const m of movedTo(asked, got.name, got.taken)) send({ type: "text", text: `${m}\n` });
+    if (template.type === "LaTeX") return await latexRun(opts, template, got.name);
+    return await pageRun(opts, template, got.name);
   } catch (e) {
     send({ type: "error", msg: `The resume could not be made: ${messageOf(e)}` });
     return "error";
-  }
+  } finally { release?.(); }
 }
 
 async function latexRun({ envelope, pdfPaths, send, isClosed, doneFields }, template, name) {
@@ -154,7 +170,7 @@ async function latexRun({ envelope, pdfPaths, send, isClosed, doneFields }, temp
   const r = await layOut({ name, template: template.id, from: "tailored", data: words, sheet, stopped: isClosed }, send);
   warn(await missing);
   if (!r.ok) return isClosed() ? "closed" : stop(`The PDF could not be made, but the text of the resume is saved: ${r.errors[0]?.msg ?? "see the log"}`);
-  warn([...r.notes, ...(r.factWarning ? [r.factWarning] : [])]);
+  warn([...r.notes, ...noPlace(template, words), ...(r.factWarning ? [r.factWarning] : [])]);
   warn(await settle({ name, template: template.id, type: template.type, report, sheet, isNew }));
   send({ type: "done", ...doneFields() });
   return "done";
@@ -220,10 +236,11 @@ export async function tailored({ report, name: given, template: id }, send, sign
   const isNew = !exists(name);
   if (template.type === "LaTeX") {
     if (!pickEngine().name) return { ...failed(name, noLatex()), ...what };
-    const { words } = await checkWords(kept);
+    const { words, warnings, error } = await checkWords(kept);
+    if (error) return { ...failed(name, `The resume could not be made: ${error}`), ...what };
     const sheet = await sheetFor(words.page_format);
     const r = await layOut({ name, template: template.id, from: "tailored", data: words, sheet, stopped: () => signal?.aborted }, send);
-    if (r.ok) add(r, [...moved, ...await settle({ name, ...what, report: num, sheet, isNew })]);
+    if (r.ok) add(r, [...moved, ...warnings, ...noPlace(template, words), ...await settle({ name, ...what, report: num, sheet, isNew })]);
     return { ...r, ...what };
   }
   const html = path.join(dataRoot(), ".career-ops-web", "pdf-tmp", `cv-web-${num}.html`);
@@ -264,7 +281,7 @@ export async function main({ name: given, template: id, source, fix }, send, sig
     const r = await layOut({ name, template: template.id, from: "main", data, sheet: await sheetFor(), stopped: () => signal?.aborted }, send);
     // The AI changed something on the way: ask it again next time.
     if (r.factBlocked) forget();
-    if (r.ok) await settle({ name, ...what, isNew });
+    if (r.ok) add(r, [...noPlace(template, data), ...await settle({ name, ...what, isNew })]);
     return { ...r, ...what };
   }
   const r = await mainPage(name, template, data, send);
@@ -274,12 +291,14 @@ export async function main({ name: given, template: id, source, fix }, send, sig
 
 /**
  * The main resume's words in the shape the web page templates take. They have no place for
- * sections of the person's own (research, positions...): `left` names those.
+ * sections of the person's own (research, positions...): `left` names those. `alone` are jobs
+ * with no company, which career-ops' builder refuses.
  */
 function toPage(data) {
   const pc = profile().candidate ?? {};
   const rows = (list) => (Array.isArray(list) ? list : []).filter(isMap);
   const link = (u) => (str(u) ? { url: /^[a-z]+:/i.test(str(u)) ? str(u) : `https://${str(u)}`, display: str(u).replace(/^https?:\/\/(?:www\.)?/i, "").replace(/\/$/, "") } : undefined);
+  const courses = (e) => [e.coursework ?? []].flat().map(str).filter(Boolean).join(", ");
   const titled = (list) => rows(list).filter((x) => str(x.title)).map((x) => ({ title: str(x.title), org: str(x.org), year: str(x.year), ...(str(x.url) ? { url: link(x.url).url } : {}) }));
   return {
     words: {
@@ -290,11 +309,12 @@ function toPage(data) {
       summary: str(data.summary), competencies: [],
       experience: rows(data.experience).filter((e) => str(e.company) && str(e.role)),
       projects: rows(data.projects).filter((e) => str(e.name)).map((e) => ({ name: str(e.name), url: str(e.url) ? link(e.url).url : "", badge: str(e.dates), tech: str(e.context), bullets: e.bullets ?? [] })),
-      education: rows(data.education).filter((e) => str(e.degree) || str(e.institution)).map((e) => ({ title: str(e.degree) || str(e.institution), org: str(e.degree) ? str(e.institution) : "", year: str(e.dates), description: str(e.location) })),
+      education: rows(data.education).filter((e) => str(e.degree) || str(e.institution)).map((e) => ({ title: str(e.degree) || str(e.institution), org: str(e.degree) ? str(e.institution) : "", year: str(e.dates), description: [str(e.location), courses(e) && `Coursework: ${courses(e)}`].filter(Boolean).join(" | ") })),
       certifications: titled(data.certifications), awards: titled(data.awards),
       skills: rows(data.skills).filter((k) => (Array.isArray(k.items) ? k.items.length : str(k.items))),
     },
     left: rows(data.sections).filter((s) => str(s.title) && rows(s.entries).length).map((s) => str(s.title)),
+    alone: rows(data.experience).filter((e) => !str(e.company) !== !str(e.role)).map((e) => str(e.role) || str(e.company)),
   };
 }
 
@@ -302,7 +322,7 @@ function toPage(data) {
 async function mainPage(name, template, data, send) {
   const t0 = Date.now();
   const [{ materializeTailoredCv }, { spawnAtsPdf, keepTailoredHtml, undeliveredRenderError }] = await Promise.all([core("web/src/lib/cv-from-json.mjs"), core("web/src/lib/pdf-render.mjs")]);
-  const { words, left } = toPage(rareBold(data));
+  const { words, left, alone } = toPage(rareBold(data));
   const format = await sheetFor();
   const html = path.join(dataRoot(), ".career-ops-web", "pdf-tmp", "cv-main.html");
   fs.mkdirSync(path.dirname(html), { recursive: true });
@@ -318,7 +338,7 @@ async function mainPage(name, template, data, send) {
     if (!print.delivered) return pageResult(name, t0, { error: undeliveredRenderError(print, paths.finalPdf) });
     const warnings = [...built.warnings];
     keepTailoredHtml(paths, warnings);
-    const said = leftOut(template, words, left);
+    const said = [...leftOut(template, words, left), ...(alone.length ? [`A web page template needs a company and a role for each job, so ${alone.join(", ")} ${alone.length > 1 ? "are" : "is"} left out. The Simple template shows ${alone.length > 1 ? "them" : "it"}.`] : [])];
     return pageResult(name, t0, { warnings: [...said, ...warnings], notes: said });
   } finally {
     fs.rmSync(html, { force: true });

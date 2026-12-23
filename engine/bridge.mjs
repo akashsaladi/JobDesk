@@ -121,12 +121,21 @@ async function callLib(msg) {
 }
 
 // Two of career-ops' routes do a little more here. A tailoring run ("run", kind "pdf") takes
-// the template and the file name that were picked, checked before the AI is asked. A status
-// change notes which resume the application went out with.
+// the template and the file name that were picked, checked before the AI is asked. A check
+// ("run", kind "evaluate") of a job that is in the list already gives it a new report number,
+// and its resume goes along. A status change notes which resume the application went out with.
 const bodyOf = (body) => { try { return (typeof body === "string" ? JSON.parse(body) : body) ?? {}; } catch { return {}; } };
 async function noteStatus(body, json) {
   if (!json?.ok) return;
   try { await (await import("./resumes.mjs")).noteStatus(bodyOf(body)); } catch (e) { console.log("resume use not noted:", e?.message ?? e); }
+}
+
+/** Before a check. Gives what to do after it. Neither ever stops the check. */
+async function beforeCheck() {
+  const quiet = async (go) => { try { return await go(); } catch (e) { console.log("resumes not carried over:", e?.message ?? e); } };
+  const R = await quiet(() => import("./resumes.mjs"));
+  const was = R && await quiet(R.beforeCheck);
+  return was ? () => quiet(() => R.afterCheck(was)) : null;
 }
 
 async function handle(msg) {
@@ -134,7 +143,8 @@ async function handle(msg) {
   const ac = new AbortController();
   running.set(id, { abort: ac });
   try {
-    let inside = (go) => go();
+    let inside = (go) => go(), afterCheck = null;
+    if (route === "run" && method === "POST" && (bodyOf(body).kind ?? "evaluate") === "evaluate") afterCheck = await beforeCheck();
     if (route === "run" && method === "POST" && bodyOf(body).kind === "pdf") {
       const R = await import("./resumes.mjs");
       try { const picked = await R.choose(bodyOf(body)); inside = (go) => R.choice.run(picked, go); } catch (e) { return out({ id, status: 400, json: { error: e.message } }); }
@@ -171,10 +181,13 @@ async function handle(msg) {
           const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
           if (!line) continue;
           let ev; try { ev = JSON.parse(line); } catch { ev = { type: "text", text: line + "\n" }; }
+          // Before the app hears it is done and reads the list again.
+          if (ev.type === "done" && afterCheck) { await afterCheck(); afterCheck = null; }
           if (ev.type !== "keepalive") out({ id, status, event: ev });
         }
       }
       if (buf.trim()) { let ev; try { ev = JSON.parse(buf); } catch { ev = { type: "text", text: buf }; } out({ id, status, event: ev }); }
+      await afterCheck?.();
       return out({ id, status, end: true });
     }
     if (type.startsWith("text/") || type.includes("xml") || type.includes("html")) {

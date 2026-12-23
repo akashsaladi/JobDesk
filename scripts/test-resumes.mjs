@@ -4,8 +4,8 @@
 // what an application was sent with, and making a resume in the picked template. The AI is a
 // small script that prints a ready-made answer; no real one is ever started.
 //
-//   node scripts/test-resumes.mjs             no LaTeX and no browser is started (--part=lists,archive
-//                                             or stopped for some of it)
+//   node scripts/test-resumes.mjs             no LaTeX and no browser is started (--part=lists,archive,
+//                                             stopped,safe or checked for some of it)
 //   node scripts/test-resumes.mjs --latex     only the parts that compile with pdfLaTeX, about a
 //                                             minute (--latex=job or --latex=main for one half)
 //   node scripts/test-resumes.mjs --browser   only the parts that print a web page
@@ -14,6 +14,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { register } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
@@ -197,11 +198,11 @@ const refused = (p, re) => assert.rejects(p, (e) => { assert.match(e.message, re
 async function lists() {
   const p = person("lists");
   const e = start(p);
-  await test("the templates, One page first", async () => {
+  await test("the templates, Simple first", async () => {
     const t = await e.latex("resume-templates");
     assert.equal(t.default, "one-page");
     assert.equal(t.latex, false);
-    assert.deepEqual(t.templates.slice(0, 2).map((x) => [x.id, x.name, x.type, x.own]), [["one-page", "One page", "LaTeX", false], ["classic", "Classic", "LaTeX", false]]);
+    assert.deepEqual(t.templates.slice(0, 2).map((x) => [x.id, x.name, x.type, x.own]), [["one-page", "Simple", "LaTeX", false], ["classic", "Classic", "LaTeX", false]]);
     const web = t.templates.slice(2);
     assert.ok(web.length >= 5 && web.every((x) => x.id.startsWith("web-") && x.type === "Web page" && x.about && !("file" in x)));
     assert.ok(web.some((x) => x.id === "web-standard" && x.name === "Standard"));
@@ -403,7 +404,7 @@ async function stopped() {
     says('<<cv-html format="a4">>\n<html><body>Asha Rao</body></html>\n<</cv-html>>\n');
     const r = await e.run({ input: "3" });
     assert.equal(r.last.type, "error");
-    assert.match(r.last.msg, /One page template/);
+    assert.match(r.last.msg, /Simple template/);
     assert.deepEqual((await e.latex("resumes")).items, []);
     assert.ok(!fs.existsSync(p.out(`${nameOf(3)}.html`)));
   });
@@ -459,6 +460,26 @@ async function stopped() {
     assert.ok(!fs.existsSync(p.f("data", "pdf-index.tsv")));
     assert.deepEqual(fs.readdirSync(p.f("output", "latex", ".build")), [], "nothing is left behind");
   });
+  await test("a run whose resume was sent meanwhile takes the next name", async () => {
+    says(reply(WORDS));
+    const name = nameOf(2);
+    await f.latex("resume-use", { report: "2", resume: name });
+    await f.status(2, "Applied");
+    const r = await f.run({ input: "2", template: "classic", name });
+    assert.match(r.said, new RegExp(`${name}\\.pdf was sent already.*This one is ${name}_2\\.pdf`));
+  });
+  await test("kept words with a gap, a list in the wrong shape or other letters are not laid out", async () => {
+    const keep = (payload) => put(p.f("output", "latex", "content", "004.json"), JSON.stringify({ savedAt: Date.now(), report: "004", payload }));
+    const lay = async (payload) => { keep(payload); const r = await f.latex("tailored", { report: "4", name: nameOf(4), template: "one-page" }); assert.equal(r.ok, false); return r.errors[0].msg; };
+    assert.match(await lay({ ...WORDS, experience: [{ company: "", role: "Helper", dates: "", bullets: ["Helped."] }] }), /could not be made: .*incomplete/);
+    assert.match(await lay({ ...WORDS, skills: { Languages: "Python" } }), /could not be made: the AI wrote skills in a form/);
+    const other = "\u0420\u0430\u0437\u0440\u0430\u0431\u043e\u0442\u043a\u0430 ".repeat(60);
+    assert.match(await lay({ ...WORDS, projects: [{ name: "Sales dashboard", description: other }] }), /can't print the letters/);
+    // Classic: what else an education entry says has a line of its own.
+    keep({ ...WORDS, education: [{ ...WORDS.education[0], description: "Final year student who builds small, useful software." }] });
+    const { tex } = await f.latex("tailored", { report: "4", name: nameOf(4), template: "classic" });
+    assert.match(tex, /\\resumeItem\{Final year student who builds small, useful software\.\}/);
+  });
   await test("words the AI never sent are an error", async () => {
     says("I could not do it.\n");
     const r = await f.run({ input: "3" });
@@ -466,6 +487,160 @@ async function stopped() {
     assert.ok(!(await f.latex("resumes")).jobs["3"]);
   });
   await f.stop();
+}
+
+/* ===== Nothing gets lost ===== */
+
+// Here the engine's files run in this process, so a file can be made to fail.
+async function safe() {
+  register("../engine/loader.mjs", import.meta.url, { data: { webSrc: path.join(code, "web", "src") } });
+  process.env.CAREER_OPS_CODE_ROOT = code;
+  const as = (p) => { process.env.CAREER_OPS_ROOT = p.at; };
+  /** One fs function that fails for some files while `go` runs. */
+  const failing = async (fn, code, when, go) => {
+    const was = fs[fn];
+    fs[fn] = (...a) => { if (when(...a)) throw Object.assign(new Error(code), { code }); return was(...a); };
+    try { return await go(); } finally { fs[fn] = was; }
+  };
+  const p = person("safe");
+  as(p);
+  const R = await import("../engine/resumes.mjs"), L = await import("../engine/latex.mjs");
+  const list = p.f("data", "applications.md");
+  const row = (n, status, box) => put(list, read(list).split("\n").map((l) => (l.startsWith(`| ${n} |`) ? l.replace("| Evaluated |", `| ${status} |`).replace(/❌|✅/, box) : l)).join("\n"));
+  const make = (...all) => { for (const n of all) { put(p.tex(n), TEX(`For ${n}`)); put(p.out(`${n}.pdf`), `%PDF-1.4 ${n}`); } };
+  const jobs = async () => (await R.resumes()).jobs;
+  const file = p.f("data", "resumes.json");
+  const [a, b, c] = [nameOf(1), nameOf(2), nameOf(3)];
+
+  await test("a list that can't be read is never written over", async () => {
+    put(file, JSON.stringify({ version: 1, template: "classic", jobs: { 1: { resume: a } } }));
+    const was = read(file);
+    const held = (f) => f === file;
+    await failing("readFileSync", "EIO", held, async () => {
+      await refused(R.setDefault("one-page"), /could not read its list/);
+      assert.throws(() => R.freeOf(a), /could not read its list/);
+      assert.ok(Array.isArray((await R.resumes()).items), "the shelf still opens");
+    });
+    assert.equal(read(file), was);
+    let times = 0;
+    await failing("readFileSync", "EBUSY", (f) => held(f) && times++ < 2, () => R.setDefault("one-page"));
+    assert.deepEqual([p.store().template, p.store().jobs["1"].resume], ["one-page", a], "held for a moment only");
+    fs.rmSync(file);
+  });
+  await test("a full disk leaves the .tex as it was", async () => {
+    make(a);
+    const was = read(p.tex(a)), write = fs.writeFileSync;
+    fs.writeFileSync = (f, text, ...x) => { if (!String(f).includes(a)) return write(f, text, ...x); write(f, String(text).slice(0, 9), ...x); throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }); };
+    try { await refused(L.compile(a, TEX("Edited")), /ENOSPC/); } finally { fs.writeFileSync = write; }
+    assert.equal(read(p.tex(a)), was);
+    assert.deepEqual(fs.readdirSync(p.f("output", "latex")).filter((f) => f.endsWith(".part")), []);
+  });
+  await test("a resume that is ready stays ready when its job can't be noted", async () => {
+    row(1, "Evaluated", "✅");
+    const said = await failing("renameSync", "EPERM", (_, to) => to === file, () => R.settle({ name: a, template: "one-page", type: "LaTeX", report: "1", isNew: true }));
+    assert.equal(said.length, 1, said.join());
+    assert.match(said[0], /could not note which job/);
+    assert.deepEqual(p.index().map((r) => r.slice(0, 2)), [["001", `output/${a}.pdf`]]);
+  });
+  await test("an older application whose resume was deleted never counts for another", async () => {
+    put(p.out("Asha Rao.pdf"), "%PDF-1.4 main");
+    row(2, "Interview", "✅"); row(3, "Applied", "✅"); row(4, "Applied", "✅"); row(5, "Applied", "❌");
+    await R.noteStatus({ n: "2", status: "Interview", expectStatus: "Applied" });
+    await R.use({ report: "3", resume: a });
+    await R.noteStatus({ n: "4", status: "Applied", expectStatus: "Evaluated" });
+    await R.noteOld("5");
+    const away = p.out("Asha Rao.pdf");
+    row(1, "Applied", "❌"); fs.renameSync(away, `${away}.x`); fs.rmSync(p.out(`${a}.pdf`)); fs.rmSync(p.tex(a));
+    await R.noteOld("1");
+    fs.renameSync(`${away}.x`, away); make(a);
+    const now = await jobs();
+    assert.deepEqual(now[1].sent, { resume: "", at: 0 }, "there was none, so nobody knows");
+    assert.deepEqual([now[2].sent, now[3].sent], [{ resume: "(deleted)", at: 0 }, { resume: "(deleted)", at: 0 }]);
+    assert.deepEqual([now[4].sent.resume, now[5].sent.resume], ["Asha Rao", "Asha Rao"], "the main one did go out");
+  });
+  await test("a new resume isn't given to the jobs that borrowed a deleted one of its name", async () => {
+    make(b);
+    await R.use({ report: "2", resume: b });
+    await R.use({ report: "3", resume: b });
+    fs.rmSync(p.out(`${b}.pdf`)); fs.rmSync(p.tex(b));
+    make(b);
+    await R.settle({ name: b, template: "one-page", type: "LaTeX", report: "2", isNew: true });
+    assert.deepEqual([(await jobs())[2].resume, (await jobs())[3].resume], [b, undefined]);
+    assert.deepEqual(p.index().filter((r) => r[1] === `output/${b}.pdf`).map((r) => r[0]), ["002"]);
+  });
+  await test("a run leaves a resume alone that was sent or that another job has by now", async () => {
+    const take = async (n, report) => { const t = await R.takeName(n, report); t.release(); return t.name; };
+    make(c);
+    assert.equal(await take(c, "3"), c, "nobody needs it");
+    await R.use({ report: "1", resume: c });
+    assert.equal(await take(c, "3"), `${c}_2`, "another job uses it");
+    assert.equal(await take(c, "1"), c);
+    put(file, JSON.stringify({ ...p.store(), jobs: { 1: { resume: c, sent: { resume: c, at: 1 } } } }));
+    assert.equal(await take(c, "1"), `${c}_2`, "it was sent");
+    const [one, two] = [await R.takeName("New_Resume", "4"), await R.takeName("New_Resume", "5")];
+    assert.deepEqual([one.name, two.name], ["New_Resume", "New_Resume_2"], "two runs at once");
+  });
+
+  const q = person("alike");
+  as(q);
+  await test("two jobs with one file name don't share a resume by accident", async () => {
+    const list = q.f("data", "applications.md");
+    put(list, read(list).replace("| Acme | Data Analyst |", "| Acme | C++ Developer |").replace("| Birch | Data Analyst |", "| Acme | C# Developer |"));
+    const name = "Asha_Rao_Acme_C_Developer_Resume";
+    put(q.tex(name), TEX("C++")); put(q.out(`${name}.pdf`), "%PDF-1.4 C++"); put(q.out("Asha Rao.pdf"), "%PDF-1.4 main");
+    await R.settle({ name, template: "one-page", type: "LaTeX", report: "1", isNew: true });
+    put(list, read(list).replace(/(\| 2 \|.*\| )Evaluated/, "$1Applied"));
+    await R.noteStatus({ n: "2", status: "Applied", expectStatus: "Evaluated" });
+    assert.equal((await jobs())[2].sent.resume, "Asha Rao");
+    assert.equal((await R.takeName(name, "2")).name, `${name}_2`);
+  });
+  await test("the main resume of a name with a quote and a slash is known", async () => {
+    put(q.f("config", "profile.yml"), PROFILE.replace('"Asha Rao"', `'Asha "Ash" Rao (she/her)'`));
+    const main = "Asha Ash Rao (sheher)";
+    put(q.out(`${main}.pdf`), "%PDF-1.4 main");
+    await refused(R.archive({ resumes: [main], archived: true }), /main resume/);
+    put(q.f("data", "applications.md"), read(q.f("data", "applications.md")).replace(/(\| 5 \|.*\| )Evaluated/, "$1Applied"));
+    await R.noteStatus({ n: "5", status: "Applied", expectStatus: "Evaluated" });
+    assert.equal((await jobs())[5].sent.resume, main);
+  });
+  await test("Classic keeps the grade, the place, a job's context and a project's badge", async () => {
+    const { tex } = L.toTexPayload({
+      education: [{ title: "B.Tech", org: "Example University", location: "Pune", year: "2026", description: "CGPA 8.9/10" }, { title: "Diploma", org: "Example College", description: "First class, with a year of evening classes in statistics." }],
+      experience: [{ company: "Example Labs", role: "Intern", context: "A team of four", bullets: ["Built it."] }],
+      projects: [{ name: "Sales dashboard", tech: "Python", badge: "Open source", bullets: ["Built it."] }, { name: "Sales dashboard", tech: "Python, SQL, SQLite, pandas, NumPy, Matplotlib, Seaborn", badge: "Open source, 2024", bullets: ["Built it."] }],
+    }, {});
+    assert.deepEqual(tex.education.map((e) => [e.location, e.coursework]), [["Pune | CGPA 8.9/10", undefined], [undefined, ["First class, with a year of evening classes in statistics."]]]);
+    assert.deepEqual(tex.experience[0].bullets, ["A team of four", "Built it."]);
+    assert.deepEqual(tex.projects.map((x) => [x.context.includes("Open source"), x.bullets.length]), [[true, 1], [false, 2]]);
+  });
+  delete process.env.CAREER_OPS_ROOT;
+}
+
+/** A job that is in the list already is checked once more. */
+async function checked() {
+  const p = person("checked");
+  const name = nameOf(1);
+  put(p.tex(name), TEX("For Acme")); put(p.out(`${name}.pdf`), "%PDF-1.4 Acme"); put(p.out("Asha Rao.pdf"), "%PDF-1.4 main");
+  put(p.f("jds", "acme.md"), `# Acme - Data Analyst\n\n${"Acme looks for a data analyst who knows Python and SQL and likes clear charts. ".repeat(8)}\n`);
+  put(p.f("output", "latex", "content", "001.json"), JSON.stringify({ savedAt: 1, report: "001", payload: WORDS }));
+  const e = start(p);
+  await test("a job that is checked again keeps its resume, what was sent and its words", async () => {
+    await e.status(1, "Applied", { expectStatus: "Evaluated" });
+    await e.latex("resume-use", { report: "1", resume: name });
+    await e.latex("resume-use", { report: "2", resume: name });
+    const was = (await e.latex("resumes")).jobs["1"];
+    says(`<<report-md>>\n# Evaluation: Acme - Data Analyst\n\n**Score:** 4.4/5\n\n## A) Role Summary\n\nA data role with Python and SQL.\n\n## Machine Summary\n\n\`\`\`yaml\ncompany: "Acme"\nrole: "Data Analyst"\nscore: 4.4\n\`\`\`\n<</report-md>>\n`);
+    let atDone = null;
+    const r = await e.run({ kind: "evaluate", input: "local:jds/acme.md" }, (ev) => { if (ev.type === "done") atDone = p.store().jobs; });
+    assert.equal(r.last?.type, "done", JSON.stringify(r.last ?? r.json) + r.said);
+    const to = String(Number(/\[(\d+)\]/.exec(p.row(1))[1]));
+    assert.notEqual(to, "1", p.row(1));
+    const { jobs } = await e.latex("resumes");
+    assert.deepEqual([jobs[to], atDone[to]?.resume, atDone["1"]], [was, name, undefined], "moved before the app hears it is done");
+    assert.deepEqual([was.content, was.resume, was.sent.resume], [true, name, name]);
+    assert.deepEqual(p.index().map((x) => [Number(x[0]), x[1]]).sort((x, y) => x[0] - y[0]), [[2, `output/${name}.pdf`], [Number(to), `output/${name}.pdf`]]);
+  });
+  await e.stop();
 }
 
 /* ===== With pdfLaTeX ===== */
@@ -500,6 +675,7 @@ async function latex() {
     assert.equal(r.tex, read(p.tex(name)));
     assert.ok(!r.tex.includes("edited") && !r.tex.includes("**"));
     assert.match(r.tex, /Rain patterns/, "a section of the person's own is there too");
+    assert.match(r.notes.join("\n"), /no place for your summary and key skills, so they are left out/);
     const versions = await e.latex("versions", { name });
     const texts = await Promise.all(versions.map((v) => e.latex("version", { name, id: v.id })));
     assert.ok(texts.some((v) => v.content.includes("Example Labs edited")));
@@ -547,7 +723,7 @@ async function mainResume() {
     says(reply(MAIN, "<<cv-json>>"));
     const r = await e.latex("write", { source, name: "Asha Rao" });
     assert.ok(r.ok, JSON.stringify(r.errors) + r.log);
-    assert.deepEqual([r.type, r.template, r.pages, r.notes], ["LaTeX", "one-page", 1, []]);
+    assert.deepEqual([r.type, r.template, r.pages, r.notes], ["LaTeX", "one-page", 1, ["This template has no place for your summary, so it is left out."]]);
     assert.match(r.tex, /example\.com\/cert\/1/);
     assert.equal(asked(), 1);
     const c = await e.latex("write", { source, name: "Asha Rao", template: "classic" });
@@ -564,7 +740,7 @@ async function mainResume() {
     assert.ok(!r.tex.includes("\\href{}{"), "no icons without an address");
     put(p.f("config", "profile.yml"), PROFILE);
   });
-  await test("a changed cv.md asks the AI again, and a long one says how long it is", async () => {
+  await test("a changed cv.md asks the AI again, and a long one takes the pages it needs", async () => {
     const more = Array.from({ length: 60 }, (_, i) => `Kept shop ledger number ${i + 1} in order with Python scripts.`);
     fs.writeFileSync(p.f("cv.md"), CV.replace("- Cleaned the sales", `${more.map((m) => `- ${m}\n`).join("")}- Cleaned the sales`));
     says(reply({ ...MAIN, experience: MAIN.experience.map((x, i) => (i ? { ...x, bullets: [...more, ...x.bullets] } : x)) }, "<<cv-json>>"));
@@ -572,9 +748,15 @@ async function mainResume() {
     assert.equal(asked(), 1);
     assert.ok(r.ok, JSON.stringify(r.errors) + r.log);
     assert.equal(r.pages, 2);
-    assert.match(r.notes[0], /2 pages and your limit is 1/);
-    assert.equal(r.warnings[0].msg, r.notes[0]);
+    assert.ok(!r.notes.some((n) => /pages|limit/.test(n)), r.notes.join(" "));
     assert.match(r.tex, /ledger number 60/);
+    // The profile can ask for no resume at all then.
+    const pdf = fs.statSync(p.out("Asha Rao.pdf")).mtimeMs;
+    put(p.f("config", "profile.yml"), `${PROFILE}cv:\n  max_pages: 1\n  strict_pages: true\n`);
+    const s = await e.latex("write", { source, name: "Asha Rao", template: "classic" });
+    assert.equal(s.ok, false);
+    assert.match(s.errors[0].msg, /your limit is 1.*nothing was replaced/);
+    assert.equal(fs.statSync(p.out("Asha Rao.pdf")).mtimeMs, pdf);
   });
   await e.stop();
 }
@@ -620,10 +802,11 @@ async function browser() {
     assert.equal(fs.statSync(p.out(`${name}.pdf`)).mtimeMs, was);
   });
   await test("the main resume as a web page says what it leaves out", async () => {
-    says(reply(MAIN, "<<cv-json>>"));
+    says(reply({ ...MAIN, experience: [...MAIN.experience, { role: "Freelance Web Developer", dates: "2023", bullets: ["Made pages for shops."] }] }, "<<cv-json>>"));
     const r = await e.latex("write", { source: { kind: "cv", cli: "qwen" }, name: "Asha Rao", template: "web-standard" });
     assert.ok(r.ok, JSON.stringify(r.errors));
     assert.match(r.notes[0], /no place for Research/);
+    assert.match(r.notes[1], /Freelance Web Developer is left out/);
     const page = read(p.out("Asha Rao.html"));
     assert.match(page, /Sample Works/);
     assert.match(page, /example\.com\/cert\/1/);
@@ -636,7 +819,7 @@ try {
   if (part("--latex")) { if (part("--latex", "job")) await latex(); if (part("--latex", "main")) await mainResume(); }
   else if (part("--browser")) await browser();
   else {
-    const parts = { lists, archive: archived, stopped };
+    const parts = { lists, archive: archived, stopped, safe, checked };
     for (const name of process.argv.find((a) => a.startsWith("--part="))?.slice(7).split(",") ?? Object.keys(parts)) {
       if (!parts[name]) throw new Error(`There is no part "${name}". There are ${Object.keys(parts).join(", ")}.`);
       await parts[name]();

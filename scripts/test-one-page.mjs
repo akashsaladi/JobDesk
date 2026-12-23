@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Checks the "One page" resume (engine/one-page.mjs) with made-up people: the mapping from
+// Checks the "Simple" resume (engine/one-page.mjs) with made-up people: the mapping from
 // both JSON shapes, the order, how rare bold is, the escaping, and that no word is lost.
 //
 //   node scripts/test-one-page.mjs                  text only, a second or two
 //   node scripts/test-one-page.mjs --latex          also makes PDFs with pdfLaTeX, one at a time
-//   node scripts/test-one-page.mjs --latex=long     only one of them: student, long, signs, plain, tight, noicons
+//   node scripts/test-one-page.mjs --latex=long     only one of them: student, long, signs, plain, links, tight, noicons
 //   ... --keep=<folder>                             leaves the .tex and .pdf files there to look at
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { fromTailored, fromMain, render, sentences } from "../engine/one-page.mjs";
+import { fromTailored, fromMain, render, sentences, unprintable } from "../engine/one-page.mjs";
 
 const run = promisify(execFile);
 const app = path.resolve(import.meta.dirname, "..");
@@ -83,7 +83,7 @@ May 2025 - Jul 2025
 ## Positions of Responsibility
 
 - **Student Lead, Example Coding Club** (2026) -- Led weekly sessions for 60 members. Ran the first inter-college contest.
-- **Organiser, Example Tech Week** (2025) -- 5-day event, July 6 to 10: 72 participants from 25 colleges. https://example.org/tech-week
+- **Organiser, Example Tech Week** (2025) -- 5-day event, March 3 to 7: 40 participants from 9 colleges. https://example.org/tech-week
 
 ## Certifications
 
@@ -93,7 +93,7 @@ May 2025 - Jul 2025
 
 ## Achievements
 
-- **Example Entrance Test 2023**: State Rank 1021 out of 3 lakh+ candidates (2023)
+- **Example Entrance Test 2023**: State Rank 412 out of 90,000+ candidates (2023)
 - **Best Paper Award**: Example Student Conference (2025)
 `,
   tailored: {
@@ -115,7 +115,7 @@ May 2025 - Jul 2025
       { title: "Example Certified Java Developer", org: "Example Corp", year: "2026" },
       { title: "Hands-on Workshop: Antenna Design using Fieldmark Studio", year: "2026" },
       { title: "Data Basics Program (Example Academy; 1 credit; ID EX12)", year: "2025" }],
-    awards: [{ title: "Example Entrance Test 2023: State Rank 1021 out of 3 lakh+ candidates", year: "2023" }, { title: "Best Paper Award", org: "Example Student Conference", year: "2025" }],
+    awards: [{ title: "Example Entrance Test 2023: State Rank 412 out of 90,000+ candidates", year: "2023" }, { title: "Best Paper Award", org: "Example Student Conference", year: "2025" }],
     skills: [{ category: "Languages", items: "Python, Java, C++, SQL" }, { category: "Web", items: ["React", "Node.js", "FastAPI"] }, { category: "Tools", items: "Git, Linux, Docker" }],
   },
 };
@@ -129,7 +129,7 @@ student.main = {
   projects: [
     { name: "Campus Map: Find a Free Room", context: "React, Node.js, PostgreSQL", dates: "", bullets: ["Shows which rooms are free right now from the timetable.", "Used by 300 students in the first month."] },
     { name: "Invoice Maker", context: "Python, Tkinter", dates: "2024", bullets: ["Makes tax invoices for a small shop."] }],
-  awards: [{ title: "Example Entrance Test 2023: State Rank 1021 out of 3 lakh+ candidates", year: "2023" }, { title: "Best Paper Award: Example Student Conference", year: "2025" }],
+  awards: [{ title: "Example Entrance Test 2023: State Rank 412 out of 90,000+ candidates", year: "2023" }, { title: "Best Paper Award: Example Student Conference", year: "2025" }],
   skills: student.tailored.skills,
   certifications: student.tailored.certifications,
   sections: [
@@ -138,7 +138,7 @@ student.main = {
       { name: "Reading Number Plates in Rain", context: "", dates: "Aug 2025 - Present", bullets: ["Developing a computer vision system for wet roads."] }] },
     { title: "Positions of Responsibility", entries: [
       { name: "Student Lead, Example Coding Club", context: "", dates: "2026", bullets: ["Led weekly sessions for 60 members.", "Ran the first inter-college contest."] },
-      { name: "Organiser, Example Tech Week", context: "", dates: "2025", bullets: ["5-day event, July 6 to 10: 72 participants from 25 colleges."] }] }],
+      { name: "Organiser, Example Tech Week", context: "", dates: "2025", bullets: ["5-day event, March 3 to 7: 40 participants from 9 colleges."] }] }],
 };
 
 const job = (company, role, place, dates, bullets) => ({ company, role, location: place, dates, bullets });
@@ -190,7 +190,19 @@ const plain = {
   cv: "# Asha Rao\n\n## Experience\n\n### Example Stores\n\n**Shop Manager**\n2019 - Present\n\n- Run a shop with 12 staff.\n- Trained 9 of them.\n\n## Skills\n\n- Stock, Rotas, Tally\n",
 };
 
-const people = { student, long, signs, plain };
+/** Links of every sort, and a hackathon win the AI gave as an award. */
+const links = {
+  profile,
+  tailored: {
+    projects: [{ name: "Library System", tech: "ASP.NET, C#", description: "Lends books to 200 readers.", bullets: ["Sends a note on Jan. 5 and Feb. 5."] }],
+    certifications: [{ title: "Example Java Course", org: "Example Academy", year: "2024" }],
+    awards: [{ title: "First Prize: Example River Hackathon", year: "2025" }, { title: "Best Talk", org: "Example Day", year: "2023" }],
+    skills: [{ category: "Languages", items: "Java, C#" }],
+  },
+  cv: "# Asha Rao\n\n## Projects\n\n- **Library System** (ASP.NET, C#) -- Lends books to 200 readers. Sends a note on Jan. 5 and Feb. 5.\n\n## Publications\n\n- **Rain Notes** (2023) -- Measured rain in ten towns, see [the data](https://doi.org/10.1016/S0140-6736(20)30183-5). Wrote the guide. https://doi.org/10.1016/S0140-6736(20)30184-7\n\n## Hackathons\n\n- **Example River Hackathon** (2025) -- Built a flood warning map in 24 hours. First Prize.\n\n## Volunteering\n\n**Driver, Example Food Bank** (2022 - 2023)\n\n- Drove a van on Sundays.\n- Packed boxes.\n\n## Writing\n\n- **Example Blog** (2024) -- Notes on databases. [Site](https://blog.example.com) [Code](https://github.com/asharao-example/blog)\n\n## Certifications\n\n- **Example Java Course** (Example Academy) (2024) https://example.org/c/1 https://example.org/c/2\n\n## Awards\n\n- **Best Talk**, Example Day (2023) [Proof](https://example.org/a/1) [Code](https://github.com/asharao-example/talk)\n\n## Skills\n\n- **Languages:** Java, C#\n",
+};
+
+const people = { student, long, signs, plain, links };
 const make = (p, opts) => render(fromTailored(p.tailored, p), opts);
 
 /* ===== Reading the .tex back ===== */
@@ -333,6 +345,97 @@ await test("what the AI already placed is not repeated from cv.md", () => {
   assert.deepEqual(c.sections.find((s) => s.kind === "research").entries.map((e) => e.name), ["Reading Number Plates in Rain"]);
 });
 
+/** The sections a tailoring finds in cv.md: { "Research": [entries] }. */
+const own = (cv, words = {}, about = {}) => Object.fromEntries(fromTailored(words, { ...about, cv: `# Asha Rao\n\n${cv}\n` }).sections.map((s) => [s.title, s.entries]));
+const times = (tex, text) => body(tex).split(text).length - 1;
+
+await test("a cv.md without \"## \" headings still has its sections", () => {
+  const cv = "Asha Rao\nPune, India\n\nEDUCATION\nB.Tech, Example Institute, 2023 - 2027\n\nWORK EXPERIENCE\nEXAMPLE LABS\nResearch Assistant\n2024 - 2025\nAchievements:\n• Cut the run time in half.\n\nRESEARCH\n• Crop Disease Detection (2026)\n\nTechnical Skills\nLanguages\nPython, SQL\n\nPositions of Responsibility\nStudent Lead, Example Coding Club\n2024 - 2025\n• Led 60 members.\nTreasurer, Example Tech Week\n• Kept the books.\n\nLanguages:\nEnglish, Hindi\n\nVOLUNTEERING\nExample Food Bank, driver\n";
+  const words = { experience: [job("Example Labs", "Research Assistant", "", "2024 - 2025", ["Cut the run time in half."])], skills: [{ items: "Python, SQL" }] };
+  const tex = render(fromTailored(words, { cv }));
+  assert.deepEqual(headings(tex), ["Experience", "RESEARCH", "Technical Skills", "Positions of Responsibility", "VOLUNTEERING", "Languages"]);
+  nothingLost(tex, ["Crop Disease Detection (2026)", "Student Lead, Example Coding Club", "2024 - 2025", "English, Hindi", "Example Food Bank, driver"]);
+  assert.equal(times(tex, "\\resumeRole{Student Lead, Example Coding Club}"), 1);
+  assert.equal(times(tex, "\\resumeRole{Treasurer, Example Tech Week}"), 1);
+  assert.equal(times(tex, "Cut the run time"), 1);
+  assert.equal(times(tex, "Python"), 1);
+  // "# " for every heading, and **bold** ones.
+  assert.deepEqual(fromTailored({}, { cv: "# Asha Rao\n\n# Education\n\nB.Tech\n\n# Beekeeping Notes\n\n- Kept two hives.\n" }).sections.map((s) => s.title), ["Beekeeping Notes"]);
+  assert.deepEqual(fromTailored({}, { cv: "Asha Rao\n\n**Research**\n- Rain notes\n\n**Hobbies**\n- Chess\n" }).sections.map((s) => s.title), ["Research", "Hobbies"]);
+});
+await test("headings that only look like Education or a summary keep their section", () => {
+  const cv = "## Additional Information\n\n- Can move to any city.\n\n## Academic Service\n\n- Reviewed papers for a student journal.\n\n## Coding Profiles\n\n- LeetCode: 400 solved\n\n## Language Proficiency\n\n- Hindi\n\n## Academic Background\n\n- Hidden here\n\n## Profile\n\n- Hidden too\n\n## Technical Proficiency\n\n- Hidden as well";
+  assert.deepEqual(Object.keys(own(cv)), ["Additional Information", "Academic Service", "Coding Profiles", "Language Proficiency"]);
+  // The main resume: entries without a title are kept too.
+  const c = fromMain({ sections: [{ title: "More", entries: [{ name: "", context: "Since 2024", bullets: ["English (fluent)", "Hindi"] }] }] }, {});
+  assert.deepEqual(c.sections[0].entries.map((e) => e.plain), ["Since 2024", "English (fluent)", "Hindi"]);
+});
+await test("a section of cv.md that only repeats Skills or the header is not printed again", () => {
+  const words = { skills: [{ category: "Programming Languages", items: "Python, Java" }, { category: "Spoken", items: "English, Hindi" }] };
+  const cv = "## Programs\n\n- **Languages:** Python, Java\n\n## Languages\n\nEnglish and Hindi\n\n## Contact\n\n- **Email:** asha.rao@example.com\n- Phone: +91 90000-00000\n- LinkedIn: https://linkedin.com/in/asha-rao-example\n- Location: Pune, India\n- Pager: 5550\n\n## Links\n\n- GitHub: https://github.com/asharao-example";
+  const left = own(cv, words, { profile });
+  assert.deepEqual(Object.keys(left), ["Contact"]);
+  assert.deepEqual(left.Contact.map((e) => e.plain), ["Pager: 5550"]);
+  // One new fact and the whole list stays; hobbies are not skills.
+  const more = own("## Languages\n\n- English\n- Hindi (native)\n\n## Interests\n\n- Python\n\n## Teaching\n\n- **Taught:** Python, Java\n\n## Preferred Location\n\n- Pune, India", words, { profile });
+  assert.deepEqual(Object.values(more).map((x) => x.length), [2, 1, 1, 1]);
+  assert.deepEqual(fromMain({ ...words, sections: [{ title: "Languages", entries: [{ name: "English" }, { name: "Hindi" }] }] }, { cv: "# Asha Rao\n\n## Languages\n\n- English\n- Hindi\n" }).sections, []);
+});
+await test("a bold line with a list under it is a title with its points", () => {
+  const { "Positions of Responsibility": por, Notes: notes } = own("## Positions of Responsibility\n\n**Student Lead, Example Coding Club** (2024 - 2025)\n\n- Led weekly sessions for 60 members.\n- Ran the first contest.\n**Treasurer**\nExample Tech Week, 2023\n- Kept the books.\n\n## Notes\n\n**Rust** is what I like to write on a quiet day.\n\n- Read a book on it.");
+  assert.deepEqual(por.map((e) => [e.name, e.context, e.dates, e.bullets]), [["Student Lead, Example Coding Club", "", "2024 -- 2025", ["Led weekly sessions for 60 members.", "Ran the first contest."]], ["Treasurer", "Example Tech Week", "2023", ["Kept the books."]]]);
+  assert.deepEqual(notes.map((e) => e.plain), ["**Rust** is what I like to write on a quiet day.", "Read a book on it."]);
+});
+await test("links keep their place, tool names are not links", () => {
+  const { Volunteering: vol, Research: papers, Writing: blog } = own("## Volunteering\n\n- Speaker at [Example Meetup](https://meetup.example.com) in 2023, on caches.\n\n## Research\n\n- Rao A., [Crop Notes](https://doi.org/10.1016/S0140-6736(20)30183-5), Example Journal (2024)\n- **Rain Notes** (2023) -- Measured rain. https://doi.org/10.1016/S0140-6736(20)30183-5\n\n## Writing\n\n- **Example Blog** (2024) -- Notes on databases. [Site](https://blog.example.com) [Code](https://github.com/asharao-example/blog)");
+  assert.deepEqual([vol[0].name, vol[0].links], ["Speaker at Example Meetup in 2023, on caches.", ["https://meetup.example.com"]]);
+  const doi = "https://doi.org/10.1016/S0140-6736(20)30183-5";
+  assert.deepEqual(papers.map((e) => [e.name, e.dates, e.links]), [["Rao A., Crop Notes, Example Journal", "2024", [doi]], ["Rain Notes", "2023", [doi]]]);
+  assert.match(render({ projects: [{ name: "P", context: "", dates: "", links: [], bullets: [`See ${doi}, or [this](${doi}) (${doi}).`] }] }).replaceAll("\\allowbreak ", ""), /See \\href\{(\S+\(20\)30183-5)\}\{[^}]*30183-5\}, or \\href\{\1\}\{this\} \(\\href\{\1\}\{[^}]*30183-5\}\)\./);
+  const tex = render({ sections: [{ title: "Writing", kind: "other", entries: blog }] });
+  for (const u of ["https://blog.example.com", "https://github.com/asharao-example/blog"]) assert.equal(times(tex, `\\href{${u}}`), 1, u);
+
+  const cv = "# Asha Rao\n\n## Projects\n\n- **Library System** (ASP.NET, C#, SQL Server) -- Lends books.\n- **Chat Room** (Socket.io) -- Sends messages.\n- **Tiny Site** (campusmap.example.dev) -- Shows rooms.\n- Shop Helper (Booking.com, 2024) -- Books rooms.\n";
+  const c = fromMain({}, { cv });
+  assert.deepEqual(c.projects.map((e) => [e.name, e.context, e.links]), [["Library System", "ASP.NET, C#, SQL Server", []], ["Chat Room", "Socket.io", []], ["Tiny Site", "", ["campusmap.example.dev"]], ["Shop Helper", "Booking.com", []]]);
+});
+await test("every link of a certification or an award is on the page", () => {
+  const cv = "# Asha Rao\n\n## Certifications\n\n- **Example Java Course** (2024) https://example.org/c/1 https://example.org/c/2\n\n## Awards\n\n- **Best Talk** (2023) [Proof](https://example.org/a/1) [Code](https://github.com/asharao-example/talk)\n";
+  for (const c of [fromTailored({ certifications: [{ title: "Example Java Course" }], awards: [{ title: "Best Talk" }] }, { cv }), fromMain({}, { cv })]) {
+    const tex = render(c);
+    for (const u of ["example.org/c/1", "example.org/c/2", "example.org/a/1", "github.com/asharao-example/talk"]) assert.equal(times(tex, `{https://${u}}`), 1, u);
+  }
+});
+await test("a full stop after Rs., a month or max. ends no sentence before a number", () => {
+  assert.deepEqual(sentences("Handles Rs. 5,00,000 a day. Ran from Jan. 2024 to Sept. 2025 with max. 40 users. It took 5 min. Built in Dec. Used daily."), ["Handles Rs. 5,00,000 a day.", "Ran from Jan. 2024 to Sept. 2025 with max. 40 users.", "It took 5 min.", "Built in Dec.", "Used daily."]);
+});
+await test("a hackathon win stands once, with everything both say", () => {
+  const cv = "# Asha Rao\n\n## Hackathons\n\n- **Example River Hackathon** (2025) -- Built a flood warning map in 24 hours.\n- **Example Sea Hackathon** (2024) -- Took the first prize with a tide clock.\n";
+  for (const awards of [[{ title: "First Prize: Example River Hackathon", year: "2025" }], [{ title: "First Prize", org: "Example River Hackathon", url: "https://example.org/win" }]]) for (const from of [fromTailored, fromMain]) {
+    const tex = render(from({ awards: [...awards, { title: "First Prize", org: "Example Sea Hackathon" }, { title: "Best Paper", org: "Example Day" }] }, { cv }));
+    assert.deepEqual(["Example River Hackathon", "Example Sea Hackathon", "First Prize", "flood warning map", "first prize with a tide clock", "Best Paper"].map((t) => times(tex, t)), [1, 1, 1, 1, 1, 1]);
+    assert.equal(times(tex, "https://example.org/win"), awards[0].url ? 1 : 0);
+  }
+});
+await test("a company in Experience hides only the same job in the other sections", () => {
+  const at = "Example Institute of Technology";
+  const cv = `## Volunteering\n\n### ${at} -- Pune\n\n**Maths Tutor**\n2023\n\n- Taught 12 children.\n\n## Teaching\n\n- **${at}** (2023) -- Teaching assistant for Algorithms.\n\n## Research Experience\n\n### ${at} -- Pune\n\n**Research Assistant**\n2024\n\n- Measured rain.`;
+  const experience = [job(at, "Research Assistant", "Pune", "2024", ["Measured rain."])];
+  assert.deepEqual(Object.keys(own(cv, { experience })), ["Volunteering", "Teaching"]);
+  assert.deepEqual(fromMain({ experience }, { cv: `# Asha Rao\n\n${cv}\n` }).sections.map((s) => s.title), ["Volunteering", "Teaching"]);
+});
+await test("a project with a description and points shows both, once", () => {
+  const [a, b] = fromTailored({ projects: [
+    { name: "Campus Map", description: "Shows which rooms are free right now. Used by 300 students.", bullets: ["Used by 300 students in a month."] },
+    { name: "Invoice Maker", description: "Makes tax invoices.", bullets: ["Makes tax invoices."] }] }, {}).projects;
+  assert.deepEqual([a.bullets, b.bullets], [["Shows which rooms are free right now.", "Used by 300 students in a month."], ["Makes tax invoices."]]);
+});
+await test("letters the template can't print are counted", () => {
+  assert.deepEqual(unprintable(make(student)).missing, 0);
+  assert.ok(unprintable(make(student)).letters > 1000);
+  assert.deepEqual(unprintable(render({ name: "Анна é", experience: [{ name: "हिन्दी", context: "", dates: "", links: ["https://example.org/abc"], bullets: ["Wrote α and ñ."] }] })), { missing: 10, letters: 21 + "Experience".length });
+});
+
 /* ===== The fact check and real PDFs ===== */
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "jobdesk-one-page-"));
@@ -370,12 +473,13 @@ await test("the fact check still stops an invented tool", async () => {
 if (arg("--latex")) {
   const dir = keep ? path.resolve(keep) : temp;
   fs.mkdirSync(dir, { recursive: true });
-  const pages = { student: 1, long: 1, signs: 1, plain: 1 };
+  const pages = { student: 1, long: 1, signs: 1, plain: 1, links: 1 };
   const words = {
-    student: ["GitHub asharao-example", "LinkedIn asha-rao-example", "patent filed", "Fieldmark Studio", "Example River Hackathon", "State Rank 1021"],
+    student: ["GitHub asharao-example", "LinkedIn asha-rao-example", "patent filed", "Fieldmark Studio", "Example River Hackathon", "State Rank 412"],
     long: ["Cross-Border Settlement", "Weekend Mentor", "Hindi (native)", "asha.venkataraman.rao.professional@mail.engineering.example.com"],
     signs: ["asha_rao+jobs@mail_server.example.com", "café", "Zürich", "Łódź", "₹3,00,000", "C:\\temp\\new_file", "<core>", "R&D #1 {Labs} 100%", "~40 people", "x^2"],
     plain: ["Shop Manager", "Stock, Rotas, Tally"],
+    links: ["Driver, Example Food Bank", "flood warning map", "Library System", "Example Java Course", "Example Blog"],
   };
   const jobs = Object.keys(people).filter((n) => !only || n === only).map((n) => [n, make(people[n])]);
   if (!only || only === "tight") jobs.push(["tight", make(student, { fit: 2 })]);

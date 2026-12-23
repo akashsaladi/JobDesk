@@ -8,22 +8,25 @@
 //  archive     put resumes out of the way, or take them back. Their files stay where they are
 //  noteStatus  after a status change: which resume the application went out with
 //  settle      after a resume was made: write down its template and its job
+//  afterCheck  a job that was checked again has a new report number: its notes go along
 //
-// Kept in {data}/data/resumes.json, written in one step. A missing or broken file counts as empty:
+// Kept in {data}/data/resumes.json, written in one step. A missing or broken file counts as empty.
+// One that can't be read just now is never written over:
 //  { version: 1, template: "one-page",
 //    made: { "<resume>": { template, type, at } },
 //    jobs: { "<report>": { resume: "<resume>", sent: { resume: "<resume>", at } } },
 //    archived: { "<resume>": { at } } }
 // Reports are plain numbers as text ("1", never "001"). A resume is named by its file:
 // output/<resume>.pdf, output/latex/<resume>.tex. The screens decide which resume a job
-// uses by the same rules (src/resumes.ts).
+// uses by the same rules (src/resumes.ts). An application whose resume is gone has a name in
+// `sent` that no file has, such as "(deleted)", and "" when nobody knows what went out.
 import fs from "node:fs";
 import path from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { keptReports, padded, writeWhole } from "./cv-draft-keep.mjs";
+import { keepPayload, keptReports, padded, patient, readPayload, writeWhole } from "./cv-draft-keep.mjs";
 import { keepVersion, pdfPath, pickEngine, profile, safeName, texPath } from "./latex.mjs";
 
 const codeRoot = () => process.env.CAREER_OPS_CODE_ROOT;
@@ -39,21 +42,29 @@ const DEFAULT = "one-page";
 const storePath = () => path.join(dataRoot(), "data", "resumes.json");
 
 function load() {
-  let text = null, raw = null;
-  try { text = fs.readFileSync(storePath(), "utf8"); raw = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { /* none yet, or broken */ }
+  let text = null, raw = null, error = null;
+  try { text = patient(() => fs.readFileSync(storePath(), "utf8")); } catch (e) { if (e?.code !== "ENOENT") error = e; }
+  try { raw = JSON.parse((text ?? "").replace(/^\uFEFF/, "")); } catch { /* none yet, or broken */ }
   const s = isMap(raw) ? raw : {};
   const maps = (v) => Object.fromEntries(Object.entries(isMap(v) ? v : {}).filter(([, x]) => isMap(x)));
   const jobs = {};
   for (const [k, v] of Object.entries(maps(s.jobs))) if (/^\d+$/.test(k)) jobs[plain(k)] = v;
   return {
-    broken: text !== null && !isMap(raw),
+    error, broken: text !== null && !isMap(raw),
     store: { ...s, version: 1, template: typeof s.template === "string" ? s.template : DEFAULT, made: maps(s.made), jobs, archived: maps(s.archived) },
   };
 }
 
+/** The same, for work that would do harm on an empty list: a file that is there and can't be read stops it. */
+function sure() {
+  const l = load();
+  if (l.error) throw new Error(`Job Desk could not read its list of resumes just now, so nothing was changed. Try again in a moment. (${l.error.code ?? l.error.message})`);
+  return l;
+}
+
 /** Change the file. Read, changed and written without a pause, so two changes never cross. */
 function change(edit) {
-  const { store, broken } = load();
+  const { store, broken } = sure();
   // Something else damaged it: keep that copy aside before a new file takes its place.
   if (broken) { try { fs.copyFileSync(storePath(), storePath().replace(/\.json$/, ".broken.json")); } catch { /* nothing to save */ } }
   edit(store);
@@ -63,7 +74,7 @@ function change(edit) {
 /* ===== Templates ===== */
 
 const LATEX = [
-  { id: "one-page", name: "One page", type: "LaTeX", about: "Everything on one A4 page, with small headings and thin lines.", own: false },
+  { id: "one-page", name: "Simple", type: "LaTeX", about: "Small headings and thin lines, as long as your resume needs. It has no summary.", own: false },
   { id: "classic", name: "Classic", type: "LaTeX", about: "The well-known LaTeX resume, with roomy headings.", own: false },
 ];
 const ABOUT = {
@@ -124,7 +135,9 @@ const resumeName = (person, company, role) => fileSafe(`${person} ${company} ${r
 function personNames() {
   const full = String(profile().candidate?.full_name ?? "").trim();
   const id = path.basename(path.dirname(dataRoot())) === "people" ? path.basename(dataRoot()) : "Me";
-  return [...new Set([full === "Jane Smith" ? "" : full, id].filter(Boolean))];
+  // As the file is called: a quote or a slash in the name is not in it.
+  const asFile = (n) => { try { return safeName(n); } catch { return ""; } };
+  return [...new Set([full === "Jane Smith" ? "" : full, id].map(asFile).filter(Boolean))];
 }
 const isMain = (name) => personNames().some((p) => p.toLowerCase() === name.toLowerCase());
 
@@ -186,9 +199,23 @@ function printOf(kind, file) {
   } catch { return `${kind}:${file}`; }
 }
 
-/** Every resume: the CVs in output/ and the .tex files in output/latex/. */
+/** For each file name a job's resume can get, the jobs that would get it. Usually one. */
+async function jobsByName() {
+  const people = personNames(), by = new Map();
+  for (const a of await readRows().catch(() => [])) {
+    const report = reportOf(a);
+    for (const p of report ? people : []) { const n = resumeName(p, a.company ?? "", a.role ?? ""); by.set(n, [...(by.get(n) ?? []), report]); }
+  }
+  return by;
+}
+
+/**
+ * Every resume: the CVs in output/ and the .tex files in output/latex/. `notFor` are jobs that
+ * would give their own resume this very name ("C++ Developer" and "C Developer" at one
+ * company), while this one was made for another of them.
+ */
 async function items(store) {
-  const { rows, kindOf } = await indexRows();
+  const [{ rows, kindOf }, namedFor] = await Promise.all([indexRows(), jobsByName()]);
   const pdfs = names(outDir(), ".pdf").filter((n) => !/\.(?:overflow(?:-\d+)?|ats)$/i.test(n) && kindOf(path.join(outDir(), `${n}.pdf`)) !== "cover");
   const texs = names(path.join(outDir(), "latex"), ".tex");
   const have = { pdf: new Set(pdfs), tex: new Set(texs), html: new Set(names(outDir(), ".html")) };
@@ -199,11 +226,13 @@ async function items(store) {
     const made = Object.hasOwn(store.made, name) ? store.made[name] : null;
     const reports = new Set(rows.filter((r) => pdf && r.at === pdf && r.kind !== "cover" && /^\d+$/.test(r.reportId)).map((r) => plain(r.reportId)));
     for (const [report, job] of Object.entries(store.jobs)) if (job.resume === name) reports.add(report);
+    const alike = namedFor.get(name) ?? [];
     return {
       name, pdf, tex, html, type, template: made?.type === type && typeof made.template === "string" ? made.template : null,
       mtime: Math.max(pdf ? mtime(pdf) : 0, tex ? mtime(tex) : 0),
       get same() { return tex ? printOf("tex", tex) : html ? printOf("html", html) : printOf("pdf", pdf); },
       reports: [...reports].sort((a, b) => a - b),
+      notFor: alike.some((r) => reports.has(r)) ? alike.filter((r) => !reports.has(r)) : [],
       archived: Object.hasOwn(store.archived, name) && !isMain(name),
     };
   }).sort((a, b) => b.mtime - a.mtime);
@@ -221,7 +250,7 @@ export async function resumes() {
       ...(kept.has(report) ? { content: true } : {}),
     };
   }
-  return { items: (await items(store)).map((i) => ({ ...i })), jobs };
+  return { items: (await items(store)).map(({ notFor, ...i }) => i), jobs };
 }
 
 /* ===== career-ops' own lists ===== */
@@ -234,8 +263,9 @@ async function indexPlace() {
 /**
  * Point career-ops' list of PDFs at this job's resume, so assisted apply attaches the right
  * file. It keeps one line per PDF; when jobs share a resume the others get their line back.
+ * Nobody shares a new one (`isNew`).
  */
-async function point(report, name, { html = "", sheet } = {}) {
+async function point(report, name, { html = "", sheet, isNew } = {}) {
   const [{ file, root, writeFileAtomic }, { applyManifestRow }, { withPipelineLock }, { localToday }] = await Promise.all([indexPlace(), core("generate-pdf.mjs"), core("pipeline-lock.mjs"), core("lib/local-today.mjs")]);
   const rel = (p) => path.relative(root, p).split(path.sep).join("/");
   await withPipelineLock(file, () => {
@@ -245,10 +275,10 @@ async function point(report, name, { html = "", sheet } = {}) {
     const is = (l, r) => /^\d+$/.test(l.split("\t")[0]) && plain(l.split("\t")[0]) === r;
     const old = lines.find((l) => is(l, plain(report)) && l.split("\t")[1] === pdf)?.split("\t");
     const row = { reportNum: padded(report), pdf, html: html ? rel(html) : "", format: sheet ?? old?.[3] ?? "a4", date: localToday(), kind: "cv" };
-    const shared = lines.filter((l) => !l.startsWith("#") && l.split("\t")[1] === pdf && !is(l, plain(report)));
+    const shared = isNew ? [] : lines.filter((l) => !l.startsWith("#") && l.split("\t")[1] === pdf && !is(l, plain(report)));
     const rest = applyManifestRow(lines, row);
     const mine = rest.pop();
-    for (const [r, job] of Object.entries(load().store.jobs)) {
+    for (const [r, job] of isNew ? [] : Object.entries(load().store.jobs)) {
       const has = [...shared, ...rest].some((l) => is(l, r) && l.split("\t")[5] !== "cover");
       if (r !== plain(report) && job.resume === name && !has) shared.push([padded(r), ...mine.split("\t").slice(1)].join("\t"));
     }
@@ -281,17 +311,24 @@ export const exists = (name) => fs.existsSync(pdfPath(name)) || fs.existsSync(te
 /**
  * Write down a resume that was just made: its template, and the job it is for. `isNew` says no
  * resume had this name before. Then applications sent with a deleted one of the same name
- * don't count for it. Returns warnings.
+ * don't count for it, and jobs that used that one don't get this one. Returns warnings: the
+ * resume itself is there, whatever goes wrong here.
  */
 export async function settle({ name, template, type, report, sheet, html, isNew }) {
-  change((s) => {
-    s.made[name] = { template, type, at: Date.now() };
-    // Left from an archived one whose files were deleted outside the app.
-    delete s.archived[name];
-    if (isNew) for (const job of Object.values(s.jobs)) if (job.sent?.resume === name) job.sent = { ...job.sent, resume: `${name} (deleted)` };
-    if (report) s.jobs[plain(report)] = { ...s.jobs[plain(report)], resume: name };
-  });
-  return report ? updateLists(report, name, { sheet, html }) : [];
+  const problems = [];
+  try {
+    change((s) => {
+      s.made[name] = { template, type, at: Date.now() };
+      // Left from an archived one whose files were deleted outside the app.
+      delete s.archived[name];
+      for (const job of isNew ? Object.values(s.jobs) : []) {
+        if (job.sent?.resume === name) job.sent = { ...job.sent, resume: `${name} ${GONE}` };
+        if (job.resume === name) delete job.resume;
+      }
+      if (report) s.jobs[plain(report)] = { ...s.jobs[plain(report)], resume: name };
+    });
+  } catch { if (report) problems.push(`The resume is ready (${name}.pdf), but Job Desk could not note which job it is for. Choose it with "Use a different resume".`); }
+  return report ? [...problems, ...await updateLists(report, name, { sheet, html, isNew })] : [];
 }
 
 /** A resume by its name, with a PDF to send. */
@@ -336,12 +373,31 @@ export async function copy({ report, from, name }) {
 
 const lower = (name) => name.toLowerCase(); // "A.pdf" and "a.pdf" are one file on Windows and macOS
 
+const making = new Set(); // names of tailoring runs that are not finished yet
+function nextOf(name) {
+  const base = name.replace(/(_Resume)_\d+$/i, "$1").slice(0, 110);
+  for (let n = 2; ; n++) if (!exists(`${base}_${n}`) && !making.has(lower(`${base}_${n}`))) return `${base}_${n}`;
+}
+
 /** `name`, or the next free one when an archived resume has it: that one is never written over. */
 export function freeOf(name) {
-  const away = new Set(Object.keys(load().store.archived).map(lower));
-  if (!away.has(lower(name)) || !exists(name)) return name;
-  const base = name.replace(/(_Resume)_\d+$/i, "$1").slice(0, 110);
-  for (let n = 2; ; n++) if (!exists(`${base}_${n}`)) return `${base}_${n}`;
+  const away = new Set(Object.keys(sure().store.archived).map(lower));
+  return away.has(lower(name)) && exists(name) ? nextOf(name) : name;
+}
+
+/**
+ * The name for a tailoring run. The screen chose it minutes ago: a resume that was sent since,
+ * or that another job has by now, stays as it is and this one gets the next free name.
+ * Call `release` when the run is over.
+ */
+export async function takeName(name, report) {
+  const me = plain(report), is = (x) => typeof x === "string" && lower(x) === lower(name);
+  const theirs = (await items(sure().store)).some((i) => is(i.name) && i.notFor.includes(me));
+  const used = Object.entries(sure().store.jobs).some(([r, job]) => is(job.sent?.resume) || (r !== me && is(job.resume)));
+  const taken = making.has(lower(name)) || (exists(name) && (theirs || used));
+  const got = taken ? nextOf(name) : freeOf(name);
+  making.add(lower(got));
+  return { name: got, taken, release: () => making.delete(lower(got)) };
 }
 
 /** Put resumes in the archive, or take them back (`archived: false`). All of them or none. */
@@ -365,6 +421,7 @@ export function forgetArchived(files) {
 
 /* ===== What an application went out with ===== */
 
+const GONE = "(deleted)"; // no resume has this name
 const SENT = new Set(["Applied", "Responded", "Assessment", "Interview", "Offer", "Hired", "Rejected"]);
 
 /** The resume a job uses now: picked for it, named for it, made for it, else the main one. */
@@ -374,22 +431,28 @@ async function resumeOf(row, store) {
   const by = (name) => all.find((i) => i.name === name);
   const people = personNames();
   return by(store.jobs[report]?.resume)
-    ?? people.map((p) => by(resumeName(p, row.company ?? "", row.role ?? ""))).find(Boolean)
+    ?? people.map((p) => by(resumeName(p, row.company ?? "", row.role ?? ""))).find((i) => i && !i.notFor.includes(report))
     ?? all.find((i) => i.reports.includes(report))
     ?? people.map(by).find(Boolean);
 }
+
+/** The list says the job had a resume of its own and only the main one is left: that one didn't go out. */
+const lost = (row, now, store) => isMain(now.name) && /✅/.test(row.pdf ?? "") && store.jobs[reportOf(row)]?.resume !== now.name;
 
 /** After a status change went through (career-ops' status route, `body` is what it was sent). */
 export async function noteStatus(body) {
   const row = (await readRows()).find((a) => a.n === String(body.n));
   const report = reportOf(row);
   if (!report) return;
-  const { store } = load();
+  const { store } = sure();
   const sent = store.jobs[report]?.sent;
   if (SENT.has(row.status)) {
     if (sent) return;
     const now = await resumeOf(row, store);
-    if (now) change((s) => { s.jobs[report] = { ...s.jobs[report], sent: { resume: now.name, at: Date.now() } }; });
+    if (!now) return;
+    // An application that was out already, from before these notes.
+    const gone = (SENT.has(body.expectStatus) || body.undo) && lost(row, now, store);
+    change((s) => { s.jobs[report] = { ...s.jobs[report], sent: gone ? { resume: GONE, at: 0 } : { resume: now.name, at: Date.now() } }; });
   } else if (sent && (row.status === "Evaluated" || body.undo)) {
     change((s) => { delete s.jobs[report].sent; });
   }
@@ -397,17 +460,57 @@ export async function noteStatus(body) {
 
 /**
  * Before a job gets another resume. An application from before Job Desk wrote these down went
- * out with the one it has now. Nobody knows when, so `at` is 0.
+ * out with the one it has now. Nobody knows when, so `at` is 0. When that one is gone, or there
+ * is none, that is written down too, or the next resume would count as the one that was sent.
+ * `pdf` is the job's PDF box, when the list has changed it since.
  */
-export async function noteOld(report) {
+export async function noteOld(report, pdf) {
   try {
-    const job = plain(report), row = await rowFor(job), { store } = load();
+    const job = plain(report), row = await rowFor(job), { store } = sure();
     if (!SENT.has(row?.status) || store.jobs[job]?.sent) return;
     const now = await resumeOf(row, store);
-    // Its own resume was deleted: it can't be put down to the main one.
-    if (!now || (isMain(now.name) && /✅/.test(row.pdf ?? ""))) return;
-    change((s) => { s.jobs[job] = { ...s.jobs[job], sent: { resume: now.name, at: 0 } }; });
+    const was = { ...row, pdf: pdf ?? row.pdf };
+    const resume = now && !lost(was, now, store) ? now.name : /✅/.test(was.pdf ?? "") ? GONE : "";
+    change((s) => { s.jobs[job] = { ...s.jobs[job], sent: { resume, at: 0 } }; });
   } catch { /* a missing note never stops a resume */ }
+}
+
+/* ===== A job that is checked again ===== */
+
+const linesOf = (file) => { try { return fs.readFileSync(file, "utf8").split(/\r?\n/).filter((l) => l.trim()); } catch { return []; } };
+
+/** The list before a check, which can give a job that is in it already a new report number. */
+export const beforeCheck = async () => ({ rows: await readRows(), lines: linesOf((await indexPlace()).file) });
+
+/** After the check: what is kept under a job's old number goes to its new one. */
+export async function afterCheck({ rows, lines }) {
+  const now = await readRows();
+  const has = (list, report) => list.some((a) => reportOf(a) === report);
+  const moved = rows.flatMap((was) => {
+    const row = now.find((a) => a.n === was.n), from = reportOf(was), to = reportOf(row);
+    return from && to && from !== to && !has(rows, to) && !has(now, from) ? [{ was, row, from, to }] : [];
+  });
+  if (!moved.length) return;
+  const { store } = load();
+  if (moved.some(({ from, to }) => store.jobs[from] && !store.jobs[to])) change((s) => {
+    for (const { from, to } of moved) if (s.jobs[from] && !s.jobs[to]) { s.jobs[to] = s.jobs[from]; delete s.jobs[from]; }
+  });
+  for (const { from, to } of moved) {
+    const words = readPayload(dataRoot(), from);
+    if (words && !readPayload(dataRoot(), to)) keepPayload(dataRoot(), to, words);
+  }
+  // career-ops gives the PDF's line to the new number, and drops those of other jobs that share it.
+  const [{ file, writeFileAtomic }, { withPipelineLock }] = await Promise.all([indexPlace(), core("pipeline-lock.mjs")]);
+  await withPipelineLock(file, () => {
+    const all = linesOf(file);
+    const cvs = (list) => list.filter((l) => !l.startsWith("#")).map((l) => ({ l, f: l.split("\t") })).filter(({ f }) => /^\d+$/.test(f[0]) && f[5] !== "cover");
+    const there = cvs(all);
+    const pdfs = there.filter(({ f }) => moved.some((m) => m.to === plain(f[0]))).map(({ f }) => f[1]);
+    const back = cvs(lines).filter(({ f }) => pdfs.includes(f[1]) && !moved.some((m) => m.from === plain(f[0])) && !there.some((x) => plain(x.f[0]) === plain(f[0])));
+    if (back.length) writeFileAtomic(file, [...all, ...back.map((x) => x.l)].join("\n") + "\n");
+  });
+  // The new number has no PDF box ticked, so an older application would lose that its resume is gone.
+  for (const { was, row, to } of moved) if (/✅/.test(was.pdf ?? "") && !/✅/.test(row.pdf ?? "")) await noteOld(to, was.pdf);
 }
 
 /** Before a resume goes to the Recycle Bin: these jobs were applied to with it. */

@@ -230,8 +230,8 @@ export const compile = (name, content, { auto = false } = {}) => inTurn(name, as
   const t0 = Date.now();
   fs.mkdirSync(texDir(), { recursive: true });
   const tex = texPath(name);
-  if (typeof content === "string") fs.writeFileSync(tex, withFontMaps(content), "utf8");
-  else if (fs.existsSync(tex)) { const t = fs.readFileSync(tex, "utf8"); const f = withFontMaps(t); if (f !== t) fs.writeFileSync(tex, f, "utf8"); }
+  if (typeof content === "string") writeWhole(tex, withFontMaps(content));
+  else if (fs.existsSync(tex)) { const t = fs.readFileSync(tex, "utf8"); const f = withFontMaps(t); if (f !== t) writeWhole(tex, f); }
   const text = fs.readFileSync(tex, "utf8");
   const pdf = pdfPath(name);
   const { built, ...r } = await typeset(name, tex, buildDir(name));
@@ -252,9 +252,9 @@ export function keepVersion(name) {
  * Compile a new resume to one side and put it in place only when that worked, so a failed
  * try leaves the earlier resume of that name as it was. `draw(fit)` gives the .tex text at a
  * step of tightness: over the page limit the next step is tried, and the one with the
- * fewest pages stays.
+ * fewest pages stays. Over `most` pages nothing is put in place.
  */
-async function build(name, draw, { steps, limit, stopped }, send) {
+async function build(name, draw, { steps, limit, most, stopped }, send) {
   const t0 = Date.now();
   const done = (x) => ({ ...blank(name), notes: [], ...x, ms: Date.now() - t0 });
   // A short folder name: Windows programs give up on very long paths.
@@ -276,6 +276,7 @@ async function build(name, draw, { steps, limit, stopped }, send) {
     if (stopped?.()) return done(problem("It was stopped."));
     const { built, text, dir, ...r } = best;
     if (r.factWarning === VAGUE) delete r.factWarning;
+    if (r.pages > most) return done(problem(`It comes to ${r.pages} pages and your limit is ${most}. Your profile says to stop then (strict_pages), so nothing was replaced. Shorten some points and try again.`, { log: r.log, tex: text }));
     try { await place(name, best); } catch { return done(problem(`${inUse(name)}try again.`, { log: r.log, tex: text })); }
     const over = r.pages > limit ? [`It comes to ${r.pages} pages and your limit is ${limit}. Nothing was left out. Shorten some points to bring it down.`] : [];
     return done({ ...r, pdf: pdfPath(name), notes: over, warnings: [...over.map((msg) => ({ line: null, msg })), ...r.warnings], tex: text });
@@ -438,20 +439,28 @@ export function toTexPayload(p, prof = profile()) {
     email: link(str(c.email) || str(pc.email), true),
     linkedin: link(str(c.linkedin) || str(pc.linkedin)),
     github: link(str(c.github) || str(pc.github)),
-    education: (p.education ?? []).filter((e) => str(e?.title) || str(e?.org)).map((e) => ({
+    education: (p.education ?? []).filter((e) => str(e?.title) || str(e?.org)).map((e) => {
       // The template prints "location" on the right of the school line: a short
-      // description (a grade such as "96.1%") goes there; the degree stays as written.
-      institution: str(e.org) || str(e.title), degree: str(e.title),
-      ...(str(e.location) || (str(e.description).length <= 30 && str(e.description)) ? { location: str(e.location) || str(e.description) } : {}), dates: str(e.year),
-    })),
+      // description (a grade such as "96.1%") goes there too, a long one gets its own
+      // line; the degree stays as written.
+      const about = str(e.description), short = about.length <= 30;
+      const right = [str(e.location), short ? about : ""].filter(Boolean).join(" | ");
+      return {
+        institution: str(e.org) || str(e.title), degree: str(e.title),
+        ...(right ? { location: right } : {}), dates: str(e.year), ...(short ? {} : { coursework: [about] }),
+      };
+    }),
     experience: (p.experience ?? []).map((e) => ({
       company: str(e.company), role: str(e.role), location: str(e.location), dates: str(e.dates) || str(e.period),
-      bullets: (e.bullets ?? []).map(str).filter(Boolean),
+      bullets: [e.context, ...(e.bullets ?? [])].map(str).filter(Boolean),
     })),
     projects: (p.projects ?? []).map((e) => {
       const bullets = (e.bullets ?? []).map(str).filter(Boolean);
       const tech = Array.isArray(e.tech) ? e.tech.join(", ") : str(e.tech);
-      return { name: str(e.name), context: tech, dates: "", bullets: bullets.length ? bullets : [str(e.description)].filter(Boolean), ...(str(e.url) ? { url: withScheme(str(e.url)) } : {}) };
+      // One line that doesn't wrap: what is too long for it goes into the points.
+      const badge = str(e.badge), fits = `${str(e.name)}${tech}${badge}`.length <= 80;
+      if (badge && !fits) bullets.push(badge);
+      return { name: str(e.name), context: [tech, fits ? badge : ""].filter(Boolean).join(" | "), dates: "", bullets: bullets.length ? bullets : [str(e.description)].filter(Boolean), ...(str(e.url) ? { url: withScheme(str(e.url)) } : {}) };
     }),
     awards: (p.awards ?? []).map((a) => ({ title: str(a.title), ...(str(a.org) ? { org: str(a.org) } : {}), ...(str(a.year) ? { year: str(a.year) } : {}), ...(str(a.url) ? { url: str(a.url) } : {}) })),
     skills: (p.skills ?? []).filter((k) => k && (Array.isArray(k.items) ? k.items.length : str(k.items))).map((k) => ({ ...(str(k.category) ? { category: str(k.category) } : {}), items: k.items })),
@@ -608,11 +617,8 @@ export async function sheetFor(declared, country) {
   return (set === "auto" && m.pageFormatForCountry(country)) || m.normalizePageFormat(declared) || "a4";
 }
 
-/** How many pages a resume may have: cv.max_pages in the profile, else what the template is for. */
-function pageLimit(prof, template) {
-  const n = Number(prof.cv?.max_pages);
-  return Number.isInteger(n) && n > 0 ? n : template === "one-page" ? 1 : Infinity;
-}
+/** Past how many pages the profile wants no resume at all (cv.strict_pages). career-ops counts 2 when no limit is set. */
+const strictLimit = (prof) => (prof.cv?.strict_pages === true ? Number(prof.cv.max_pages) || 2 : Infinity);
 
 /**
  * A resume in a LaTeX template, from words that are already written. No AI. `from` says whose
@@ -622,17 +628,31 @@ function pageLimit(prof, template) {
 export const layOut = ({ name, template, from, data, sheet = "a4", stopped }, send) => inTurn(name, async () => {
   send({ type: "status", label: "Building the LaTeX…" });
   const prof = profile();
-  const limit = pageLimit(prof, template);
+  // A resume is as long as the person's words need. The sample profile says one page, so that
+  // number only counts for someone who also turned strict_pages on.
+  const most = strictLimit(prof), limit = most;
   data = rareBold(data);
   if (template === "one-page") {
     const one = await import("./one-page.mjs");
     const about = { profile: prof, cv: cvText() };
     const content = from === "main" ? one.fromMain(data, about) : one.fromTailored(data, about);
-    return build(name, (fit) => one.render(content, { fit, paper: `${sheet}paper` }), { steps: [0, 1, 2], limit, stopped }, send);
+    const draw = (fit) => one.render(content, { fit, paper: `${sheet}paper` });
+    // Its fonts have no Russian or Hindi letters, for example.
+    const { missing, letters } = one.unprintable(draw(0));
+    if (missing * 2 > letters) return { ...blank(name), notes: [], ...problem("This template can't print the letters your resume is written in. Pick a web page template.") };
+    const r = await build(name, draw, { steps: [0, 1, 2], limit, most, stopped }, send);
+    if (r.ok && missing) {
+      const msg = "This template can't print some of your letters and shows ? for them. A web page template can print them.";
+      r.notes.push(msg);
+      r.warnings.push({ line: null, msg });
+    }
+    return r;
   }
   const { tex, certifications, sections } = from === "main" ? mainToTex(data, prof) : { ...toTexPayload(data, prof), sections: await ownSections(data) };
-  const text = await buildTex({ ...tex, page_format: sheet }, certifications, name, sections);
-  return build(name, () => text, { steps: [0], limit, stopped }, send);
+  let text = await buildTex({ ...tex, page_format: sheet }, certifications, name, sections);
+  // Tailored words have no coursework: that line holds what else the education entry says.
+  if (from !== "main") text = text.replaceAll("\\textbf{Coursework:} ", "");
+  return build(name, () => text, { steps: [0], limit, most, stopped }, send);
 });
 
 /* ===== The AI writes the LaTeX ===== */
