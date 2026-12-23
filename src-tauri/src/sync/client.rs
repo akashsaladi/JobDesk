@@ -240,7 +240,21 @@ impl Client {
         let done = self.keep(None);
         self.disconnect();
         self.clear_files();
+        let _ = std::fs::remove_file(self.waiting_file());
         done
+    }
+
+    fn waiting_file(&self) -> PathBuf {
+        self.dir.join("waiting.json")
+    }
+
+    /// Changes made without the computer, as the screens wrote them down.
+    pub fn waiting(&self) -> Option<String> {
+        std::fs::read_to_string(self.waiting_file()).ok()
+    }
+
+    pub fn keep_waiting(&self, text: &str) -> Result<(), String> {
+        save(&self.waiting_file(), text).map_err(|e| format!("Could not save the change on this phone: {e}"))
     }
 
     fn clear_files(&self) {

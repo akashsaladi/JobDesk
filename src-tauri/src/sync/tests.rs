@@ -229,6 +229,12 @@ fn forgetting_wins_over_a_connection_under_way() {
     let _t = turn();
     let r = rig("forget");
     r.client.pair(&r.code(), "Pixel").unwrap();
+    // Changes that wait are read back after a restart, and go with everything else.
+    r.client.keep_waiting("[1]").unwrap();
+    assert_eq!(Client::new(r.dir.join("phone"), Box::new(|_, _| {})).waiting().as_deref(), Some("[1]"));
+    r.client.forget().unwrap();
+    assert_eq!(r.client.waiting(), None);
+    r.client.pair(&r.code(), "Pixel").unwrap();
     for _ in 0..5 {
         r.client.disconnect();
         let c = r.client.clone();

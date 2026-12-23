@@ -26,7 +26,11 @@ pub fn save(file: &std::path::Path, text: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(d)?;
     }
     let part = file.with_extension("part");
-    std::fs::write(&part, text)?;
+    use std::io::Write;
+    let mut f = std::fs::File::create(&part)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    drop(f);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

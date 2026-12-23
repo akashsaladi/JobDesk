@@ -30,7 +30,7 @@ const disk = {
 
 let state: State = {
   ready: false, trying: false, paired: false, connected: false, name: null, root: null, seen: null, saving: false,
-  waiting: isPhone ? disk.get<Waiting[]>("waiting", []) : [], saved: isPhone ? disk.get("savedAt", {}) : {},
+  waiting: [], saved: isPhone ? disk.get("savedAt", {}) : {},
 };
 const subs = new Set<() => void>();
 const set = (p: Partial<State>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
@@ -82,7 +82,8 @@ export async function pair(code: string) {
 
 async function wipe() {
   Object.keys(localStorage).filter((k) => k.startsWith("jd.") && !k.startsWith("jd.appearance")).forEach((k) => localStorage.removeItem(k));
-  set({ waiting: [], saved: {} });
+  set({ saved: {} });
+  await saveWaiting([]).catch(() => {});
   await dropKept();
 }
 
@@ -103,7 +104,12 @@ export function startPhone() {
     dropPending(`${OFFLINE} The connection dropped. Anything it had started carries on there.`);
     if (!document.hidden) setTimeout(connect, 1500);
   });
-  invoke<Link>("phone_status").then((l) => { set({ ...l, connected: false, ready: true }); return connect(); }, () => set({ ready: true }));
+  Promise.all([invoke<Link>("phone_status"), invoke<string | null>("phone_waiting")]).then(([l, text]) => {
+    let waiting: Waiting[] = [];
+    try { waiting = JSON.parse(text ?? "[]"); } catch { /* unreadable: nothing waits */ }
+    set({ ...l, waiting, connected: false, ready: true });
+    return connect();
+  }, () => set({ ready: true }));
   document.addEventListener("visibilitychange", () => { if (!document.hidden) connect(); });
   setInterval(() => {
     if (document.hidden) return;
@@ -114,7 +120,16 @@ export function startPhone() {
 }
 
 /* ===== Changes made without the computer ===== */
-const saveWaiting = (waiting: Waiting[]) => { disk.set("waiting", waiting); set({ waiting }); };
+let writing: Promise<void> = Promise.resolve();
+/** Done once it is in a file. Android may close the app a moment later, and the browser's own
+ *  storage would lose the last few seconds. */
+function saveWaiting(waiting: Waiting[]) {
+  set({ waiting });
+  const text = JSON.stringify(waiting);
+  return (writing = writing.catch(() => {}).then(() => invoke<void>("phone_waiting_keep", { text })));
+}
+/** For steps that go on even when the phone's storage is full. */
+const saveSoon = (waiting: Waiting[]) => saveWaiting(waiting).catch(() => {});
 const same = (a: { person: string; n: string }, b: { person: string; n: string }) => a.person === b.person && a.n === b.n;
 type Row = { n: string; company: string; role: string; status: string; report: string };
 
@@ -132,7 +147,7 @@ export async function setStatus(person: string, body: StatusBody): Promise<unkno
     try {
       const r = await callNow(person, "status", { method: "POST", body });
       // Deciding on the job's own page settles what was still asked about it.
-      if (state.waiting.some((x) => same(x, { person, n: body.n }) && x.clash)) saveWaiting(state.waiting.filter((x) => !(same(x, { person, n: body.n }) && x.clash)));
+      if (state.waiting.some((x) => same(x, { person, n: body.n }) && x.clash)) await saveSoon(state.waiting.filter((x) => !(same(x, { person, n: body.n }) && x.clash)));
       return r;
     }
     // Sent, but the answer never came: it may or may not be saved.
@@ -146,7 +161,7 @@ export async function setStatus(person: string, body: StatusBody): Promise<unkno
   const rest = state.waiting.filter((x) => !same(x, { person, n: body.n }));
   sent = [...new Set([...(old?.sent ?? []), ...sent])];
   // Back to where it started: nothing left to send, unless the computer may have a step between.
-  saveWaiting(from === body.status && !sent.length ? rest : [...rest, { person, n: row.n, company: row.company, role: row.role, report: row.report, from, to: body.status, at: Math.max(Date.now(), (old?.at ?? 0) + 1), ...(sent.length ? { sent } : {}) }]);
+  await saveWaiting(from === body.status && !sent.length ? rest : [...rest, { person, n: row.n, company: row.company, role: row.role, report: row.report, from, to: body.status, at: Math.max(Date.now(), (old?.at ?? 0) + 1), ...(sent.length ? { sent } : {}) }]);
   if (state.connected) send().then((some) => { if (some) fresh.forEach((f) => f()); });
   return { ok: true, later: true };
 }
@@ -183,17 +198,17 @@ async function sendAll() {
     const rest = state.waiting.filter((x) => x !== now);
     if (r === "saved") {
       // Changed again meanwhile: the computer now has `w.to`, and the newer one starts there.
-      saveWaiting(now.at === w.at || now.to === w.to ? rest : [...rest, { ...now, from: w.to, sent: undefined }]);
-    } else saveWaiting(now.to === now.from ? rest : [...rest, { ...now, clash: r }]); // taken back: nothing to decide
+      await saveSoon(now.at === w.at || now.to === w.to ? rest : [...rest, { ...now, from: w.to, sent: undefined }]);
+    } else await saveSoon(now.to === now.from ? rest : [...rest, { ...now, clash: r }]); // taken back: nothing to decide
   }
 }
 
 async function sendOne(w: Waiting): Promise<"saved" | "later" | "away" | { now: string | null }> {
-  const note = () => saveWaiting(state.waiting.map((x) => (same(x, w) && !x.clash ? { ...x, sent: [...new Set([...(x.sent ?? []), w.to])] } : x)));
+  const note = () => saveSoon(state.waiting.map((x) => (same(x, w) && !x.clash ? { ...x, sent: [...new Set([...(x.sent ?? []), w.to])] } : x)));
   const attempt = async (from: string, sameReport = true) => {
     // Written down first: the answer can get lost, the app can be closed, and the person can
     // take the change back while it is on its way.
-    note();
+    await note();
     try { await change(w, from, sameReport); return "saved" as const; } catch (e) {
       if (isOffline(e)) return "away" as const;
       // Busy, or something there is broken: it waits for the next time.
@@ -225,12 +240,12 @@ export async function settle(w: Waiting, usePhone: boolean) {
       // It moved again meanwhile: show what it is now and ask once more.
       if ((e as { status?: number }).status === 409) {
         const now = await nowOn(w);
-        saveWaiting(state.waiting.map((x) => (x === w ? { ...w, clash: { now } } : x)));
+        await saveSoon(state.waiting.map((x) => (x === w ? { ...w, clash: { now } } : x)));
       }
       throw e;
     }
   }
-  saveWaiting(state.waiting.filter((x) => x !== w));
+  await saveSoon(state.waiting.filter((x) => x !== w));
 }
 
 /* ===== Files ===== */

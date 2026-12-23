@@ -25,15 +25,20 @@ const { outputFiles } = await build({
 /** A phone that has just started, and a computer with one job. */
 let copy = 0;
 Date.now = () => 1_000_000; // a clock that stands still, or was set back, must not matter
-async function rig(disk = {}, computer = { status: "Evaluated", report: "[1](reports/1.md)" }) {
-  const data = new Map(Object.entries({ "jd.data.asha": JSON.stringify({ applications: [{ n: "1", company: "Acme", role: "Analyst", status: "Evaluated", report: "[1](reports/1.md)" }] }), ...disk }));
+async function rig(file = null, computer = { status: "Evaluated", report: "[1](reports/1.md)" }) {
+  const data = new Map(Object.entries({ "jd.data.asha": JSON.stringify({ applications: [{ n: "1", company: "Acme", role: "Analyst", status: "Evaluated", report: "[1](reports/1.md)" }] }) }));
   globalThis.localStorage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)), removeItem: (k) => data.delete(k) };
   globalThis.document = { hidden: false, addEventListener() {} };
   globalThis.setInterval = () => 0;
   Object.defineProperty(globalThis, "navigator", { value: { userAgent: "" }, configurable: true });
   const t = globalThis.t = {
-    on: true, posts: [], computer, plan: [],
-    invoke: async (c) => (c === "phone_connect" ? t.on : { paired: true, connected: t.on, name: "PC", root: "/r", seen: 1 }),
+    on: true, posts: [], computer, plan: [], file,
+    invoke: async (c, a) => {
+      if (c === "phone_waiting") return t.file;
+      if (c !== "phone_waiting_keep") return c === "phone_connect" ? t.on : { paired: true, connected: t.on, name: "PC", root: "/r", seen: 1 };
+      await new Promise((r) => setTimeout(r, 2)); // writing takes a moment
+      t.file = a.text;
+    },
     call: async (_p, route, o = {}) => {
       // What goes wrong with this request: "away" before it is sent, "lost" after it is saved,
       // "busy" for a 504, or a function that runs while it is on its way.
@@ -59,7 +64,7 @@ async function rig(disk = {}, computer = { status: "Evaluated", report: "[1](rep
   };
   const phone = await import(`data:text/javascript;base64,${Buffer.from(`${outputFiles[0].text}\n//${copy++}`).toString("base64")}`);
   phone.startPhone();
-  await new Promise((r) => setTimeout(r, 20));
+  for (let i = 0; i < 200 && !phone.phoneState().connected; i++) await new Promise((r) => setTimeout(r, 5));
   assert.equal(phone.phoneState().connected, true);
   const away = () => { t.on = false; t.heard({ payload: { connected: false } }); };
   return {
@@ -75,6 +80,14 @@ const tests = {
     const r = await rig(); r.away();
     await r.set("Applied", "Evaluated"); await r.back();
     assert.deepEqual([r.t.computer.status, r.waiting().length, r.t.posts.length], ["Applied", 0, 1]);
+  },
+  "a change is in a file by the time it is called done, even a second one": async () => {
+    const r = await rig(); r.away();
+    await r.set("Applied", "Evaluated");
+    assert.equal(JSON.parse(r.t.file)[0].to, "Applied");
+    await r.set("Interview", "Applied");
+    const again = await rig(r.t.file, r.t.computer);
+    assert.deepEqual([again.t.computer.status, again.waiting().length], ["Interview", 0]);
   },
   "undone while away: nothing is sent": async () => {
     const r = await rig(); r.away();
@@ -106,9 +119,9 @@ const tests = {
   "the app is closed after sending, then changed again": async () => {
     let r = await rig(); r.away(); await r.set("Applied", "Evaluated");
     r.t.plan = ["lost"]; await r.back();
-    const [disk, computer] = [Object.fromEntries(r.data), r.t.computer];
+    const { file, computer } = r.t;
     assert.equal(computer.status, "Applied");
-    r = await rig({ ...disk, "jd.waiting": JSON.stringify([{ ...JSON.parse(disk["jd.waiting"])[0], to: "Interview" }]) }, computer);
+    r = await rig(JSON.stringify([{ ...JSON.parse(file)[0], to: "Interview" }]), computer);
     assert.deepEqual([r.t.computer.status, r.waiting().length], ["Interview", 0]);
   },
   "a busy computer saved it anyway, then changed again": async () => {

@@ -73,6 +73,17 @@ async fn phone_forget(phone: State<'_, Phone>) -> Result<(), String> {
     off(&phone, |p| p.forget()).await?
 }
 
+/// Status changes that wait for the computer, as the screens wrote them down.
+#[tauri::command]
+fn phone_waiting(phone: State<'_, Phone>) -> Option<String> {
+    phone.waiting()
+}
+
+#[tauri::command]
+async fn phone_waiting_keep(phone: State<'_, Phone>, text: String) -> Result<(), String> {
+    off(&phone, move |p| p.keep_waiting(&text)).await?
+}
+
 /// Where this phone keeps its copy of a file on the computer, fetched if needed.
 #[tauri::command]
 async fn phone_file(phone: State<'_, Phone>, person: String, path: String) -> Result<String, String> {
@@ -114,7 +125,7 @@ pub fn run() {
             app.manage(client);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, list_people, find_tools, phone_status, phone_pair, phone_connect, phone_forget, phone_file, phone_give, phone_bars, phone_leave])
+        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, list_people, find_tools, phone_status, phone_pair, phone_connect, phone_forget, phone_waiting, phone_waiting_keep, phone_file, phone_give, phone_bars, phone_leave])
         .run(tauri::generate_context!())
         .expect("Job Desk could not start");
 }
