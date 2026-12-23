@@ -15,7 +15,7 @@ type StatusBody = { n: string; status: string; expectStatus?: string; note?: str
 /** A status changed on the phone while the computer was away. `from` is what the phone showed. */
 export type Waiting = {
   person: string; n: string; company: string; role: string; report: string; from: string; to: string; at: number;
-  /** Statuses already sent whose answer never came: the computer may have any of them. */
+  /** Statuses this phone has sent for the job: the computer may have any of them. */
   sent?: string[];
   /** The computer has something else for this job now, so the person decides. */
   clash?: { now: string | null };
@@ -129,7 +129,12 @@ export async function setStatus(person: string, body: StatusBody): Promise<unkno
   let sent: string[] = [];
   // With an older change for this job still waiting, this one goes after it, not past it.
   if (state.connected && !state.waiting.some((x) => same(x, { person, n: body.n }) && !x.clash)) {
-    try { return await callNow(person, "status", { method: "POST", body }); }
+    try {
+      const r = await callNow(person, "status", { method: "POST", body });
+      // Deciding on the job's own page settles what was still asked about it.
+      if (state.waiting.some((x) => same(x, { person, n: body.n }) && x.clash)) saveWaiting(state.waiting.filter((x) => !(same(x, { person, n: body.n }) && x.clash)));
+      return r;
+    }
     // Sent, but the answer never came: it may or may not be saved.
     catch (e) { if (!isOffline(e)) throw e; sent = [body.status]; }
   }
@@ -153,7 +158,7 @@ const change = (w: Waiting, from: string, sameReport = true) => callNow(w.person
 } });
 
 async function nowOn(w: Waiting) {
-  const r = await callNow<{ applications: Row[] }>(w.person, "pipeline");
+  const r = await callNow<{ applications: Row[] }>(w.person, "pipeline", { live: true });
   return r.applications?.find((a) => a.n === w.n && a.company === w.company)?.status ?? null;
 }
 
@@ -179,15 +184,18 @@ async function sendAll() {
     if (r === "saved") {
       // Changed again meanwhile: the computer now has `w.to`, and the newer one starts there.
       saveWaiting(now.at === w.at || now.to === w.to ? rest : [...rest, { ...now, from: w.to, sent: undefined }]);
-    } else saveWaiting([...rest, { ...now, clash: r }]);
+    } else saveWaiting(now.to === now.from ? rest : [...rest, { ...now, clash: r }]); // taken back: nothing to decide
   }
 }
 
 async function sendOne(w: Waiting): Promise<"saved" | "later" | "away" | { now: string | null }> {
   const note = () => saveWaiting(state.waiting.map((x) => (same(x, w) && !x.clash ? { ...x, sent: [...new Set([...(x.sent ?? []), w.to])] } : x)));
   const attempt = async (from: string, sameReport = true) => {
+    // Written down first: the answer can get lost, the app can be closed, and the person can
+    // take the change back while it is on its way.
+    note();
     try { await change(w, from, sameReport); return "saved" as const; } catch (e) {
-      if (isOffline(e)) { note(); return "away" as const; }
+      if (isOffline(e)) return "away" as const;
       // Busy, or something there is broken: it waits for the next time.
       return ((e as { status?: number }).status ?? 500) >= 500 ? ("later" as const) : ("no" as const);
     }
@@ -205,7 +213,8 @@ async function sendOne(w: Waiting): Promise<"saved" | "later" | "away" | { now: 
     if (r !== "no") return r;
     try { now = await nowOn(w); } catch (e) { return isOffline(e) ? "away" : "later"; }
   }
-  return { now };
+  // Taken back on the phone, and the computer has moved on by itself: leave it be.
+  return w.to === w.from ? "saved" : { now };
 }
 
 /** The person picked: the phone's status, or what the computer has. */

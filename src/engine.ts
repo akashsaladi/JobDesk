@@ -113,8 +113,8 @@ function onlyReads(m: any) {
   return !!a && (READS.has(a.action) || (a.action === "mode" && (a.op === "list" || a.op === "read")));
 }
 
-/** Send a request and wait for its one answer. */
-async function ask(person: string, msg: object): Promise<Reply> {
+/** Send a request and wait for its one answer. `live`: from the computer itself, never a kept copy. */
+async function ask(person: string, msg: object, live = false): Promise<Reply> {
   const now = async () => (await send(person, msg)).done;
   if (!isPhone || !onlyReads(msg)) return now();
   const key = `${person}\n${JSON.stringify(msg)}`;
@@ -123,13 +123,13 @@ async function ask(person: string, msg: object): Promise<Reply> {
     if ((r.status ?? 200) < 400) await keep(key, r);
     return r;
   } catch (e) {
-    const old = isOffline(e) ? await kept<Reply>(key) : undefined;
+    const old = isOffline(e) && !live ? await kept<Reply>(key) : undefined;
     if (old) return old;
     throw e;
   }
 }
 
-type CallOpts = { method?: "GET" | "POST" | "PUT" | "DELETE"; query?: Record<string, string | number | undefined>; body?: unknown; params?: Record<string, string> };
+type CallOpts = { method?: "GET" | "POST" | "PUT" | "DELETE"; query?: Record<string, string | number | undefined>; body?: unknown; params?: Record<string, string>; live?: boolean };
 
 /** Call a career-ops API route for a person and get its JSON. */
 export async function call<T = any>(person: string, route: string, opts: CallOpts = {}): Promise<T> {
@@ -138,7 +138,7 @@ export async function call<T = any>(person: string, route: string, opts: CallOpt
   return callNow<T>(person, route, opts);
 }
 export async function callNow<T = any>(person: string, route: string, opts: CallOpts = {}): Promise<T> {
-  const r = await ask(person, { route, method: opts.method ?? "GET", query: opts.query ?? {}, body: opts.body ?? null, params: opts.params ?? {} });
+  const r = await ask(person, { route, method: opts.method ?? "GET", query: opts.query ?? {}, body: opts.body ?? null, params: opts.params ?? {} }, opts.live);
   if (r.status >= 400) {
     const msg = r.json?.error ?? r.json?.message ?? r.text ?? `The engine said no (${r.status}).`;
     throw Object.assign(new Error(typeof msg === "string" ? msg : JSON.stringify(msg)), { status: r.status });

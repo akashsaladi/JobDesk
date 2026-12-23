@@ -43,6 +43,8 @@ jobs:
           restore-keys: cargo-quick-
       - name: Screens
         run: npm ci --no-audit --no-fund && npm run build
+      - name: Changes made on a phone without the computer
+        run: node scripts/test-phone-queue.mjs
       - name: Linux libraries
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev
       - name: Native code

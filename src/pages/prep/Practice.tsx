@@ -11,6 +11,7 @@ import { fail, notify } from "../../ui/notify";
 import { JobSelect, kit, kitNow, reportPath } from "./common";
 import { modKey } from "../../os";
 import "./kit.css";
+import { isOffline } from "../../phone";
 
 const ROUNDS = [
   ["screen", "Recruiter or HR call"], ["hiring-manager", "Hiring manager"], ["technical", "Technical"],
@@ -65,7 +66,8 @@ async function step(p: string) {
       return { ...x, file: r.file, note: x.turns.length ? x.note : r.note, turns: [...turns, { q: r.question }] };
     });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    // The reply only exists on this phone's request, so after a dropped connection it is lost.
+    const msg = isOffline(e) ? "The connection to your computer dropped, so this reply can't reach the phone. Asking again uses your AI account once more." : e instanceof Error ? e.message : String(e);
     // The answer goes back in the box so nothing typed is lost.
     patchS(p, (x) => {
       if (!answering) return { ...x, error: msg };
