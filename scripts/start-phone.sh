@@ -9,6 +9,7 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 (yes || true) | "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null
 echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 --force >/dev/null
+"$ANDROID_HOME/emulator/emulator" -help-camera-back || true
 nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -camera-back emulated -memory 3072 >/tmp/emulator.log 2>&1 &
 adb="$ANDROID_HOME/platform-tools/adb"
