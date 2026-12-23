@@ -30,7 +30,7 @@ export async function act(a, emit, signal) {
     case "find-remove": return remove(a);
     case "find-board": return board(a);
     case "find-scan":
-      if (scanning) throw new Error("A company scan is already running for this profile.");
+      if (scanning) throw new Error("A company scan is already running for this profile, maybe from another device. Its new jobs will appear in your inbox.");
       scanning = true;
       try { return await scan(a, emit, signal); } finally { scanning = false; }
     case "find-read-jd": return readJd(a);

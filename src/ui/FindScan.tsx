@@ -45,6 +45,7 @@ const num = (n: number) => n.toLocaleString("en-IN");
 
 const scheduleKey = (root: string, person: string) => `scanSchedule.${root}.${person}`;
 const disabledSchedule = { hours: 0, next: 0 };
+const retried = new Set<string>();
 
 function announce(result: ScanResult, person: string) {
   if (result.added) notify({ type: "ok", title: `${person} · ${num(result.added)} new jobs`,
@@ -63,14 +64,27 @@ export function ScheduledScans() {
       const current = kept.get(person);
       if (!schedule.hours || Date.now() < schedule.next || (current && current.mode !== "idle" && current.running)) return;
       store.set(key, { hours: schedule.hours, next: Date.now() + schedule.hours * 3600000 });
+      // Nothing was read this time: try once more in 10 minutes, not a whole turn later.
+      const soon = () => {
+        const s = store.get(key, disabledSchedule);
+        if (retried.delete(key) || !s.hours) return;
+        retried.add(key);
+        store.set(key, { hours: s.hours, next: Date.now() + 600000 });
+      };
       try {
         const handle = await scanFollowed(person, 7, () => {});
         const result = await handle.done;
         if (result.stopped) return;
+        if (result.found) retried.delete(key);
         if (active && result.added) await refresh();
         announce(result, personName);
-        if (!result.found && result.failed.length) fail(`${personName} · Scheduled scan`, followSummary(result));
-      } catch (error) { fail(`${personName} · Scheduled scan failed`, error); }
+        if (!result.found && result.failed.length) { soon(); fail(`${personName} · Scheduled scan`, followSummary(result)); }
+      } catch (error) {
+        soon();
+        // A phone or the Find page is already scanning, which does the same job.
+        if (/already running/.test(String(error))) return;
+        fail(`${personName} · Scheduled scan failed`, error);
+      }
     };
     check();
     const timer = window.setInterval(check, 60000);
@@ -92,7 +106,10 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
 
   const loadWords = useCallback(() => searchWords(person).then((r) => setSearch(r.filters)).catch(() => setSearch(null)), [person]);
   useEffect(() => { loadWords(); }, [loadWords]);
-  useEffect(() => { followList(person).then(setFollow).catch(() => setFollow(null)); }, [person, listStamp]);
+  // Read again when the jobs are: another device may have changed the list, or a phone may
+  // have only now reached the computer. Words being edited are left alone.
+  useEffect(() => { followList(person).then(setFollow).catch(() => {}); }, [person, listStamp, data]);
+  useEffect(() => { if (!search) loadWords(); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const known = new Set([...data.inbox.map((j) => j.url), ...data.applications.map((a) => a.url)]);
   const companies = follow?.companies.filter((c) => c.on).length ?? 0;
