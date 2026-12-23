@@ -48,6 +48,12 @@ Under the hood this does the same as `git subtree pull --prefix=career-ops https
 
 Small, regular updates are easier than one big one after months: fewer files overlap, so fewer conflicts.
 
+### The weekly check
+
+Every Monday, GitHub runs `.github/workflows/engine-watch.yml`. It compares `career-ops/` with upstream and tries the merge in a throwaway copy. If there is anything new, it opens an issue labelled `engine-update` that lists the changes and any files that would conflict. Later runs refresh the same issue and close it once Job Desk has everything. The check never changes the code, so bringing an update in is still `npm run engine:update`.
+
+To see the same report on your computer, run `npm run engine:watch`. To run the check on GitHub right away, open **Actions > Engine updates > Run workflow**.
+
 ## When an update conflicts
 
 If upstream changed the same lines as Job Desk, git stops and the script lists the files. For each file:

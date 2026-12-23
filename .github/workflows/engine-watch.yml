@@ -1,0 +1,33 @@
+# Once a week, looks for new work in career-ops (the engine in career-ops/) and keeps one
+# issue up to date with it. It never changes the code.
+name: Engine updates
+
+on:
+  schedule:
+    - cron: "30 3 * * 1" # Mondays, 9:00 in India
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: engine-updates
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the history says which upstream commit is in
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Look for updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "Job Desk"
+          git config user.email "actions@users.noreply.github.com"
+          node scripts/engine-watch.mjs --post
