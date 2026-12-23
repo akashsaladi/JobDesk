@@ -1,4 +1,4 @@
-// Send files to the Windows Recycle Bin, so a resume deleted from the shelf can be
+// Send files to the Recycle Bin (Windows) or the Trash (macOS, Linux; see trash-unix.mjs), so a resume deleted from the shelf can be
 // restored from there. Nothing is ever deleted for good: if Windows can't recycle a file
 // (not on a local drive, the bin is turned off for that drive, the file is too big for
 // it) the file is left where it is and reported in failed.
@@ -33,6 +33,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
+import { toTrash } from "./trash-unix.mjs";
 
 const dataRoot = () => process.env.CAREER_OPS_ROOT;
 
@@ -269,7 +270,7 @@ export async function trash(a = {}) {
   const ok = [];  // { abs, real }
   const seen = new Set();
   const take = (p, optional) => {
-    const key = typeof p === "string" ? path.resolve(p).toLowerCase() : String(p);
+    const key = typeof p === "string" ? (process.platform === "linux" ? path.resolve(p) : path.resolve(p).toLowerCase()) : String(p);
     if (seen.has(key)) return;
     seen.add(key);
     let no = refuse(p, base);
@@ -285,7 +286,12 @@ export async function trash(a = {}) {
   if (!ok.length) return { trashed, failed };
 
   if (process.platform !== "win32") {
-    for (const f of ok) failed.push({ path: f.abs, error: "The Recycle Bin is only supported on Windows." });
+    const why = await toTrash(ok.map((f) => f.real));
+    // As on Windows, what is on disk afterwards decides.
+    ok.forEach(({ abs }, i) => {
+      if (!why[i] && !fs.existsSync(abs)) trashed.push(abs);
+      else failed.push({ path: abs, error: why[i] || "It could not be moved to the Trash." });
+    });
     return { trashed, failed };
   }
 
