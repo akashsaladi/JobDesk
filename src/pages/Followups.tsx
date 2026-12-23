@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../state";
 import { call } from "../engine";
+import { onConnected } from "../phone";
 import { Icon } from "../icons";
 import { Dialog, Empty, Skeleton, StatusChip } from "../ui/bits";
 import { notify, fail } from "../ui/notify";
@@ -33,7 +34,7 @@ export default function Followups() {
     try { setData(await call<Data>(person, "followups")); setErr(""); }
     catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   }, [person]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); return onConnected(load); }, [load]);
 
   const open = (num: number) => {
     const a = app.applications.find((x) => Number(x.n) === num);

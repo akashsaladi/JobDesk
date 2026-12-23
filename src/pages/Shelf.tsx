@@ -6,6 +6,7 @@ import { openPdf } from "../ui/PdfReader";
 import { useApp, dataRootOf, hasPdf, resumeName, type Application } from "../state";
 import { call, latexNow, latex, type TexFile } from "../engine";
 import { cliId, task } from "../runs";
+import { onConnected } from "../phone";
 import { isPhone, joinPath, trashName } from "../os";
 import { Icon } from "../icons";
 import { Dialog, Skeleton } from "../ui/bits";
@@ -37,7 +38,7 @@ export default function Shelf() {
       setDocs(Array.isArray(d) ? d : []); setTex(t ?? []);
     } catch (e) { setDocs([]); fail("Could not read your resumes", e); }
   }, [person]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); return onConnected(load); }, [load]);
 
   // The LaTeX editor needs a big screen and a keyboard: it stays on the computer.
   const openCode = isPhone ? undefined : (o: { file?: string; n?: string }) => go({ name: "editor", ...o });
@@ -102,7 +103,7 @@ export default function Shelf() {
       if (!r.ok) throw new Error(r.errors?.[0]?.msg ?? "pdfLaTeX could not compile it.");
       return r;
     },
-    done: (r: any) => { load(); return { title: `${personName}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`, actions: [{ label: "Open", primary: true, run: () => openPdf(r.pdf) }, { label: "Edit", run: () => go({ name: "editor", file: personName }) }] }; },
+    done: (r: any) => { load(); return { title: `${personName}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`, actions: [{ label: "Open", primary: true, run: () => openPdf(r.pdf, undefined, person) }, ...(isPhone ? [] : [{ label: "Edit", run: () => go({ name: "editor", file: personName }) }])] }; },
   });
 
   // Send a resume's files to the Recycle Bin or Trash, then reread the shelf.

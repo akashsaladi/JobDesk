@@ -71,3 +71,4 @@ html, body { background: transparent !important; }
 /* Settings > Phone: the pairing code */
 .qr-box { display: grid; place-items: center; min-height: 260px; }
 .qr { width: 260px; height: 260px; border-radius: 10px; box-shadow: 0 0 0 1px var(--hair); }
+.prep-guides { display: grid; grid-template-columns: 220px 1fr; gap: 18px; }

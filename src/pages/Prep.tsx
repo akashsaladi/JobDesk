@@ -67,7 +67,7 @@ export default function Prep() {
       <div className="tabs">{TABS.map(([k, label]) => <button key={k} className={`tab${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{label}</button>)}</div>
       {tab === "stories" ? <Stories /> : tab === "practice" ? <Practice /> : tab === "tests" ? <Tests /> : tab === "plan" ? <Plan /> : !files ? <Skeleton rows={3} /> : guides.length === 0 && !bank
         ? <Empty icon="mic" title="No prep guides yet"><p className="small">Got an interview? Pick the job and Job Desk researches the company and writes a guide. It takes about 5 minutes.</p></Empty>
-        : <div style={{ display: "grid", gridTemplateColumns: "220px 1fr", gap: 18 }}>
+        : <div className="prep-guides">
             <div className="stack" style={{ gap: 4 }}>
               {guides.map((f) => <button key={f.path} className={`file${open === f.path ? " on" : ""}`} style={{ border: 0, textAlign: "left" }} onClick={() => setOpen(f.path)}><Icon name="doc" size="sm" />{title(f.path)}</button>)}
               {bank && <button className="file" style={{ border: 0, background: "none", textAlign: "left", marginTop: 10 }} onClick={() => setTab("stories")}><Icon name="book" size="sm" />My stories</button>}

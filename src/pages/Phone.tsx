@@ -115,6 +115,7 @@ function PairScreen() {
 /* ===== The strip under the title bar: only there when something needs saying ===== */
 export function PhoneBar() {
   const { connected, trying, name, seen, waiting } = usePhone();
+  const { person, people } = useApp();
   const [open, setOpen] = useState(false);
   const clash = waiting.filter((w) => w.clash);
   const later = waiting.length - clash.length;
@@ -131,12 +132,13 @@ export function PhoneBar() {
         </span>
         {clash.length ? <button className="link-btn" onClick={() => setOpen(true)}>Decide</button> : !connected && !trying && <button className="link-btn" onClick={() => connect()}>Try again</button>}
       </div>
-      <Clash w={open ? clash[0] : undefined} name={name ?? "your computer"} onClose={() => setOpen(false)} />
+      <Clash w={open ? clash[0] : undefined} name={name ?? "your computer"} who={clash[0] && clash[0].person !== person ? people.find((p) => p.id === clash[0].person)?.name ?? clash[0].person : undefined} onClose={() => setOpen(false)} />
     </>
   );
 }
 
-function Clash({ w, name, onClose }: { w?: Waiting; name: string; onClose: () => void }) {
+/** `who`: whose job it is, when that isn't the person on screen. */
+function Clash({ w, name, who, onClose }: { w?: Waiting; name: string; who?: string; onClose: () => void }) {
   const { refresh } = useApp();
   const { connected } = usePhone();
   const [busy, setBusy] = useState(false);
@@ -151,6 +153,7 @@ function Clash({ w, name, onClose }: { w?: Waiting; name: string; onClose: () =>
       {w && <>
         <div className="badge b-warn"><Icon name="alert" size="lg" /></div>
         <h3>{w.company} changed in two places</h3>
+        {who && <p className="small">In {who}'s jobs</p>}
         <p>{now ? <>You set <b>{w.role}</b> to <b>{statusLabel(w.to)}</b> on this phone. On {name} it is now <b>{statusLabel(now)}</b>.</>
           : <>You set <b>{w.role}</b> to <b>{statusLabel(w.to)}</b> on this phone, but the job isn't in the list on {name} any more.</>}</p>
         <div className="actions">

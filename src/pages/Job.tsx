@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { openPdf, useFileSrc } from "../ui/PdfReader";
 import { isPhone } from "../os";
+import { isOffline, onConnected } from "../phone";
 import { Icon } from "../icons";
 import { call, lib, latex, latexNow, type TexResult } from "../engine";
 import { useApp, scoreOf, reportNum, colorsFor, resumeName } from "../state";
@@ -37,6 +38,8 @@ export default function Job({ n }: { n: string }) {
   const a = data.applications.find((x) => x.n === n);
   const rn = a ? reportNum(a) : null;
   const [report, setReport] = useState<Header | null | undefined>(undefined);
+  // On a phone: the report is on the computer, and this phone has no copy yet.
+  const [away, setAway] = useState(false);
   const [pdf, setPdf] = useState<PdfInfo | null>(null);
   // The LaTeX version of the tailored resume (built by code from the same content), if made.
   const [texPdf, setTexPdf] = useState<string | null>(null);
@@ -52,19 +55,21 @@ export default function Job({ n }: { n: string }) {
   const [stamp, setStamp] = useState(0);
   const load = useCallback(async () => {
     if (!rn) { setReport(null); return; }
-    const r = await lib<{ content: string } | null>(person, "career-ops", "readReport", rn).catch(() => null);
+    let off = false;
+    const r = await lib<{ content: string } | null>(person, "career-ops", "readReport", rn).catch((e) => { off = isOffline(e); return null; });
+    setAway(off);
     setReport(r ? await lib<Header>(person, "report-header", "readReport", r.content).catch(() => ({ title: "", fields: [], body: r.content })) : null);
     setPdf(await lib<PdfInfo>(person, "career-ops", "pdfPathStatusForReport", rn).catch(() => null));
     setStamp(Date.now());
     setTexPdf(texName ? (await latexNow<{ pdf: string | null }>(person, { action: "read", name: texName }).catch(() => null))?.pdf ?? null : null);
   }, [person, rn, texName]);
-  useEffect(() => { setReport(undefined); load(); }, [load]);
+  useEffect(() => { setReport(undefined); load(); return onConnected(load); }, [load]);
 
   // One resume per job: the LaTeX version once it exists (its PDF and its code are the
   // same document). The HTML-made PDF is only the first draft, shown until then.
   const htmlPdf = pdf?.status === "found" ? pdf.path : undefined;
   const pdfPath = texPdf ?? htmlPdf;
-  const pdfSrc = useFileSrc(person, pdfPath, stamp);
+  const { src: pdfSrc, stamp: pdfStamp } = useFileSrc(person, pdfPath, stamp);
 
   if (!a) return <div className="page on"><h1>Job not found</h1><p className="lead">It may belong to another person, or was removed.</p><button className="btn" onClick={() => go({ name: "jobs" })}>Back to my jobs</button></div>;
 
@@ -104,7 +109,7 @@ export default function Job({ n }: { n: string }) {
         return r;
       },
       done: (r) => ({ title: `${texName}.pdf is ready`, desc: `Built from your tailored resume and compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`,
-        actions: [{ label: "Open", primary: true, run: () => r.pdf && openPdf(r.pdf) }, ...(isPhone ? [] : [{ label: "Edit", run: () => go({ name: "editor", file: texName }) }])] }),
+        actions: [{ label: "Open", primary: true, run: () => r.pdf && openPdf(r.pdf, undefined, person) }, ...(isPhone ? [] : [{ label: "Edit", run: () => go({ name: "editor", file: texName }) }])] }),
     }).finally(() => { setTexBusy(false); load(); });
   };
 
@@ -154,7 +159,7 @@ export default function Job({ n }: { n: string }) {
             <button className={`tab${tab === "notes" ? " on" : ""}`} onClick={() => setTab("notes")}>Notes</button>
           </div>
           {tab === "report" && (report === undefined ? <div className="stack"><div className="shimmer" /><div className="shimmer" style={{ width: "80%" }} /><div className="shimmer" style={{ width: "60%" }} /></div>
-            : report ? <Markdown text={report.body} /> : <p className="hint">No report is linked to this job yet.</p>)}
+            : report ? <Markdown text={report.body} /> : <p className="hint">{away ? "This report isn't on your phone yet. Connect to your computer to read it." : "No report is linked to this job yet."}</p>)}
           {tab === "resume" && (pdfPath ? (<>
             <div className="row between" style={{ marginBottom: 10 }}>
               {texPdf ? (
@@ -165,7 +170,7 @@ export default function Job({ n }: { n: string }) {
               <span className="small">{texPdf ? `${texName}.pdf` : ""}</span>
             </div>
             {pdfSrc === "" ? <p className="hint">This resume isn't on your phone yet. Connect to your computer to see it.</p>
-              : <div className="job-pdf"><Suspense fallback={<div className="sk" style={{ height: "100%" }} />}>{pdfSrc ? <PdfView key={pdfPath} src={pdfSrc} stamp={stamp} selectable /> : <div className="sk" style={{ height: "100%" }} />}</Suspense></div>}
+              : <div className="job-pdf"><Suspense fallback={<div className="sk" style={{ height: "100%" }} />}>{pdfSrc ? <PdfView key={pdfPath} src={pdfSrc} stamp={pdfStamp} selectable /> : <div className="sk" style={{ height: "100%" }} />}</Suspense></div>}
           </>) : (
             <div className="empty-state"><div className="badge b-brand"><Icon name="doc" size="lg" /></div><h2>No tailored resume yet</h2><p>Job Desk can rewrite your resume for this job, using only what is already in your resume, and save it as a PDF.</p>
               <button className="btn primary" style={{ marginTop: 8 }} disabled={!rn || runs.length > 0} onClick={makeResume}><Icon name="zap" size="sm" />Make tailored resume</button></div>

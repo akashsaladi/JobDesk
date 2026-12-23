@@ -23,7 +23,7 @@ export function writeCover(o: { person: string; report: string; company: string;
       if (!r.ok) throw new Error(r.error ?? "The cover letter could not be made.");
       return r;
     },
-    done: (r) => { o.onDone?.(); return { title: `Cover letter for ${o.company} is ready`, desc: "Saved next to your resumes.", actions: [{ label: "Open", primary: true, run: () => r.pdf && openPdf(r.pdf) }] }; },
+    done: (r) => { o.onDone?.(); return { title: `Cover letter for ${o.company} is ready`, desc: "Saved next to your resumes.", actions: [{ label: "Open", primary: true, run: () => r.pdf && openPdf(r.pdf, undefined, o.person) }] }; },
   });
 }
 

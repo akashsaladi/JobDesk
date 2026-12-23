@@ -247,8 +247,10 @@ export function StaleDialog({ open, onClose }: { open: boolean; onClose: () => v
       onClose();
       notify({ type: "ok", title: `Closed ${done.metadata.closed} old ${done.metadata.closed === 1 ? "application" : "applications"}`, desc: "Each one got the note “no response”.", dur: 9000,
         actions: [{ label: "Undo", run: async () => {
-          for (const num of nums) await call(person, "status", { method: "POST", body: { n: num, undo: true } }).catch(() => {});
+          let left = 0, why: unknown;
+          for (const num of nums) await call(person, "status", { method: "POST", body: { n: num, undo: true } }).catch((e) => { left++; why = e; });
           forgetUpkeep(person); refresh();
+          if (left) fail(left === nums.length ? "Could not undo" : `${left} of ${nums.length} could not be undone`, why);
         } }] });
     } catch (e) { fail("Could not close them", e); }
     finally { setBusy(false); }

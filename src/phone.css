@@ -94,6 +94,8 @@
 .phone .note .x, .phone .drawer .dx { opacity: 1 !important; }
 .phone .drawer { top: 58px; left: 12px; right: 12px; width: auto; background: var(--surface); }
 
+.phone .prep-guides { grid-template-columns: minmax(0, 1fr); }
+
 /* Pairing */
 .ph-pair { overflow-y: auto; }
 .ph-pair .page { padding-top: 40px; max-width: 520px; }

@@ -6,6 +6,7 @@ import { run as engineRun, type RunEvent } from "./engine";
 import { notify, type NoteAction } from "./ui/notify";
 import { store } from "./state";
 import { hidePaths } from "./os";
+import { isOffline } from "./phone";
 
 export type RunKind = "evaluate" | "pdf" | "cover" | "research";
 export type Run = {
@@ -26,6 +27,10 @@ const VERB: Record<RunKind, string> = { evaluate: "Checking", pdf: "Making your 
 const TYPICAL_S: Record<RunKind, number> = { evaluate: 180, pdf: 150, cover: 90, research: 150 };
 
 export function cliId() { return store.get("cli", "claude"); }
+
+/** The link to the computer dropped (phone only). What was started goes on there, so
+ *  "Try again" would pay for the same work twice. */
+const goesOn = (what: string) => notify({ type: "info", title: "The connection dropped", desc: `${what}: if it had started, it carries on on your computer and shows up here when it's done.`, dur: 12000 });
 
 export function startRun(o: { person: string; kind: RunKind; input: string; label: string; extra?: Record<string, unknown>; onDone?: (r: Run) => void; actions?: (r: Run) => NoteAction[] }) {
   const id = seq++;
@@ -67,6 +72,8 @@ export function startRun(o: { person: string; kind: RunKind; input: string; labe
       if (state === "done") {
         notify({ type: "ok", title: doneTitle(o.kind, o.label), desc: secs(done), dur: 9000, actions: o.actions?.(done) });
         o.onDone?.(done);
+      } else if (state === "failed" && isOffline(done.error ?? "")) {
+        goesOn(`${VERB[o.kind]} ${o.label}`);
       } else if (state === "failed") {
         notify({
           type: "error", title: `${failTitle(o.kind)} ${o.label}`, desc: plain(done.error),
@@ -134,6 +141,7 @@ export function task<T>(o: {
     })
     .catch((e) => {
       if (stopped) notify({ type: "info", title: "Stopped", desc: o.title });
+      else if (isOffline(e)) goesOn(o.title);
       else notify({ type: "error", title: o.failTitle, desc: plain(e instanceof Error ? e.message : String(e)), actions: o.retry === false ? undefined : [{ label: "Try again", primary: true, run: () => { task(o); } }] });
       return null;
     })

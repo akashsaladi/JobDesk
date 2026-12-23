@@ -2,6 +2,7 @@
 // old-application checks that My jobs and Home share.
 import { useEffect, useState } from "react";
 import { latex, type RunEvent } from "./engine";
+import { onConnected } from "./phone";
 import type { Application } from "./state";
 
 export type Fit = { score: number; reason: string };
@@ -40,8 +41,10 @@ function readUpkeep(person: string, apps: Application[]) {
   const hit = cache.get(person);
   if (hit && hit.sig === sig && Date.now() - hit.at < 5 * 60_000) return hit.p;
   const p = (async () => {
-    const closing = apps.some((a) => a.status === "Evaluated") ? await trackerNow<Closing>(person, "closing", { within: 7 }).catch(() => null) : null;
-    const stale = apps.some((a) => a.status === "Applied") ? await trackerNow<Stale>(person, "stale", { days: STALE_DAYS }).catch(() => null) : null;
+    // A failed read is not an answer: ask again the next time.
+    const no = () => { if (cache.get(person)?.p === p) cache.delete(person); return null; };
+    const closing = apps.some((a) => a.status === "Evaluated") ? await trackerNow<Closing>(person, "closing", { within: 7 }).catch(no) : null;
+    const stale = apps.some((a) => a.status === "Applied") ? await trackerNow<Stale>(person, "stale", { days: STALE_DAYS }).catch(no) : null;
     return { closing, stale };
   })();
   cache.set(person, { sig, at: Date.now(), p });
@@ -55,8 +58,10 @@ export function useUpkeep(person: string, apps: Application[], ready: boolean) {
   useEffect(() => {
     if (!ready || !person) return;
     let live = true;
-    readUpkeep(person, apps).then((r) => { if (live) setU(r); });
-    return () => { live = false; };
+    const read = () => readUpkeep(person, apps).then((r) => { if (live) setU(r); });
+    read();
+    const off = onConnected(read);
+    return () => { live = false; off(); };
   }, [person, sig, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   return u;
 }

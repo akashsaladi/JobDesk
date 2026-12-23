@@ -60,7 +60,7 @@ export default function App() {
   const onBack = useRef(() => {});
   onBack.current = () => {
     if (palette) setPalette(false);
-    else if (document.querySelector(".scrim.on, .drawer.on, .pswitch.on") || (document.querySelector(".pdfr") && !document.querySelector(".pdfr-empty"))) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    else if (document.querySelector(".scrim.on, .drawer.on, .pswitch.on") || (document.querySelector(".pdfr") && !document.querySelector(".pdfr-empty"))) (document.querySelector(".pswitch.on") ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     else if (document.querySelector(".pdfr")) closePdf();
     else if (canBack) back();
     else invoke("phone_leave").catch(() => {});

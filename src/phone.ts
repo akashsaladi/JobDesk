@@ -15,6 +15,8 @@ type StatusBody = { n: string; status: string; expectStatus?: string; note?: str
 /** A status changed on the phone while the computer was away. `from` is what the phone showed. */
 export type Waiting = {
   person: string; n: string; company: string; role: string; report: string; from: string; to: string; at: number;
+  /** Statuses already sent whose answer never came: the computer may have any of them. */
+  sent?: string[];
   /** The computer has something else for this job now, so the person decides. */
   clash?: { now: string | null };
 };
@@ -103,7 +105,12 @@ export function startPhone() {
   });
   invoke<Link>("phone_status").then((l) => { set({ ...l, connected: false, ready: true }); return connect(); }, () => set({ ready: true }));
   document.addEventListener("visibilitychange", () => { if (!document.hidden) connect(); });
-  setInterval(() => { if (!document.hidden && !state.connected) connect(); }, 15_000);
+  setInterval(() => {
+    if (document.hidden) return;
+    if (!state.connected) connect();
+    // The computer was busy, or a change came in while the others were being sent.
+    else if (state.waiting.some((w) => !w.clash)) send().then((some) => { if (some) fresh.forEach((f) => f()); });
+  }, 15_000);
 }
 
 /* ===== Changes made without the computer ===== */
@@ -119,11 +126,12 @@ export function withWaiting<T extends Row>(person: string, rows: T[]): T[] {
 
 /** Change a job's status now, or keep the change until the computer is back. */
 export async function setStatus(person: string, body: StatusBody): Promise<unknown> {
-  if (state.connected) {
+  let sent: string[] = [];
+  // With an older change for this job still waiting, this one goes after it, not past it.
+  if (state.connected && !state.waiting.some((x) => same(x, { person, n: body.n }) && !x.clash)) {
     try { return await callNow(person, "status", { method: "POST", body }); }
-    // Sent, but the answer never came: it may or may not be saved. Sending it again is
-    // safe, because the computer checks what the phone saw before it changes anything.
-    catch (e) { if (!isOffline(e)) throw e; }
+    // Sent, but the answer never came: it may or may not be saved.
+    catch (e) { if (!isOffline(e)) throw e; sent = [body.status]; }
   }
   const row = disk.get<{ applications: Row[] }>(`data.${person}`, { applications: [] }).applications.find((a) => a.n === body.n);
   // Only a plain change can wait. Taking back an older change needs the computer's log.
@@ -131,8 +139,10 @@ export async function setStatus(person: string, body: StatusBody): Promise<unkno
   const old = state.waiting.find((x) => same(x, { person, n: body.n }) && !x.clash);
   const from = old?.from ?? body.expectStatus ?? row.status;
   const rest = state.waiting.filter((x) => !same(x, { person, n: body.n }));
-  // Back to where it started: nothing left to send.
-  saveWaiting(from === body.status ? rest : [...rest, { person, n: row.n, company: row.company, role: row.role, report: row.report, from, to: body.status, at: Date.now() }]);
+  sent = [...new Set([...(old?.sent ?? []), ...sent])];
+  // Back to where it started: nothing left to send, unless the computer may have a step between.
+  saveWaiting(from === body.status && !sent.length ? rest : [...rest, { person, n: row.n, company: row.company, role: row.role, report: row.report, from, to: body.status, at: Date.now(), ...(sent.length ? { sent } : {}) }]);
+  if (state.connected) send().then((some) => { if (some) fresh.forEach((f) => f()); });
   return { ok: true, later: true };
 }
 
@@ -147,29 +157,62 @@ async function nowOn(w: Waiting) {
   return r.applications?.find((a) => a.n === w.n && a.company === w.company)?.status ?? null;
 }
 
-async function send() {
-  for (const w of state.waiting) {
-    if (w.clash) continue;
-    try {
-      await change(w, w.from);
-      saveWaiting(state.waiting.filter((x) => x !== w));
-    } catch (e) {
-      if (isOffline(e)) return;
-      const code = (e as { status?: number }).status ?? 500;
-      if (code >= 500) continue; // busy, or something there is broken: it waits for the next time
-      const now = await nowOn(w).catch(() => undefined);
-      if (now === undefined) return;
-      // Same job, same status: only its report was made again meanwhile.
-      const went = now === w.from && (await change(w, w.from, false).then(() => true, () => false));
-      saveWaiting(went || now === w.to ? state.waiting.filter((x) => x !== w) : state.waiting.map((x) => (x === w ? { ...w, clash: { now } } : x)));
-    }
+let sending: Promise<boolean> | null = null;
+/** Send what waits, one at a time. True when something was settled. */
+const send = () => (sending ??= sendAll().finally(() => { sending = null; }));
+
+async function sendAll() {
+  let some = false;
+  const tried = new Set<string>();
+  for (;;) {
+    // Read again each time: the person may change or add one while another is on its way.
+    const w = state.waiting.find((x) => !x.clash && !tried.has(`${x.person}\n${x.n}\n${x.at}`));
+    if (!w) return some;
+    tried.add(`${w.person}\n${w.n}\n${w.at}`);
+    const r = await sendOne(w);
+    if (r === "away") return some;
+    if (r === "later") continue;
+    some = true;
+    const now = state.waiting.find((x) => same(x, w) && !x.clash);
+    if (!now) continue;
+    const rest = state.waiting.filter((x) => x !== now);
+    if (r === "saved") {
+      // Changed again meanwhile: the computer now has `w.to`, and the newer one starts there.
+      saveWaiting(now.at === w.at || now.to === w.to ? rest : [...rest, { ...now, from: w.to, sent: undefined }]);
+    } else saveWaiting([...rest, { ...now, clash: r }]);
   }
+}
+
+async function sendOne(w: Waiting): Promise<"saved" | "later" | "away" | { now: string | null }> {
+  const note = () => saveWaiting(state.waiting.map((x) => (same(x, w) && !x.clash ? { ...x, sent: [...new Set([...(x.sent ?? []), w.to])] } : x)));
+  const attempt = async (from: string, sameReport = true) => {
+    try { await change(w, from, sameReport); return "saved" as const; } catch (e) {
+      if (isOffline(e)) { note(); return "away" as const; }
+      // Busy, or something there is broken: it waits for the next time.
+      return ((e as { status?: number }).status ?? 500) >= 500 ? ("later" as const) : ("no" as const);
+    }
+  };
+  // Back where it started, after a step the computer may have: look before sending anything.
+  let r = w.to === w.from ? ("no" as const) : await attempt(w.from);
+  if (r !== "no") return r;
+  let now: string | null;
+  try { now = await nowOn(w); } catch (e) { return isOffline(e) ? "away" : "later"; }
+  if (now === w.to) return "saved";
+  // Same status as this phone saw (only the report was made again), or one that came from
+  // this phone itself: nobody else changed it, so this is no clash.
+  if (now !== null && (now === w.from || w.sent?.includes(now))) {
+    r = await attempt(now, false);
+    if (r !== "no") return r;
+    try { now = await nowOn(w); } catch (e) { return isOffline(e) ? "away" : "later"; }
+  }
+  return { now };
 }
 
 /** The person picked: the phone's status, or what the computer has. */
 export async function settle(w: Waiting, usePhone: boolean) {
   if (usePhone && w.clash?.now) {
-    try { await change(w, w.clash.now); } catch (e) {
+    // The person has seen what the computer has, so a report made again is no reason to stop.
+    try { await change(w, w.clash.now, false); } catch (e) {
       // It moved again meanwhile: show what it is now and ask once more.
       if ((e as { status?: number }).status === 409) {
         const now = await nowOn(w);
@@ -216,7 +259,10 @@ export async function saveForLater(person: string, rows: Row[], resumeOf: (r: Ro
       if (report) await soft(lib(person, "report-header", "readReport", report.content));
       const pdf = await soft(lib<{ status: string; path?: string }>(person, "career-ops", "pdfPathStatusForReport", rn));
       await soft(latexNow(person, { action: "read", name }));
+      // Reads made after the link dropped come from the copy already here: not a new one.
+      if (!on()) return;
       if (pdf?.status === "found" && pdf.path) await soft(copyOf(person, pdf.path));
+      if (!on()) return;
       await keep(key, mark);
     }
     for (const p of pdfs) { if (!on()) return; await soft(copyOf(person, p)); }
