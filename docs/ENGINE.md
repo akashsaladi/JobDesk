@@ -12,6 +12,23 @@ When the app runs, it uses the engine it was built with. The user's data folder 
 
 Personal data stays out of `career-ops/`. Its own `.gitignore` and Job Desk's keep `people/`, `cv.md`, `data/`, `reports/` and similar files out of git, and the bundle only takes committed files, so an uncommitted file can't end up in the installer either.
 
+### How resumes hook in
+
+The templates and the record of where each resume went are Job Desk's own. They hook into career-ops from `engine/` and change no file in `career-ops/`:
+
+| File | What it does |
+|---|---|
+| `loader.mjs` | Loads career-ops' web code outside its web server. It sends imports of `web/src/lib/cv-draft-store.mjs` to `cv-draft-keep.mjs` and of `web/src/lib/tailored-cv-run.ts` to `tailored-run.mjs`. It also opens up four checks in `web/src/lib/cv-from-json.mjs` that career-ops doesn't export |
+| `cv-draft-keep.mjs` | Keeps the words the AI wrote for a job in `output/latex/content/`, before career-ops deletes its draft |
+| `tailored-run.mjs` | Finishes a tailoring run in the template that was picked. A web page template goes on to career-ops' own function. A LaTeX one is laid out straight from the words, after the same checks |
+| `one-page.mjs` | Fills in `templates/one-page.tex`, the default. Classic is career-ops' `build-cv-latex.mjs`, and the web page templates come from its `cv-templates.mjs` |
+| `resumes.mjs` | Lists the templates and keeps `data/resumes.json`: the default, the resume each job uses, the one it was sent with and the archived ones. It also points `pdf-index.tsv` at that resume, so assisted apply attaches the right file |
+| `bridge.mjs` | Gives the `run` route the picked template and file name. After the `status` route it notes which resume an application went out with |
+
+If upstream changes the career-ops files named here, a hook can break. After an update, run `node scripts/test-one-page.mjs` and `node scripts/test-resumes.mjs` (both need `npm run engine:deps`). Add `--latex` to either one to compile real resumes.
+
+A new file in `engine/` also has to be listed under `resources` in `src-tauri/tauri.conf.json`, or the installer leaves it out.
+
 ## Building the installer
 
 ```
@@ -40,7 +57,7 @@ The update needs a clean working tree, so commit or stash your work first. It fe
 - `Squashed 'career-ops/' changes from A..B`, which holds upstream's changes (with a list of the upstream commits in its message)
 - `career-ops: update to B`, the merge into Job Desk
 
-After that, start the app (`npm run app`), check the parts that changed, then rebuild and push.
+After that, run the two resume tests above, start the app (`npm run app`), check the parts that changed, then rebuild and push.
 
 To take a tag or a particular commit instead of `main`, use `--ref`, for example `npm run engine:update -- --ref career-ops-v2.0.0`. A commit has to be given as its full 40-character sha.
 

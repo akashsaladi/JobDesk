@@ -47,6 +47,12 @@ jobs:
         run: node scripts/test-phone-queue.mjs
       - name: Finding jobs and the AI account
         run: node scripts/test-screens.mjs
+      - name: Resume templates and what each resume was used for
+        run: |
+          npm run engine:deps
+          node scripts/test-one-page.mjs
+          node scripts/test-resumes.mjs
+          node scripts/test-resumes.mjs --browser
       - name: Linux libraries
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev
       - name: Native code
@@ -149,6 +155,14 @@ jobs:
           export PATH="/Library/TeX/texbin:$PATH"
           npm run engine:bundle
           node scripts/smoke-engine.mjs --latex
+      - name: Compile every LaTeX template
+        run: |
+          export PATH="/Library/TeX/texbin:$PATH"
+          # pdftotext reads the finished PDFs back.
+          ${{ runner.os == 'macOS' && 'brew install poppler' || 'sudo apt-get install -y poppler-utils' }}
+          npm run engine:deps
+          node scripts/test-one-page.mjs --latex
+          node scripts/test-resumes.mjs --latex
 
   android:
     runs-on: ubuntu-24.04
