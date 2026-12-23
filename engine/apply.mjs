@@ -5,6 +5,7 @@
 // reading the form again after the person moved to it or to its next page (no AI).
 // Nothing here clicks, types or submits anything on the employer's page.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -15,16 +16,28 @@ const engineSession = () => import(pathToFileURL(path.join(applyDir(), "session.
 const sessions = () => globalThis.__coApplySessions ?? new Map();
 
 const env = (k, d) => process.env[k] || d;
-const CHROME = [
-  path.join(env("PROGRAMFILES", "C:\\Program Files"), "Google\\Chrome\\Application\\chrome.exe"),
-  path.join(env("PROGRAMFILES(X86)", "C:\\Program Files (x86)"), "Google\\Chrome\\Application\\chrome.exe"),
-  path.join(env("LOCALAPPDATA", ""), "Google\\Chrome\\Application\\chrome.exe"),
-];
-const EDGE = [
-  path.join(env("PROGRAMFILES(X86)", "C:\\Program Files (x86)"), "Microsoft\\Edge\\Application\\msedge.exe"),
-  path.join(env("PROGRAMFILES", "C:\\Program Files"), "Microsoft\\Edge\\Application\\msedge.exe"),
-  path.join(env("LOCALAPPDATA", ""), "Microsoft\\Edge\\Application\\msedge.exe"),
-];
+const home = (p) => path.join(os.homedir(), p);
+// Where Playwright's "chrome" and "msedge" channels look on each system.
+const BROWSERS = {
+  win32: {
+    chrome: [
+      path.join(env("PROGRAMFILES", "C:\\Program Files"), "Google\\Chrome\\Application\\chrome.exe"),
+      path.join(env("PROGRAMFILES(X86)", "C:\\Program Files (x86)"), "Google\\Chrome\\Application\\chrome.exe"),
+      path.join(env("LOCALAPPDATA", ""), "Google\\Chrome\\Application\\chrome.exe"),
+    ],
+    edge: [
+      path.join(env("PROGRAMFILES(X86)", "C:\\Program Files (x86)"), "Microsoft\\Edge\\Application\\msedge.exe"),
+      path.join(env("PROGRAMFILES", "C:\\Program Files"), "Microsoft\\Edge\\Application\\msedge.exe"),
+      path.join(env("LOCALAPPDATA", ""), "Microsoft\\Edge\\Application\\msedge.exe"),
+    ],
+  },
+  darwin: {
+    chrome: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", home("Applications/Google Chrome.app/Contents/MacOS/Google Chrome")],
+    edge: ["/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", home("Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")],
+  },
+  linux: { chrome: ["/opt/google/chrome/chrome"], edge: ["/opt/microsoft/msedge/msedge"] },
+};
+const { chrome: CHROME, edge: EDGE } = BROWSERS[process.platform] ?? BROWSERS.linux;
 const exists = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
 const read = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
 
