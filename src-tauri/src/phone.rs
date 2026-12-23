@@ -1,0 +1,80 @@
+//! Job Desk on a phone. It answers the same commands the screens use on a computer, but
+//! the work happens on the paired computer (see sync/client.rs).
+
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::sync::client::{Client, Status};
+
+type Phone = Arc<Client>;
+
+/// Waiting for the network never holds up the screen.
+async fn off<T: Send + 'static>(phone: &State<'_, Phone>, f: impl FnOnce(Phone) -> T + Send + 'static) -> Result<T, String> {
+    let p = phone.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || f(p)).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn engine_send(phone: State<'_, Phone>, person: String, line: String) -> Result<Value, String> {
+    off(&phone, move |p| p.request(json!({ "op": "engine", "person": person, "line": line }))).await?
+}
+
+/// Engines run on the computer, which stops them itself.
+#[tauri::command]
+fn engine_stop() {}
+
+#[tauri::command]
+async fn list_people(phone: State<'_, Phone>) -> Result<Value, String> {
+    off(&phone, |p| p.request(json!({ "op": "people" }))).await?
+}
+
+#[tauri::command]
+async fn find_tools(phone: State<'_, Phone>) -> Result<Value, String> {
+    off(&phone, |p| p.request(json!({ "op": "tools" }))).await?
+}
+
+#[tauri::command]
+fn phone_status(phone: State<'_, Phone>) -> Status {
+    phone.status()
+}
+
+#[tauri::command]
+async fn phone_pair(phone: State<'_, Phone>, code: String, name: String) -> Result<Status, String> {
+    off(&phone, move |p| p.pair(&code, &name)).await?
+}
+
+#[tauri::command]
+async fn phone_connect(phone: State<'_, Phone>, name: String) -> Result<bool, String> {
+    off(&phone, move |p| p.connect(&name)).await
+}
+
+#[tauri::command]
+async fn phone_forget(phone: State<'_, Phone>) -> Result<(), String> {
+    off(&phone, |p| p.forget()).await?
+}
+
+/// Where this phone keeps its copy of a file on the computer, fetched if needed.
+#[tauri::command]
+async fn phone_file(phone: State<'_, Phone>, person: String, path: String) -> Result<String, String> {
+    off(&phone, move |p| p.file(&person, &path).map(|f| f.to_string_lossy().to_string())).await?
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_barcode_scanner::init())
+        .setup(|app| {
+            let events: AppHandle = app.handle().clone();
+            let client = Client::new(app.path().app_data_dir()?, Box::new(move |name, v| {
+                let _ = events.emit(name, v);
+            }));
+            app.asset_protocol_scope().allow_directory(client.files_dir(), false)?;
+            app.manage(client);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, list_people, find_tools, phone_status, phone_pair, phone_connect, phone_forget, phone_file])
+        .run(tauri::generate_context!())
+        .expect("Job Desk could not start");
+}

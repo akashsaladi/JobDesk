@@ -61,7 +61,7 @@ pub struct Opened {
 /// Haveloc page) if given. `show: false` opens it hidden, for a sync.
 #[tauri::command]
 pub async fn haveloc_open(app: AppHandle, person: String, show: bool, url: Option<String>) -> Result<Opened, String> {
-    if !crate::desktop::valid_person(&person) {
+    if !crate::valid_person(&person) {
         return Err("That person name is not valid.".into());
     }
     let base = base();
@@ -189,7 +189,7 @@ pub async fn haveloc_window(app: AppHandle, show: bool) {
 /// Sign this person out of Haveloc in Job Desk: delete their saved Haveloc profile.
 #[tauri::command]
 pub async fn haveloc_forget(app: AppHandle, person: String) -> Result<(), String> {
-    if !crate::desktop::valid_person(&person) {
+    if !crate::valid_person(&person) {
         return Err("That person name is not valid.".into());
     }
     if let Some(w) = app.get_webview_window(LABEL) {

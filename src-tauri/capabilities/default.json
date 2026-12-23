@@ -2,6 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "What the Job Desk window may do",
+  "platforms": ["windows", "macOS", "linux"],
   "windows": [
     "main"
   ],

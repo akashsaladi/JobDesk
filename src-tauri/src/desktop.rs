@@ -16,7 +16,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::programs::{self, NODE};
-use crate::{haveloc, terminal};
+use crate::phones::{self, Phones, Root};
+use crate::{haveloc, terminal, valid_person};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -59,14 +60,6 @@ struct EngineLine {
     gen: u64,
 }
 
-/// A person id is a folder name under people/. Same rule career-ops uses.
-pub fn valid_person(id: &str) -> bool {
-    id.is_empty()
-        || (id.len() <= 64
-            && id.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
-            && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-}
-
 fn is_career_ops(root: &Path) -> bool {
     root.join("web").join("src").join("app").join("api").is_dir() && root.join("modes").is_dir()
 }
@@ -80,7 +73,7 @@ fn has_people(root: &Path) -> bool {
 
 /// The last data folder that had people in it, kept outside the web view's storage so
 /// an update, a reset or a wrong click in setup can always find the data again.
-fn remembered(app: &AppHandle) -> Option<PathBuf> {
+pub fn remembered(app: &AppHandle) -> Option<PathBuf> {
     let f = app.path().app_config_dir().ok()?.join("last-data-folder.txt");
     let p = PathBuf::from(std::fs::read_to_string(f).ok()?.trim());
     has_people(&p).then_some(p)
@@ -187,10 +180,15 @@ fn spawn_bridge(app: &AppHandle, person: &str, root: &str) -> Result<Bridge, Str
             if line.trim() == r#"{"idle":true}"# {
                 leaving.store(true, Ordering::SeqCst);
             }
-            let _ = handle.emit("engine", EngineLine { person: who.clone(), line, gen });
+            // A phone's request goes back to that phone, not to the window.
+            if !handle.state::<Phones>().engine_line(&who, &line, gen) {
+                let _ = handle.emit("engine", EngineLine { person: who.clone(), line, gen });
+            }
         }
         leaving.store(true, Ordering::SeqCst);
-        let _ = handle.emit("engine", EngineLine { person: who, line: r#"{"exited":true}"#.into(), gen });
+        let line = r#"{"exited":true}"#.to_string();
+        handle.state::<Phones>().engine_line(&who, &line, gen);
+        let _ = handle.emit("engine", EngineLine { person: who, line, gen });
     });
     // Engine logs go to a file the Help page can show, never to the user's face.
     let log = app.path().app_log_dir().ok();
@@ -208,7 +206,7 @@ fn spawn_bridge(app: &AppHandle, person: &str, root: &str) -> Result<Bridge, Str
     Ok(Bridge { child, stdin, root: root.to_string(), gen, gone })
 }
 
-fn send_line(app: &AppHandle, person: &str, root: &str, line: &str) -> Result<u64, String> {
+pub fn send_line(app: &AppHandle, person: &str, root: &str, line: &str) -> Result<u64, String> {
     let slot = app.state::<Engines>().slot(person);
     let mut cur = slot.lock().map_err(|_| "engine lock")?;
     let alive = cur.as_mut().is_some_and(|b| b.root == root && !b.gone.load(Ordering::SeqCst) && matches!(b.child.try_wait(), Ok(None)));
@@ -273,6 +271,9 @@ fn check_root(app: AppHandle, root: String) -> bool {
     if ok {
         let _ = app.asset_protocol_scope().allow_directory(&root, true);
         remember(&app, p);
+        if let Ok(mut r) = app.state::<Root>().0.lock() {
+            *r = Some(root.clone());
+        }
     }
     ok
 }
@@ -291,7 +292,7 @@ fn create_home(root: String) -> Result<(), String> {
 }
 
 #[derive(Serialize)]
-struct PersonInfo {
+pub struct PersonInfo {
     id: String,
     name: String,
     ready: bool,
@@ -299,7 +300,7 @@ struct PersonInfo {
 
 /// The people in a data folder: each folder under people/, named from its profile.
 #[tauri::command(async)]
-fn list_people(root: String) -> Vec<PersonInfo> {
+pub fn list_people(root: String) -> Vec<PersonInfo> {
     let dir = Path::new(&root).join("people");
     let mut out: Vec<PersonInfo> = std::fs::read_dir(&dir)
         .map(|rd| rd.filter_map(Result::ok).filter(|e| e.path().is_dir()).collect::<Vec<_>>())
@@ -395,7 +396,7 @@ fn guess_root(app: AppHandle) -> Option<String> {
 }
 
 #[derive(Serialize)]
-struct Tools {
+pub struct Tools {
     node: Option<String>,
     pdflatex: Option<String>,
     claude: Option<String>,
@@ -403,7 +404,7 @@ struct Tools {
 }
 
 #[tauri::command(async)]
-fn find_tools(app: AppHandle) -> Tools {
+pub fn find_tools(app: AppHandle) -> Tools {
     let text = |p: Option<PathBuf>| p.map(|p| p.to_string_lossy().to_string());
     Tools { node: text(find_node_for(&app)), pdflatex: text(programs::find("pdflatex")), claude: text(programs::find_claude()), browser: text(programs::find_browser()) }
 }
@@ -413,7 +414,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(Engines::default())
+        .setup(|app| phones::setup(app.handle()))
         .invoke_handler(tauri::generate_handler![engine_send, engine_stop, check_root, guess_root, find_tools, default_home, create_home, list_people, create_person, engine_info, terminal::open_setup_terminal,
+            phones::phones_status, phones::phones_turn, phones::phones_pair, phones::phones_pair_stop, phones::phones_remove,
             haveloc::haveloc_open, haveloc::haveloc_read, haveloc::haveloc_window, haveloc::haveloc_forget])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
