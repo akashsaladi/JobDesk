@@ -69,6 +69,7 @@ fn read_packet(s: &mut TcpStream) -> io::Result<Vec<u8>> {
     Ok(b)
 }
 
+#[cfg(any(mobile, test))]
 fn header(id: &Id) -> Vec<u8> {
     [MAGIC.as_slice(), id.as_slice()].concat()
 }
@@ -79,6 +80,7 @@ fn handshake(key: &Key, head: &[u8], first: bool) -> io::Result<HandshakeState> 
 }
 
 /// The phone's side: open the link to a computer that knows this id and key.
+#[cfg(any(mobile, test))]
 pub fn connect(mut s: TcpStream, id: &Id, key: &Key) -> io::Result<(Sender, Receiver)> {
     prepare(&s)?;
     let head = header(id);

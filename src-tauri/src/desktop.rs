@@ -321,7 +321,7 @@ pub fn list_people(root: String) -> Vec<PersonInfo> {
             Some(PersonInfo { ready: p.join("cv.md").is_file(), id, name })
         })
         .collect();
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 
