@@ -34,6 +34,7 @@ Run `npm run build` and exercise the changed screen with `npm run app`. Pick the
 | `node scripts/test-screens.mjs` | Tests job search, account settings and resume screens in a hidden browser |
 | `node scripts/test-one-page.mjs` | Tests the Simple template. Add `--latex` to compile it too |
 | `node scripts/test-resumes.mjs` | Tests choosing a template and which resume each job uses, with a test assistant. `--latex` and `--browser` run the parts that make PDFs |
+| `node scripts/test-tex-words.mjs` | Checks that a word clicked in the PDF is found in the LaTeX |
 | `node scripts/test-phone-queue.mjs` | Checks offline status changes |
 | `node scripts/template-previews.mjs` | Makes the template pictures again after a layout change |
 | `node scripts/readme-shots.mjs --list` | Lists the sample screenshots. Omit `--list` to regenerate them with Chrome or Edge and pdfLaTeX |

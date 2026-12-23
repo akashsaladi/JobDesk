@@ -139,6 +139,8 @@ function pretend({ due, dark, latex = true, resumes: own, alsoSent = [], jobs = 
     if (m.route === "run") { say({ id: m.id, status: 200, event: { type: "status", label: "Reading the job…" } }); return t.runs.push(m); }
     if (m.lib) return ok(m.fn === "readReport" && m.lib === "career-ops" ? { content: "x" } : m.lib === "report-header" ? { title: "Fit", fields: [], body: "## Summary\n\nA good match for the role." } : []);
     if (a && resumes(m, a, ok)) return;
+    if (a?.action === "ai-check") return ok({ ok: true, said: "READY" });
+    if (a?.action === "compile") return ok({ ok: true, name: a.name, pdf: `${out}/${a.name}.pdf`, ms: 900, log: "", errors: [], warnings: [], pages: 1, synctex: true });
     if (noAi && m.route === "clis") return ok({ clis: [{ id: "claude", name: "Claude Code", installed: false }] });
     if (badPage && m.route === "followups") return ok({ available: true });
     if (m.route === "clis") return ok({ clis: [{ id: "claude", name: "Claude Code", installed: true }, { id: "codex", name: "Codex", installed: true }, { id: "kimi", name: "Kimi", installed: true }] });
@@ -168,7 +170,7 @@ function pretend({ due, dark, latex = true, resumes: own, alsoSent = [], jobs = 
       if (cmd === "engine_send") { const m = JSON.parse(args.line); t.calls.push(m); answer(m); return 1; }
       if (cmd === "list_people") return people;
       if (cmd === "check_root") return true;
-      if (noAi && cmd === "find_tools") return { node: null, claude: t.hasAi ? "/bin/claude" : null, pdflatex: null, browser: null };
+      if (noAi && cmd === "find_tools") return { node: null, claude: null, antigravity: t.hasAi ? "/bin/agy" : null, codex: null, pdflatex: null, browser: null };
       if (cmd === "find_tools") return { claude: "/bin/claude", pdflatex: latex ? "/bin/pdflatex" : null };
       if (cmd === "ai_account") { t.asked = args.cli; return args.cli === "kimi" ? null : t.account; }
       if (cmd === "open_setup_terminal") { t.opened = args.kind; return null; }
@@ -338,15 +340,18 @@ const cases = {
   },
   "new: without an AI, Settings and Help say so and install it": async () => {
     const p = await open(false, { noAi: true, start: "Settings" });
-    await p.says("Install Claude Code to check jobs");
-    await p.click("Install Claude Code");
-    assert.equal(await p.js(() => window.t.opened), "install-claude");
-    await p.js(() => { window.t.opened = null; document.querySelector('.toolbar [title="Help"]').click(); });
-    await p.says("1. Install an AI assistant");
-    await p.click("Install Claude Code");
-    assert.equal(await p.js(() => window.t.opened), "install-claude");
+    await p.says("None found. Choose one");
+    await p.click("Choose and install");
+    await p.says("1. Choose an AI assistant");
+    await p.js(() => [...document.querySelectorAll(".ai-cards .choice")].find((e) => e.innerText.includes("Antigravity")).querySelector("input").click());
+    await p.click("Install");
+    assert.equal(await p.js(() => window.t.opened), "install-antigravity");
+    assert.equal(await p.js(() => localStorage.getItem("jd.cli")), '"antigravity"');
     await p.js(() => { window.t.hasAi = true; });
-    await p.says("1. Install an AI assistant · Done");
+    await p.click("Sign in");
+    assert.equal(await p.js(() => window.t.opened), "login-antigravity");
+    await p.click("Test it");
+    await p.says("Antigravity answered. You're ready.");
   },
   "new: a screen that breaks doesn't empty the window": async () => {
     const p = await open(false, { badPage: true, start: "Follow-ups" });
@@ -780,6 +785,17 @@ const cases = {
     await p.click("Rebuild");
     await p.until("the rebuild", () => window.t.calls.some((c) => c.latex?.action === "tailored"));
     assert.deepEqual(await p.calls("tailored"), [{ action: "tailored", report: "001", name: "Asha_Rao_Acme_Backend_Engineer_Resume", template: "classic" }]);
+  },
+  "editor: the buttons work, and a new PDF is revealed": async () => {
+    const p = await open(false, { resumes: true, start: "Resume shelf" });
+    await p.click("LaTeX code");
+    await p.until("the PDF", () => !!document.querySelector(".pdfv-page canvas"));
+    await p.js(() => { const a = Element.prototype.animate; window.t.moved = 0; Element.prototype.animate = function (...x) { if (String(this.className).includes("pdfv-edge")) window.t.moved++; return a.apply(this, x); }; });
+    await p.js(() => document.querySelector('.tx-bar [aria-label="Bold"]').click());
+    await p.until("bold", () => document.querySelector(".cm-content").textContent.includes("\\textbf{}"));
+    await p.click("Compile");
+    await p.until("the reveal", () => window.t.moved === 1);
+    await p.until("the old pages gone", () => !document.querySelector(".pdfv-old"));
   },
   "editor: a Rebuild that fails leaves an archived resume as it is": async () => {
     const INITECH = "Asha_Rao_Initech_Data_Engineer_Resume";

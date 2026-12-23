@@ -46,7 +46,7 @@ jobs:
       - name: Changes made on a phone without the computer
         run: node scripts/test-phone-queue.mjs
       - name: Finding jobs and the AI account
-        run: node scripts/test-screens.mjs
+        run: node scripts/test-screens.mjs && node scripts/test-tex-words.mjs
       - name: Resume templates and what each resume was used for
         run: |
           npm run engine:deps
