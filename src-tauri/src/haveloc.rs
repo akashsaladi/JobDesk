@@ -36,6 +36,16 @@ fn profile_dir(app: &AppHandle, person: &str) -> Result<PathBuf, String> {
     app.path().app_local_data_dir().map(|d| d.join("haveloc").join(id)).map_err(|e| e.to_string())
 }
 
+/// The same 16 bytes every time for the same person (FNV-1a, 128 bit).
+#[cfg(target_os = "macos")]
+fn store_id(person: &str) -> [u8; 16] {
+    let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for b in "haveloc:".bytes().chain(person.bytes()) {
+        h = (h ^ b as u128).wrapping_mul(0x0000000001000000000000000000013b);
+    }
+    h.to_be_bytes()
+}
+
 fn owner() -> String {
     PERSON.lock().map(|p| p.clone()).unwrap_or_default()
 }
@@ -51,7 +61,7 @@ pub struct Opened {
 /// Haveloc page) if given. `show: false` opens it hidden, for a sync.
 #[tauri::command]
 pub async fn haveloc_open(app: AppHandle, person: String, show: bool, url: Option<String>) -> Result<Opened, String> {
-    if !crate::valid_person(&person) {
+    if !crate::desktop::valid_person(&person) {
         return Err("That person name is not valid.".into());
     }
     let base = base();
@@ -83,9 +93,13 @@ pub async fn haveloc_open(app: AppHandle, person: String, show: bool, url: Optio
         .title("Haveloc · Job Desk")
         .inner_size(1120.0, 800.0)
         .min_inner_size(640.0, 480.0)
-        .data_directory(profile_dir(&app, &person)?)
-        .visible(show)
-        .build()
+        .visible(show);
+    // macOS names a saved profile with an id instead of a folder (macOS 14 and newer).
+    #[cfg(target_os = "macos")]
+    let w = w.profile_identifier(store_id(&person));
+    #[cfg(not(target_os = "macos"))]
+    let w = w.data_directory(profile_dir(&app, &person)?);
+    let w = w.build()
         .map_err(|e| format!("Could not open Haveloc: {e}"))?;
     if show {
         let _ = w.set_focus();
@@ -175,7 +189,7 @@ pub async fn haveloc_window(app: AppHandle, show: bool) {
 /// Sign this person out of Haveloc in Job Desk: delete their saved Haveloc profile.
 #[tauri::command]
 pub async fn haveloc_forget(app: AppHandle, person: String) -> Result<(), String> {
-    if !crate::valid_person(&person) {
+    if !crate::desktop::valid_person(&person) {
         return Err("That person name is not valid.".into());
     }
     if let Some(w) = app.get_webview_window(LABEL) {
@@ -183,6 +197,11 @@ pub async fn haveloc_forget(app: AppHandle, person: String) -> Result<(), String
             let _ = w.clear_all_browsing_data();
             let _ = w.destroy();
         }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // Fails when there is no such profile yet, which is what was asked for.
+        let _ = app.remove_profile(store_id(&person)).await;
     }
     let dir = profile_dir(&app, &person)?;
     tauri::async_runtime::spawn_blocking(move || {

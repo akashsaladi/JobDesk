@@ -1,21 +1,22 @@
-//! Job Desk's native side.
+//! Job Desk on a computer.
 //!
 //! The career-ops engine runs in small Node "bridge" processes, one per person, so a
 //! long AI run for one person can never write into another person's folder. This
 //! file starts those bridges, passes messages to and from the window, and stops
 //! them when the app closes. Everything else lives in the web view.
 
-mod haveloc;
-
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
+
+use crate::programs::{self, NODE};
+use crate::{haveloc, terminal};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -59,7 +60,7 @@ struct EngineLine {
 }
 
 /// A person id is a folder name under people/. Same rule career-ops uses.
-fn valid_person(id: &str) -> bool {
+pub fn valid_person(id: &str) -> bool {
     id.is_empty()
         || (id.len() <= 64
             && id.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
@@ -134,29 +135,9 @@ fn code_root(app: &AppHandle) -> Option<PathBuf> {
     shipped(app, "engine-core").filter(|p| is_career_ops(p))
 }
 
-const EXE: &str = if cfg!(windows) { "node.exe" } else { "node" };
-
 /// Node.js: the copy bundled with Job Desk first, then one installed on the computer.
 fn find_node_for(app: &AppHandle) -> Option<PathBuf> {
-    shipped(app, "node").map(|d| d.join(EXE)).filter(|p| p.is_file()).or_else(find_node)
-}
-
-fn find_node() -> Option<PathBuf> {
-    let exe = EXE;
-    if let Some(path) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path) {
-            let p = dir.join(exe);
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    for p in [r"C:\Program Files\nodejs\node.exe", "/opt/homebrew/bin/node", "/usr/local/bin/node"] {
-        if Path::new(p).is_file() {
-            return Some(PathBuf::from(p));
-        }
-    }
-    None
+    shipped(app, "node").map(|d| d.join(NODE)).filter(|p| p.is_file()).or_else(|| programs::find("node"))
 }
 
 fn spawn_bridge(app: &AppHandle, person: &str, root: &str) -> Result<Bridge, String> {
@@ -171,9 +152,9 @@ fn spawn_bridge(app: &AppHandle, person: &str, root: &str) -> Result<Bridge, Str
     let cache = app.path().app_local_data_dir().map(|d| d.join("node-cache")).unwrap_or_default();
     // Scripts the engine starts run `node` too: put this Node.js first on their PATH.
     let mut path = vec![node.parent().map(Path::to_path_buf).unwrap_or_default()];
-    path.extend(std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default());
+    path.extend(programs::search_dirs());
 
-    let mut cmd = Command::new(&node);
+    let mut cmd = programs::command(&node);
     cmd.arg("--no-warnings")
         .arg(engine.join("bridge.mjs"))
         .env("CAREER_OPS_CODE_ROOT", &code)
@@ -379,41 +360,6 @@ fn engine_info(app: AppHandle, root: String) -> EngineInfo {
     EngineInfo { code: code.map(|c| c.to_string_lossy().to_string()), bundled, version, node: node.map(|n| n.to_string_lossy().to_string()), node_bundled }
 }
 
-/// Opens a PowerShell window for one of a few fixed setup steps the user starts with a
-/// click (install the AI, sign in to it, install LaTeX). Nothing else can run here.
-#[tauri::command(async)]
-fn open_setup_terminal(kind: String) -> Result<(), String> {
-    let claude = find_claude();
-    let script = match kind.as_str() {
-        "install-claude" => "Write-Host 'Installing Claude Code...'; irm https://claude.ai/install.ps1 | iex; Write-Host ''; Write-Host 'Done. Go back to Job Desk and click Sign in.'".to_string(),
-        "login-claude" => match claude {
-            Some(c) => format!("Write-Host 'Sign in to Claude below. When it says you are signed in, type /exit and go back to Job Desk.'; & '{}'", c.replace('\'', "''")),
-            None => return Err("Install Claude Code first.".into()),
-        },
-        "install-latex" => "Write-Host 'Installing MiKTeX (LaTeX)...'; winget install --id MiKTeX.MiKTeX -e --accept-package-agreements; Write-Host ''; Write-Host 'Done. Restart Job Desk.'".to_string(),
-        _ => return Err("Unknown setup step.".into()),
-    };
-    let mut cmd = Command::new("powershell");
-    cmd.args(["-NoProfile", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", &script]);
-    #[cfg(windows)]
-    cmd.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE: the user sees and answers it
-    cmd.spawn().map(|_| ()).map_err(|e| format!("Could not open PowerShell: {e}"))
-}
-
-/// Claude Code: on PATH, or where its Windows installer puts it.
-fn find_claude() -> Option<String> {
-    let exe = if cfg!(windows) { "claude.exe" } else { "claude" };
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-        dirs.push(PathBuf::from(home).join(".local").join("bin"));
-    }
-    let mut names = vec![exe.to_string()];
-    if cfg!(windows) {
-        names.push("claude.cmd".into());
-    }
-    dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file()).map(|p| p.to_string_lossy().to_string())
-}
-
 /// Try the usual places for a career-ops checkout so most people never have to pick it.
 #[tauri::command(async)]
 fn guess_root(app: AppHandle) -> Option<String> {
@@ -453,27 +399,13 @@ struct Tools {
     node: Option<String>,
     pdflatex: Option<String>,
     claude: Option<String>,
+    browser: Option<String>,
 }
 
 #[tauri::command(async)]
 fn find_tools(app: AppHandle) -> Tools {
-    let which = |name: &str| -> Option<String> {
-        let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
-        std::env::split_paths(&std::env::var_os("PATH")?)
-            .map(|d| d.join(&exe))
-            .find(|p| p.is_file())
-            .map(|p| p.to_string_lossy().to_string())
-    };
-    // A fresh MiKTeX install is not on this process's PATH until Job Desk restarts.
-    let pdflatex = which("pdflatex").or_else(|| {
-        let local = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join(r"Programs\MiKTeX\miktex\bin\x64\pdflatex.exe"));
-        [local, Some(PathBuf::from(r"C:\Program Files\MiKTeX\miktex\bin\x64\pdflatex.exe"))]
-            .into_iter()
-            .flatten()
-            .find(|p| p.is_file())
-            .map(|p| p.to_string_lossy().to_string())
-    });
-    Tools { node: find_node_for(&app).map(|p| p.to_string_lossy().to_string()), pdflatex, claude: find_claude() }
+    let text = |p: Option<PathBuf>| p.map(|p| p.to_string_lossy().to_string());
+    Tools { node: text(find_node_for(&app)), pdflatex: text(programs::find("pdflatex")), claude: text(programs::find_claude()), browser: text(programs::find_browser()) }
 }
 
 pub fn run() {
@@ -481,7 +413,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(Engines::default())
-        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, check_root, guess_root, find_tools, default_home, create_home, list_people, create_person, engine_info, open_setup_terminal,
+        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, check_root, guess_root, find_tools, default_home, create_home, list_people, create_person, engine_info, terminal::open_setup_terminal,
             haveloc::haveloc_open, haveloc::haveloc_read, haveloc::haveloc_window, haveloc::haveloc_forget])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {

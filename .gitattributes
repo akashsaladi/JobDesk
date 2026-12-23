@@ -1,0 +1,2 @@
+# Scripts that run on macOS and Linux keep Unix line endings on every checkout.
+*.sh text eol=lf
