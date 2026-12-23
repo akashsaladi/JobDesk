@@ -36,7 +36,9 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
   const [offset, setOffset] = useState(0);
   const [results, setResults] = useState<{ total: number; hits: LookupHit[] } | null>(null);
   const [directoryError, setDirectoryError] = useState(false);
-  const suggested = useMemo(() => [...new Set(data.inbox.filter(j => !j.done).map(j => j.company).filter(Boolean))].slice(0, 300), [data.inbox]);
+  // Taken once each time the directory opens: new jobs arriving must not reorder the pages
+  // under someone reading them.
+  const suggested = useMemo(() => [...new Set(data.inbox.filter(j => !j.done).map(j => j.company).filter(Boolean))].slice(0, 300), [open, browse, person]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open || !browse) return;

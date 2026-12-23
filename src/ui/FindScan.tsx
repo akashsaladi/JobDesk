@@ -23,11 +23,36 @@ type SiteSummary = {
 type State =
   | { mode: "idle" }
   | { mode: "follow"; running: boolean; done: number; total: number; current: string; result?: ScanResult; error?: string; cancel?: () => void }
-  | { mode: "sites"; running: boolean; board: string; scanned: number; total: number; found: Offer[]; summary?: SiteSummary; error?: string; cancel?: () => void };
+  | { mode: "sites"; running: boolean; words: SearchWords; board: string; scanned: number; total: number; found: Offer[]; summary?: SiteSummary; error?: string; cancel?: () => void };
 
 // A scan keeps going when you leave the page, so its state lives outside the screen.
 const kept = new Map<string, State>();
 const watchers = new Set<() => void>();
+
+// The scheduled scan under way, apart from the state above so it never replaces a result
+// someone is still looking at.
+type Auto = { done: number; total: number; stop: () => void; over: Promise<unknown> };
+const auto = new Map<string, Auto>();
+function setAuto(person: string, a: Auto | null) {
+  if (a) auto.set(person, a); else auto.delete(person);
+  watchers.forEach((w) => w());
+}
+
+/** The scheduled scan. Resolves with what it found, or with `stopped`. */
+async function scanBySchedule(person: string): Promise<ScanResult> {
+  let stopped = false, cancel = () => {}, over = () => {};
+  setAuto(person, { done: 0, total: 0, stop: () => { stopped = true; cancel(); }, over: new Promise<void>((r) => { over = r; }) });
+  const at = (x: Partial<Auto>) => { const a = auto.get(person); if (a) setAuto(person, { ...a, ...x }); };
+  try {
+    const h = await scanFollowed(person, 7, (e) => {
+      if (e.kind === "start") at({ total: e.total });
+      else if (e.kind === "progress") at({ done: e.done, total: e.total });
+    });
+    cancel = h.cancel;
+    if (stopped) cancel();
+    return await h.done;
+  } finally { setAuto(person, null); over(); }
+}
 function useScanState(person: string) {
   const [, tick] = useState(0);
   useEffect(() => { const f = () => tick((n) => n + 1); watchers.add(f); return () => { watchers.delete(f); }; }, []);
@@ -62,7 +87,7 @@ export function ScheduledScans() {
     const check = async () => {
       const schedule = store.get(key, disabledSchedule);
       const current = kept.get(person);
-      if (!schedule.hours || Date.now() < schedule.next || (current && current.mode !== "idle" && current.running)) return;
+      if (!schedule.hours || Date.now() < schedule.next || auto.has(person) || (current && current.mode !== "idle" && current.running)) return;
       store.set(key, { hours: schedule.hours, next: Date.now() + schedule.hours * 3600000 });
       // Nothing was read this time: try once more in 10 minutes, not a whole turn later.
       const soon = () => {
@@ -72,8 +97,7 @@ export function ScheduledScans() {
         store.set(key, { hours: s.hours, next: Date.now() + 600000 });
       };
       try {
-        const handle = await scanFollowed(person, 7, () => {});
-        const result = await handle.done;
+        const result = await scanBySchedule(person);
         if (result.stopped) return;
         if (result.found) retried.delete(key);
         if (active && result.added) await refresh();
@@ -81,7 +105,7 @@ export function ScheduledScans() {
         if (!result.found && result.failed.length) { soon(); fail(`${personName} · Scheduled scan`, followSummary(result)); }
       } catch (error) {
         soon();
-        // A phone or the Find page is already scanning, which does the same job.
+        // A phone is already scanning, which does the same job.
         if (/already running/.test(String(error))) return;
         fail(`${personName} · Scheduled scan failed`, error);
       }
@@ -99,6 +123,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
   const [hours, setHours] = useState(() => store.get(key, disabledSchedule).hours);
   const [savingMap, setSavingMap] = useState(false);
   const [st, setSt] = useScanState(person);
+  const scheduled = auto.get(person);
   const [since, setSince] = useState(7);
   const [search, setSearch] = useState<SearchWords | null>(null);
   const [follow, setFollow] = useState<FollowList | null>(null);
@@ -118,6 +143,9 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
   const scanMine = async (days: number) => {
     setSt({ mode: "follow", running: true, done: 0, total: companies + boards, current: "Starting…" });
     try {
+      // Only one company scan can run at a time, and this one was asked for.
+      const running = auto.get(person);
+      if (running) { running.stop(); await running.over; }
       const h = await scanFollowed(person, days, (e) => setSt((s) => s.mode !== "follow" ? s
         : e.kind === "start" ? { ...s, total: e.total, current: "Reading career pages…" }
         : e.kind === "progress" ? { ...s, done: e.done, total: e.total, current: e.done >= e.total ? "Sorting out and saving what it found…" : s.current }
@@ -136,7 +164,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
 
   const scanSites = async (w = search) => {
     if (!w || !w.positive.length) { setEditing("sites"); return; }
-    setSt({ mode: "sites", running: true, board: "Starting…", scanned: 0, total: 0, found: [] });
+    setSt({ mode: "sites", running: true, words: w, board: "Starting…", scanned: 0, total: 0, found: [] });
     try {
       // The same filters the career-ops web UI starts from; without them the scan
       // returns every posting of the past week.
@@ -183,10 +211,17 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
               {follow == null ? "Reading your list…" : follow.missing ? "You don't follow any companies yet."
                 : `${companies} ${companies === 1 ? "company" : "companies"}${boards ? ` and ${boards} job ${boards === 1 ? "site" : "sites"}` : ""}. Job Desk reads their career pages and puts new jobs that match your search straight into your inbox. It can take a few minutes; you can keep working meanwhile.`}
             </div>
-            <div className="row" style={{ gap: 8, marginTop: "auto" }}>
+            {scheduled ? <div className="stack" style={{ gap: 8, marginTop: "auto" }}>
+              <div className="small" role="status">The scheduled scan is running{scheduled.total ? ` · ${scheduled.done} of ${scheduled.total} done` : "…"}</div>
+              <div className="bar"><b style={{ width: `${scheduled.total ? Math.max(4, Math.round((100 * scheduled.done) / scheduled.total)) : 4}%`, transition: "width .4s" }} /></div>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn" onClick={scheduled.stop}><Icon name="x" size="sm" />Stop</button>
+                {onManage && <button className="btn ghost" onClick={onManage}>Follow companies</button>}
+              </div>
+            </div> : <div className="row" style={{ gap: 8, marginTop: "auto" }}>
               <button className="btn primary" disabled={!companies && !boards && !follow?.mapOn} onClick={() => scanMine(since)}><Icon name="scan" size="sm" />{follow?.mapOn ? "Scan companies + map" : "Scan my companies"}</button>
               {onManage && <button className="btn ghost" onClick={onManage}>Follow companies</button>}
-            </div>
+            </div>}
           </div>
           <div className="find-way">
             <div className="row" style={{ gap: 8 }}><Icon name="find" size="sm" /><b>Search across job sites</b></div>
@@ -271,7 +306,8 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
         )}
       </>}
 
-      <SearchWordsDialog open={!!editing} companyScan={editing === "follow"} onClose={() => setEditing(null)} person={person} value={search}
+      <SearchWordsDialog open={!!editing} companyScan={editing === "follow"} onClose={() => setEditing(null)} person={person}
+        value={editing === "sites" && st.mode === "sites" ? st.words : search}
         onSaved={loadWords} onSearch={(w) => { if (editing === "follow") scanMine(since); else scanSites(w); }} />
     </div>
   );
