@@ -9,12 +9,11 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 (yes || true) | "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null
 echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 --force >/dev/null
-# The camera looks into a virtual room with this picture right in front of it. The test
-# puts the pairing code there.
-cp src-tauri/icons/icon.png /tmp/camera.png
+# The camera looks into a virtual room with a picture right in front of it. The test swaps
+# it for the pairing code.
 room="$ANDROID_HOME/emulator/resources"
-ln -sf /tmp/camera.png "$room/code.png"
-printf 'poster wall\nsize 0.6 0.6\nposition 0 0 -1.2\nrotation 0 0 0\ndefault code.png\n' > "$room/Toren1BD.posters"
+cp src-tauri/icons/icon.png "$room/start.png"
+printf 'poster wall\nsize 0.6 0.6\nposition 0 0 -1.2\nrotation 0 0 0\ndefault start.png\n' > "$room/Toren1BD.posters"
 nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -camera-back environment -memory 3072 >/tmp/emulator.log 2>&1 &
 adb="$ANDROID_HOME/platform-tools/adb"

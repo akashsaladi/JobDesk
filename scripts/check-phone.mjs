@@ -73,7 +73,7 @@ const closeDesk = async () => { await wd("DELETE", `/session/${session}`).catch(
 /* ===== The phone, through its screen ===== */
 const adb = (...a) => execFileSync(ADB, a, { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
 /** What the app's page says, read through the phone's web inspector (open on test phones only). */
-let page = null, top = 0, asked = 0;
+let page = null, top = null, asked = 0;
 async function inspect() {
   const pid = adb("shell", `pidof ${ID}`).trim();
   const port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).trim();
@@ -84,8 +84,12 @@ async function inspect() {
   ws.onmessage = (m) => { const r = JSON.parse(m.data); wait.get(r.id)?.(r); wait.delete(r.id); };
   ws.onclose = () => { if (page?.ws === ws) page = null; for (const f of wait.values()) f({ error: { message: "The app closed" } }); };
   page = { ws, send: (method, params) => new Promise((f) => { const id = ++asked; wait.set(id, f); ws.send(JSON.stringify({ id, method, params })); }) };
+  top = null;
+}
+/** How far down the screen the page starts, below the status bar. */
+function pageTop() {
   adb("shell", "uiautomator dump /sdcard/ui.xml");
-  top = Number(/class="android\.webkit\.WebView"[^>]*bounds="\[\d+,(\d+)\]/.exec(adb("shell", "cat /sdcard/ui.xml"))[1]);
+  return Number(/class="android\.webkit\.WebView"[^>]*bounds="\[\d+,(\d+)\]/.exec(adb("shell", "cat /sdcard/ui.xml"))[1]);
 }
 async function phoneJs(expression) {
   if (!page) await inspect();
@@ -108,6 +112,7 @@ const see = (what, ms = 60_000) => until(`${what} on the phone`, () => find(what
 const tap = async (what, ms) => {
   let was;
   const n = await until(`${what} within reach on the phone`, async () => { const n = await find(what, true), still = n && was && n.x === was.x && n.y === was.y; was = n; return still && n; }, ms);
+  top ??= pageTop();
   adb("shell", `input tap ${Math.round(n.x)} ${Math.round(n.y + top)}`);
   await sleep(500);
 };
@@ -153,7 +158,7 @@ try {
       c.width = c.height = 1024; g.fillStyle = "#fff"; g.fillRect(0, 0, 1024, 1024); g.fillStyle = "#000";
       g.scale(1024 / qr.viewBox.baseVal.width, 1024 / qr.viewBox.baseVal.width);
       g.fill(new Path2D(qr.querySelector("path").getAttribute("d"))); return c.toDataURL("image/png").split(",")[1];`);
-    fs.writeFileSync("/tmp/camera.png", Buffer.from(png, "base64"));
+    fs.writeFileSync("/tmp/code.png", Buffer.from(png, "base64"));
   });
   await step("the phone opens its camera and closes it again", async () => {
     adb("install", "-r", apk);
@@ -170,8 +175,9 @@ try {
     await see(/^Connect to your computer$/);
   });
   await step("the phone scans the code and pairs", async () => {
+    console.log(`    the code goes on the wall: ${adb("emu", "virtualscene-image", "wall", "/tmp/code.png").trim()}`);
     await tap(/^Scan the code$/);
-    await sleep(2000);
+    await sleep(500);
     pic("2-scan");
     await see(/^Good \w+, Asha$/, 90_000);
     await look("3-home");
