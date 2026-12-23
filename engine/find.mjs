@@ -220,6 +220,7 @@ async function remove(a) {
   lines.splice(from, e - from);
   const expected = clone(doc);
   expected[a.list].splice(index, 1);
+  if (!expected[a.list].length) lines[loc.start] = lines[loc.start].replace(":", ": []");
   await commit(file, lines.join(eol), expected);
   return list();
 }
@@ -260,6 +261,12 @@ async function scannerFor(name, url) {
 async function lookup(a) {
   const q = String(a.query ?? "").trim();
   if (!q) throw new Error("Type a company name or paste its careers page link.");
+  const { doc } = await readPortals();
+  const match = Array.isArray(doc.tracked_companies) && doc.tracked_companies.find(
+    (c) => String(c?.name ?? "").trim().toLowerCase() === q.toLowerCase());
+  if (match?.careers_url) {
+    return { kind: "name", name: match.name, hits: [{ name: match.name, url: match.careers_url, ats: match.provider || "Saved company", jobs: null }] };
+  }
   if (/^https?:\/\//i.test(q)) {
     let u;
     try { u = new URL(q); } catch { throw new Error("That link doesn't look right. Copy it again from the address bar."); }
@@ -307,7 +314,7 @@ async function addCompany(a) {
   const { doc } = await readPortals();
   const arr = Array.isArray(doc.tracked_companies) ? doc.tracked_companies : [];
   const norm = (s) => String(s ?? "").trim().toLowerCase().replace(/\/+$/, "");
-  const same = arr.findIndex((c) => norm(c?.name) === norm(name) || (norm(c?.careers_url) && norm(c?.careers_url) === norm(url)));
+  const same = arr.findIndex((c) => norm(c?.careers_url) === norm(url));
   if (same >= 0) {
     // Already in the list: just make sure it is switched on.
     if (arr[same].enabled === false) return { ...(await setEnabled("tracked_companies", same, arr[same].name, true)), already: true };
@@ -321,9 +328,25 @@ async function addCompany(a) {
 
 // career-ops' scan.mjs over portals.yml: free, no AI. New jobs go straight to the inbox
 // (data/pipeline.md); jobs seen before are skipped by its scan history.
+// The JSON receipt combines all filters. Only use a new history row matching this run.
+function scanBreakdown(file, previousSize, receipt) {
+  try {
+    if (fs.statSync(file).size <= previousSize) return;
+    const lines = fs.readFileSync(file, "utf8").trimEnd().split(/\r?\n/);
+    const values = lines.at(-1).split("\t");
+    const row = Object.fromEntries(lines[0].split("\t").map((key, i) => [key, Number(values[i])]));
+    if (row.found !== receipt.found || row.new_added !== receipt.added) return;
+    return { title: row.filtered_title || 0, location: row.filtered_location || 0,
+      date: (row.filtered_posted_date || 0) + (row.filtered_posting_age || 0) };
+  } catch { return; }
+}
+
 function scan(a, emit, signal) {
+  const history = path.join(dataRoot(), "data", "scan-runs.tsv");
+  const previousSize = fs.statSync(history, { throwIfNoEntry: false })?.size ?? 0;
   const since = Math.min(60, Math.max(1, Math.round(Number(a.since) || 7)));
-  const args = [path.join(codeRoot(), "scan.mjs"), "--json", "--quiet", "--since", String(since)];
+  const args = [path.join(codeRoot(), "scan.mjs"), "--json", "--quiet"];
+  if (a.since !== 0) args.push("--since", String(since));
   if (a.company) args.push("--company", String(a.company));
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, { cwd: codeRoot(), env: process.env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -356,7 +379,8 @@ function scan(a, emit, signal) {
       resolve({
         scanned: r.scanned ?? 0, found: r.found ?? 0, filtered: r.filtered ?? 0, duplicates: r.duplicates ?? 0,
         added: r.added ?? 0, addedUrls: r.added_urls ?? [], failed: (r.failed_boards ?? []).map((b) => b.company),
-        skipped: r.skipped ?? 0,
+        skipped: r.skipped ?? 0, breakdown: scanBreakdown(history, previousSize, r),
+        partial: (r.partial ?? []).map((b) => b.company),
       });
     });
   });

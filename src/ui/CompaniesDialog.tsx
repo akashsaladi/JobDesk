@@ -20,7 +20,7 @@ const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\.
 export function CompaniesDialog({ open, onClose, person, onChanged }: { open: boolean; onClose: () => void; person: string; onChanged: () => void }) {
   const [list, setList] = useState<FollowList | null>(null);
   const [q, setQ] = useState("");
-  const [show, setShow] = useState<"on" | "off" | "all">("on");
+  const [show, setShow] = useState<"on" | "off" | "all">("all");
   const [busy, setBusy] = useState("");
   const [confirm, setConfirm] = useState("");
   const [add, setAdd] = useState("");
@@ -62,11 +62,15 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
     } catch (e) { setAddErr(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(""); }
   };
+  const toggleCompany = (row: Row) => change(`${row.list}:${row.index}`,
+    () => setFollowed(person, row.list, row, !row.on),
+    `${row.on ? "Unfollowed" : "Following"} ${row.name}`);
+
   const follow = (h: LookupHit) => change("add", async () => {
     const r = await addCompany(person, h.name, h.url);
     if (r.already) notify({ type: "info", title: `${h.name} is already in your list`, desc: "It is switched on.", dur: 5000 });
     else notify({ type: "ok", title: `Now following ${h.name}`, desc: "Its jobs come in with your next scan.", dur: 5000 });
-    setAdd(""); setFound(null); setShow("on");
+    setAdd(""); setFound(null); setQ(""); setShow("all");
     return r;
   });
 
@@ -78,21 +82,26 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
       <div className="fld" style={{ marginTop: 12 }}>
         <span className="fld-label">Follow a company</span>
         <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); look(); }}>
-          <input className="input" placeholder="Company name, or a link to its careers page" value={add} onChange={(e) => { setAdd(e.target.value); setAddErr(""); }} aria-invalid={!!addErr || undefined} />
-          <button className="btn" type="submit" disabled={busy === "lookup"}>{busy === "lookup" ? "Looking…" : "Look up"}</button>
+          <input className="input" disabled={!!busy} placeholder="Company name, or a link to its careers page" value={add} onChange={(e) => { setAdd(e.target.value); setAddErr(""); setFound(null); }} aria-invalid={!!addErr || undefined} />
+          <button className="btn" type="submit" disabled={!!busy}>{busy === "lookup" ? "Looking…" : "Look up"}</button>
         </form>
         {addErr ? <span className="fld-err" role="alert">{addErr}</span>
-          : <span className="fld-hint">{busy === "lookup" ? "Checking Greenhouse, Lever and Ashby. This can take up to a minute." : "Job Desk looks for the company's jobs page on Greenhouse, Lever and Ashby, the sites most companies use."}</span>}
+          : <span className="fld-hint">{busy === "lookup" ? "Checking Greenhouse, Lever and Ashby. This can take up to a minute." : "Search saved companies and Greenhouse, Lever or Ashby by name. For Eightfold or Workday, paste the employer’s careers URL."}</span>}
       </div>
       {found && found.hits.length > 0 && (
         <div className="list" style={{ marginTop: 8 }}>
-          {found.hits.slice(0, 5).map((h) => (
+          {found.hits.slice(0, 5).map((h) => {
+            const saved = rows.find((row) => row.url === h.url);
+            return (
             <div key={h.url} className="item act co-row">
               <Icon name="building" />
-              <div style={{ minWidth: 0 }}><div className="t">{h.name}</div><div className="s">{h.ats}{h.jobs != null ? ` · ${h.jobs} open ${h.jobs === 1 ? "job" : "jobs"} now` : ""} · {hostOf(h.url)}{new URL(h.url).pathname}</div></div>
-              <button className="btn primary" disabled={busy === "add"} onClick={() => follow(h)}>Follow</button>
+              <div style={{ minWidth: 0 }}><div className="t">{h.name}</div><div className="s">{h.ats}{h.jobs != null ? ` · ${h.jobs} open ${h.jobs === 1 ? "job" : "jobs"} now` : ""} · {hostOf(h.url)}{h.url.replace(/^https?:\/\/[^/]+/i, "")}</div></div>
+              <button className="btn primary" disabled={!!busy} onClick={() => saved ? toggleCompany(saved) : follow(h)}>
+                {saved?.on ? "Unfollow" : "Follow"}
+              </button>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -104,7 +113,7 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
             <div key={id} className="item act co-row">
               <Icon name="flag" />
               <div style={{ minWidth: 0 }}><div className="t">{b?.name ?? id}</div><div className="s">{text}</div></div>
-              <button className={`toggle${b?.on ? "" : " off"}`} role="switch" aria-checked={!!b?.on} aria-label={`Scan ${b?.name ?? id}`} disabled={!list || busy === id}
+              <button className={`toggle${b?.on ? "" : " off"}`} role="switch" aria-checked={!!b?.on} aria-label={`Scan ${b?.name ?? id}`} disabled={!list || !!busy}
                 onClick={() => change(id, () => setBoard(person, id, !b?.on))} />
             </div>
           );
@@ -133,10 +142,10 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
                   <Icon name={r.list === "job_boards" ? "list" : "building"} />
                   <div style={{ minWidth: 0 }}><div className="t">{r.name}{r.list === "job_boards" && <span className="small"> · job site</span>}</div><div className="s">{r.url ? hostOf(r.url) : r.provider}</div></div>
                   <div className="row" style={{ gap: 6 }}>
-                    <button className={`toggle${r.on ? "" : " off"}`} role="switch" aria-checked={r.on} aria-label={`Scan ${r.name}`} title={r.on ? "Switched on: scanned" : "Switched off: not scanned"} disabled={busy === key}
-                      onClick={() => change(key, () => setFollowed(person, r.list, r, !r.on))} />
+                    <button className="btn ghost" aria-pressed={r.on} aria-label={`${r.on ? "Unfollow" : "Follow"} ${r.name}`} title={r.on ? "Switched on: scanned" : "Switched off: not scanned"} disabled={!!busy}
+                      onClick={() => toggleCompany(r)}>{r.on ? "Unfollow" : "Follow"}</button>
                     {confirm === key
-                      ? <button className="btn danger-soft" disabled={busy === key} onClick={() => change(key, () => unfollow(person, r.list, r), `Removed ${r.name}`)}>Remove?</button>
+                      ? <button className="btn danger-soft" disabled={!!busy} onClick={() => change(key, () => unfollow(person, r.list, r), `Removed ${r.name}`)}>Remove?</button>
                       : <button className="btn ghost" title="Remove from your list" onClick={() => { setConfirm(key); setTimeout(() => setConfirm((c) => (c === key ? "" : c)), 6000); }}><Icon name="x" size="sm" /></button>}
                   </div>
                 </div>

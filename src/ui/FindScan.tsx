@@ -15,10 +15,14 @@ import "./find.css";
 import { followList, scanFollowed, searchWords, type FollowList, type ScanResult, type SearchWords } from "../find";
 
 type Offer = { url: string; company: string; title: string; location: string; postedAt: string; ats: string; source: string };
+type SiteSummary = {
+  companiesScanned: number; unreachable: number; incomplete?: string[]; capHit?: boolean;
+  postingsDroppedNoDate?: number; datasetStatus?: Record<string, string>;
+};
 type State =
   | { mode: "idle" }
   | { mode: "follow"; running: boolean; done: number; total: number; current: string; result?: ScanResult; error?: string; cancel?: () => void }
-  | { mode: "sites"; running: boolean; board: string; scanned: number; total: number; found: Offer[]; error?: string; cancel?: () => void };
+  | { mode: "sites"; running: boolean; board: string; scanned: number; total: number; found: Offer[]; summary?: SiteSummary; error?: string; cancel?: () => void };
 
 // A scan keeps going when you leave the page, so its state lives outside the screen.
 const kept = new Map<string, State>();
@@ -44,7 +48,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
   const [since, setSince] = useState(7);
   const [search, setSearch] = useState<SearchWords | null>(null);
   const [follow, setFollow] = useState<FollowList | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<"follow" | "sites" | null>(null);
 
   const loadWords = useCallback(() => searchWords(person).then((r) => setSearch(r.filters)).catch(() => setSearch(null)), [person]);
   useEffect(() => { loadWords(); }, [loadWords]);
@@ -54,10 +58,10 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
   const companies = follow?.companies.filter((c) => c.on).length ?? 0;
   const boards = follow?.boards.filter((c) => c.on).length ?? 0;
 
-  const scanMine = async () => {
+  const scanMine = async (days: number) => {
     setSt({ mode: "follow", running: true, done: 0, total: companies + boards, current: "Starting…" });
     try {
-      const h = await scanFollowed(person, since, (e) => setSt((s) => s.mode !== "follow" ? s
+      const h = await scanFollowed(person, days, (e) => setSt((s) => s.mode !== "follow" ? s
         : e.kind === "start" ? { ...s, total: e.total, current: "Reading career pages…" }
         : e.kind === "progress" ? { ...s, done: e.done, total: e.total, current: e.done >= e.total ? "Sorting out and saving what it found…" : s.current }
         : e.kind === "company" ? { ...s, current: e.name }
@@ -73,7 +77,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
   };
 
   const scanSites = async (w = search) => {
-    if (!w || !w.positive.length) { setEditing(true); return; }
+    if (!w || !w.positive.length) { setEditing("sites"); return; }
     setSt({ mode: "sites", running: true, board: "Starting…", scanned: 0, total: 0, found: [] });
     try {
       // The same filters the career-ops web UI starts from; without them the scan
@@ -83,11 +87,12 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
         : ev.kind === "progress" ? { ...s, board: ev.ats, scanned: ev.scanned, total: ev.total }
         : ev.kind === "atsStart" ? { ...s, board: ev.ats }
         : ev.kind === "offer" ? { ...s, found: [...s.found, ev.offer] }
+        : ev.kind === "summary" ? { ...s, summary: ev }
         : ev.kind === "error" ? { ...s, error: ev.message }
         : ev.kind === "done" ? { ...s, found: ev.offers ?? s.found } : s));
       setSt((s) => s.mode === "sites" ? { ...s, cancel: h.cancel } : s);
       const r = await h.done;
-      setSt((s) => s.mode === "sites" ? { ...s, running: false, cancel: undefined, error: r.status >= 400 ? (s.error ?? "The scan could not start.") : s.error } : s);
+      setSt((s) => s.mode === "sites" ? { ...s, running: false, cancel: undefined, error: s.error ?? (r.status >= 400 ? "The scan could not start." : undefined) } : s);
     } catch (e) {
       setSt((s) => s.mode === "sites" ? { ...s, running: false, error: e instanceof Error ? e.message : String(e) } : s);
     }
@@ -121,20 +126,20 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
                 : `${companies} ${companies === 1 ? "company" : "companies"}${boards ? ` and ${boards} job ${boards === 1 ? "site" : "sites"}` : ""}. Job Desk reads their career pages and puts new jobs that match your search straight into your inbox. It can take a few minutes; you can keep working meanwhile.`}
             </div>
             <div className="row" style={{ gap: 8, marginTop: "auto" }}>
-              <button className="btn primary" disabled={!companies && !boards} onClick={scanMine}><Icon name="scan" size="sm" />Scan my companies</button>
-              {onManage && <button className="btn ghost" onClick={onManage}>Change the list</button>}
+              <button className="btn primary" disabled={!companies && !boards} onClick={() => scanMine(since)}><Icon name="scan" size="sm" />Scan my companies</button>
+              {onManage && <button className="btn ghost" onClick={onManage}>Follow companies</button>}
             </div>
           </div>
           <div className="find-way">
-            <div className="row" style={{ gap: 8 }}><Icon name="find" size="sm" /><b>Every company on the big job sites</b></div>
+            <div className="row" style={{ gap: 8 }}><Icon name="find" size="sm" /><b>Search across job sites</b></div>
             <div className="small">
               {search == null ? "Reading what you look for…" : search.positive.length
-                ? <>Searches thousands of companies on Greenhouse, Lever, Ashby and Workday for <b>{few(search.positive)}</b>{search.allow.length ? <> in <b>{few(search.allow)}</b></> : null}. You pick which jobs to keep.</>
+                ? <>Checks up to {search.limitPerAts} companies per site on Greenhouse, Lever, Ashby and Workday for <b>{few(search.positive)}</b>{search.allow.length ? <> in <b>{few(search.allow)}</b></> : null}. You pick which jobs to keep.</>
                 : "Tell Job Desk which job titles to look for first."}
             </div>
             <div className="row" style={{ gap: 8, marginTop: "auto" }}>
               <button className="btn" disabled={!search} onClick={() => scanSites()}><Icon name="find" size="sm" />Search job sites</button>
-              <button className="btn ghost" disabled={!search} onClick={() => setEditing(true)}>Change what to look for</button>
+              <button className="btn ghost" disabled={!search} onClick={() => setEditing("sites")}>Change what to look for</button>
             </div>
           </div>
         </div>
@@ -144,13 +149,14 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
       {st.mode === "follow" && <>
         <div className="row between">
           <div style={{ minWidth: 0 }}>
-            <h2 style={{ margin: 0 }}>{st.running ? "Scanning the companies you follow…" : st.error ? "The scan didn't finish" : st.result!.added ? `Added ${st.result!.added} new ${st.result!.added === 1 ? "job" : "jobs"} to your inbox` : "No new jobs this time"}</h2>
+            <h2 style={{ margin: 0 }}>{st.running ? "Scanning the companies you follow…" : st.error ? "The scan didn't finish" : st.result!.added ? `Added ${st.result!.added} new ${st.result!.added === 1 ? "job" : "jobs"} to your inbox` : st.result!.failed.length && !st.result!.found ? "Some sources failed to load" : "No new jobs this time"}</h2>
             <div className="small">{st.running ? `${st.total ? `${st.done} of ${st.total} done · ` : ""}${st.current}` : st.error ? st.error : followSummary(st.result!)}</div>
           </div>
           {st.running
             ? <button className="btn" onClick={() => st.cancel?.()}><Icon name="x" size="sm" />Stop</button>
             : <div className="row" style={{ gap: 8 }}>
-                {!st.error && !st.result!.added && st.result!.found > 0 && <button className="btn ghost" onClick={() => { close(); setEditing(true); }}>Change what to look for</button>}
+                {!!st.result?.breakdown?.date && <button className="btn ghost" onClick={() => scanMine(0)}>Retry all dates</button>}
+                {!st.error && !st.result!.added && search && <button className="btn ghost" onClick={() => setEditing("follow")}>Edit filters</button>}
                 <button className="btn" onClick={close}>Close</button>
               </div>}
         </div>
@@ -160,13 +166,14 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
       {st.mode === "sites" && <>
         <div className="row between">
           <div>
-            <h2 style={{ margin: 0 }}>{st.running ? "Searching the big job sites…" : `Search finished: ${fresh.length} new ${fresh.length === 1 ? "job" : "jobs"}`}</h2>
-            <div className="small">{st.running ? `${st.board}${st.total ? ` · ${st.scanned} of ${st.total} companies` : ""} · ${st.found.length} found so far` : st.error ? st.error : fresh.length ? "Only jobs you have not seen before are shown." : "Nothing new matched your search words."}</div>
+            <h2 style={{ margin: 0 }}>{st.running ? "Searching the big job sites…" : st.error ? "Search incomplete" : `Search finished: ${fresh.length} new ${fresh.length === 1 ? "job" : "jobs"}`}</h2>
+            <div className="small">{st.running ? `${st.board}${st.total ? ` · ${st.scanned} of ${st.total} companies` : ""} · ${st.found.length} found so far` : st.error || siteSummary(st.summary, st.found.length, fresh.length)}</div>
           </div>
           {st.running
             ? <button className="btn" onClick={() => st.cancel?.()}><Icon name="x" size="sm" />Stop</button>
             : <div className="row" style={{ gap: 8 }}>
                 <button className="btn ghost" onClick={close}>Close</button>
+                {!fresh.length && search && <button className="btn ghost" onClick={() => setEditing("sites")}>Edit search</button>}
                 {fresh.length > 0 && <button className="btn primary" onClick={addAll}>Add all to inbox</button>}
               </div>}
         </div>
@@ -184,19 +191,46 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
         )}
       </>}
 
-      <SearchWordsDialog open={editing} onClose={() => setEditing(false)} person={person} value={search}
-        onSaved={loadWords} onSearch={(w) => { setSearch(w); scanSites(w); }} />
+      <SearchWordsDialog open={!!editing} companyScan={editing === "follow"} onClose={() => setEditing(null)} person={person} value={search}
+        onSaved={loadWords} onSearch={(w) => { if (editing === "follow") scanMine(since); else scanSites(w); }} />
     </div>
   );
 }
 
 function followSummary(r: ScanResult) {
   const parts = [`Looked at ${num(r.found)} jobs from ${num(r.scanned)} companies and job sites`];
-  if (r.filtered) parts.push(`${num(r.filtered)} didn't match your search words or places`);
+  if (r.breakdown) {
+    const { title, location, date } = r.breakdown;
+    if (title) parts.push(`${num(title)} excluded by title`);
+    if (location) parts.push(`${num(location)} by location`);
+    if (date) parts.push(`${num(date)} by date`);
+    const other = r.filtered - title - location - date;
+    if (other > 0) parts.push(`${num(other)} by other filters`);
+  } else if (r.filtered) parts.push(`${num(r.filtered)} excluded by filters`);
   if (r.duplicates) parts.push(`${num(r.duplicates)} you already had`);
   let s = parts.join(", ") + ".";
   if (r.failed.length) s += ` Couldn't read ${few(r.failed, 2)}.`;
+  if (r.partial?.length) s += ` Partially read: ${few(r.partial, 2)}.`;
+  if (!r.added && r.breakdown?.title) s += " Try shorter titles such as Intern or Graduate.";
   return s;
+}
+
+function siteSummary(summary: SiteSummary | undefined, matches: number, fresh: number) {
+  const parts: string[] = [];
+  if (summary) {
+    parts.push(`${num(summary.companiesScanned)} companies checked.`);
+    if (summary.unreachable) parts.push(`${num(summary.unreachable)} unreachable.`);
+    if (summary.incomplete?.length) parts.push(`Incomplete sources: ${summary.incomplete.join(", ")}.`);
+    if (summary.capHit) parts.push("The company limit was reached.");
+    if (summary.postingsDroppedNoDate) parts.push(`${num(summary.postingsDroppedNoDate)} postings had no date.`);
+    for (const [name, status] of Object.entries(summary.datasetStatus ?? {})) {
+      if (status !== "ok") parts.push(`${name} data was ${status}.`);
+    }
+  }
+  if (matches > fresh) parts.push(`${num(matches - fresh)} matches already in your inbox or tracker.`);
+  if (!matches && summary?.companiesScanned) parts.push("No matches from the available jobs. Try a shorter title, more locations or the past month.");
+  if (!matches && !summary?.companiesScanned) parts.push("No company results were reported. Try again or scan your followed companies.");
+  return parts.join(" ") || "Choose which jobs to keep.";
 }
 
 function CoMark({ name }: { name: string }) {

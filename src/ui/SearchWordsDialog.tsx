@@ -9,8 +9,8 @@ import { call } from "../engine";
 import { notify, fail } from "./notify";
 import { words, type SearchWords } from "../find";
 
-export function SearchWordsDialog({ open, onClose, person, value, onSearch, onSaved }: {
-  open: boolean; onClose: () => void; person: string; value: SearchWords | null;
+export function SearchWordsDialog({ open, onClose, person, value, onSearch, onSaved, companyScan }: {
+  companyScan?: boolean; open: boolean; onClose: () => void; person: string; value: SearchWords | null;
   onSearch: (w: SearchWords) => void; onSaved: () => void;
 }) {
   const [v, setV] = useState({ titles: "", places: "" });
@@ -26,7 +26,7 @@ export function SearchWordsDialog({ open, onClose, person, value, onSearch, onSa
   const go = async () => {
     if (!value) return;
     const next: SearchWords = { ...value, positive: words(v.titles), allow: words(v.places) };
-    if (save) {
+    if (save || companyScan) {
       setBusy(true);
       try {
         await call(person, "portals", { method: "POST", body: { roles: next.positive, location: next.allow } });
@@ -49,10 +49,10 @@ export function SearchWordsDialog({ open, onClose, person, value, onSearch, onSa
         <Field label="Places" error={form.error("places")} hint="Cities or countries, for example: India, Bengaluru, Remote. Leave it empty for anywhere.">
           <textarea className="input" rows={2} value={v.places} onChange={(e) => setV({ ...v, places: e.target.value })} {...form.bind("places")} />
         </Field>
-        <label className="row small" style={{ gap: 8, cursor: "pointer" }}>
+        {companyScan ? <span className="small">Save these words for your profile and rescan the companies you follow.</span> : <label className="row small" style={{ gap: 8, cursor: "pointer" }}>
           <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
           Save for next time (also used when scanning the companies you follow)
-        </label>
+        </label>}
       </div>
       <div className="row" style={{ justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
         <FormNote form={form} />

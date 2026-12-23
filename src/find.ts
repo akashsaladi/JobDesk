@@ -16,6 +16,8 @@ export type LookupHit = { name: string; url: string; ats: string; jobs: number |
 export type ScanResult = {
   stopped?: boolean; scanned: number; found: number; filtered: number; duplicates: number;
   added: number; addedUrls: string[]; failed: string[]; skipped: number;
+  breakdown?: { title: number; location: number; date: number };
+  partial?: string[];
 };
 export type ScanEvent =
   | { kind: "start"; total: number } | { kind: "progress"; done: number; total: number }
