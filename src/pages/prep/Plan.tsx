@@ -172,7 +172,7 @@ export default function Plan() {
               {made.warnings.length > 0 && <ul className="small" style={{ color: "var(--warn)" }}>{made.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
               <div className="row" style={{ gap: 8 }}>
                 <button className="btn" onClick={() => openPath(made.file).catch((e) => fail("Could not open the file", e))}>Open again</button>
-                <button className="btn ghost" onClick={() => revealItemInDir(made.file).catch((e) => fail("Could not show the file", e))}><Icon name="folder" size="sm" />Show the file</button>
+                <button className="btn ghost pc-only" onClick={() => revealItemInDir(made.file).catch((e) => fail("Could not show the file", e))}><Icon name="folder" size="sm" />Show the file</button>
               </div>
             </div>}
           </>}

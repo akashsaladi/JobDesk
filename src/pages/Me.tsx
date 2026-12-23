@@ -54,9 +54,9 @@ export default function Me() {
         {tab === "resume" && <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
           {mode === "read" && saved != null && <>
             <button className="btn" onClick={() => setDialog("add")}><Icon name="plus" size="sm" />Add a project or internship</button>
-            <button className="btn" onClick={() => setDialog("import")}><Icon name="upload" size="sm" />Import from a file</button>
+            <button className="btn pc-only" onClick={() => setDialog("import")}><Icon name="upload" size="sm" />Import from a file</button>
           </>}
-          <button className="btn" onClick={() => go({ name: "editor", file: personName })}><Icon name="code" size="sm" />Main resume in LaTeX</button>
+          <button className="btn pc-only" onClick={() => go({ name: "editor", file: personName })}><Icon name="code" size="sm" />Main resume in LaTeX</button>
           {mode === "read"
             ? <button className="btn primary" onClick={() => setMode("edit")}><Icon name="pen" size="sm" />Edit</button>
             : <>

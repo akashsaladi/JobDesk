@@ -95,7 +95,7 @@ export default function Files() {
         <div><h1>My files</h1><p className="lead">Reports, resumes, letters and photos, opened right here in Job Desk.</p></div>
         <div className="row">
           <button className="btn" onClick={load} disabled={busy} title="Read the folder again"><Icon name="refresh" size="sm" className={busy ? "spin" : ""} />Refresh</button>
-          <button className="btn" onClick={openRoot} disabled={!root}><Icon name="folder" size="sm" />Open folder in {filesApp}</button>
+          <button className="btn pc-only" onClick={openRoot} disabled={!root}><Icon name="folder" size="sm" />Open folder in {filesApp}</button>
         </div>
       </div>
 
@@ -150,7 +150,7 @@ export default function Files() {
                       <span className="fsize">{size(f.bytes)}</span>
                       <span className="fdate">{when(f.mtime)}</span>
                     </button>
-                    <button className="btn ghost fshow" title="Show in folder" aria-label={`Show ${f.name} in folder`} onClick={() => show(f.path)}><Icon name="ext" size="sm" /></button>
+                    <button className="btn ghost fshow pc-only" title="Show in folder" aria-label={`Show ${f.name} in folder`} onClick={() => show(f.path)}><Icon name="ext" size="sm" /></button>
                   </div>
                 ))}
               </div>

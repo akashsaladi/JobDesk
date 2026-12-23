@@ -13,7 +13,7 @@ import { FindScan } from "../ui/FindScan";
 import { CompaniesDialog } from "../ui/CompaniesDialog";
 import { Field, rules, useForm } from "../ui/form";
 import { HavelocCard, fitInput, fitExtra, doneInInbox } from "../haveloc";
-import { modKey } from "../os";
+import { isPhone, modKey } from "../os";
 
 export default function Find() {
   const { person, data, refresh, go } = useApp();
@@ -55,7 +55,7 @@ export default function Find() {
         </div>
       </div>
 
-      <HavelocCard />
+      {!isPhone && <HavelocCard />}
 
       <FindScan onCheck={check} onManage={() => setManage(true)} listStamp={listStamp} />
 

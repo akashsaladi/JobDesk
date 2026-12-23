@@ -1,7 +1,8 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { openPdf } from "../ui/PdfReader";
+import { openPdf, useFileSrc } from "../ui/PdfReader";
+import { isPhone } from "../os";
 import { Icon } from "../icons";
 import { call, lib, latex, latexNow, type TexResult } from "../engine";
 import { useApp, scoreOf, reportNum, colorsFor, resumeName } from "../state";
@@ -59,16 +60,18 @@ export default function Job({ n }: { n: string }) {
   }, [person, rn, texName]);
   useEffect(() => { setReport(undefined); load(); }, [load]);
 
+  // One resume per job: the LaTeX version once it exists (its PDF and its code are the
+  // same document). The HTML-made PDF is only the first draft, shown until then.
+  const htmlPdf = pdf?.status === "found" ? pdf.path : undefined;
+  const pdfPath = texPdf ?? htmlPdf;
+  const pdfSrc = useFileSrc(person, pdfPath, stamp);
+
   if (!a) return <div className="page on"><h1>Job not found</h1><p className="lead">It may belong to another person, or was removed.</p><button className="btn" onClick={() => go({ name: "jobs" })}>Back to my jobs</button></div>;
 
   const score = scoreOf(a.score);
   const stage = stageOf(a.status);
   const field = (l: string) => report?.fields.find((f) => f.label.toLowerCase() === l.toLowerCase())?.value;
   const [c1, c2] = colorsFor(a.company);
-  const htmlPdf = pdf?.status === "found" ? pdf.path : undefined;
-  // One resume per job: the LaTeX version once it exists (its PDF and its code are the
-  // same document). The HTML-made PDF is only the first draft, shown until then.
-  const pdfPath = texPdf ?? htmlPdf;
   const postUrl = a.applyLink || a.url;
   const haveloc = !!postUrl && isHaveloc(postUrl);
   // Haveloc pages need the sign-in kept in the Haveloc window; others open in the browser.
@@ -76,10 +79,10 @@ export default function Job({ n }: { n: string }) {
 
   const setStatus = async (status: string, note?: string) => {
     try {
-      await call(person, "status", { method: "POST", body: { n: a.n, status, expectStatus: a.status, ...(note ? { note } : {}) } });
+      const saved = await call<{ later?: boolean }>(person, "status", { method: "POST", body: { n: a.n, status, expectStatus: a.status, ...(note ? { note } : {}) } });
       const was = a.status;
       await refresh();
-      notify({ type: "ok", title: `${a.company}: ${statusLabel(status)}`, desc: "Saved to your tracker.",
+      notify({ type: "ok", title: `${a.company}: ${statusLabel(status)}`, desc: saved?.later ? "Saved on this phone. Your computer gets it when it's connected." : "Saved to your tracker.",
         actions: [{ label: "Undo", run: async () => { await call(person, "status", { method: "POST", body: { n: a.n, status: was, expectStatus: status, undo: true } }).catch((e) => fail("Could not undo", String(e.message))); refresh(); } }] });
       return true;
     } catch (e) {
@@ -101,7 +104,7 @@ export default function Job({ n }: { n: string }) {
         return r;
       },
       done: (r) => ({ title: `${texName}.pdf is ready`, desc: `Built from your tailored resume and compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`,
-        actions: [{ label: "Open", primary: true, run: () => r.pdf && openPdf(r.pdf) }, { label: "Edit", run: () => go({ name: "editor", file: texName }) }] }),
+        actions: [{ label: "Open", primary: true, run: () => r.pdf && openPdf(r.pdf) }, ...(isPhone ? [] : [{ label: "Edit", run: () => go({ name: "editor", file: texName }) }])] }),
     }).finally(() => { setTexBusy(false); load(); });
   };
 
@@ -155,13 +158,14 @@ export default function Job({ n }: { n: string }) {
           {tab === "resume" && (pdfPath ? (<>
             <div className="row between" style={{ marginBottom: 10 }}>
               {texPdf ? (
-                <div className="seg"><button className="on">PDF</button><button onClick={() => go({ name: "editor", file: texName })}>LaTeX code</button></div>
+                <div className="seg pc-only"><button className="on">PDF</button><button onClick={() => go({ name: "editor", file: texName })}>LaTeX code</button></div>
               ) : (
                 <span className="small">First draft. Make the LaTeX version to edit it as code; it then replaces this one.</span>
               )}
               <span className="small">{texPdf ? `${texName}.pdf` : ""}</span>
             </div>
-            <div style={{ height: 760 }}><Suspense fallback={<div className="sk" style={{ height: "100%" }} />}><PdfView key={pdfPath} src={convertFileSrc(pdfPath)} stamp={stamp} selectable /></Suspense></div>
+            {pdfSrc === "" ? <p className="hint">This resume isn't on your phone yet. Connect to your computer to see it.</p>
+              : <div className="job-pdf"><Suspense fallback={<div className="sk" style={{ height: "100%" }} />}>{pdfSrc ? <PdfView key={pdfPath} src={pdfSrc} stamp={stamp} selectable /> : <div className="sk" style={{ height: "100%" }} />}</Suspense></div>}
           </>) : (
             <div className="empty-state"><div className="badge b-brand"><Icon name="doc" size="lg" /></div><h2>No tailored resume yet</h2><p>Job Desk can rewrite your resume for this job, using only what is already in your resume, and save it as a PDF.</p>
               <button className="btn primary" style={{ marginTop: 8 }} disabled={!rn || runs.length > 0} onClick={makeResume}><Icon name="zap" size="sm" />Make tailored resume</button></div>
@@ -174,9 +178,9 @@ export default function Job({ n }: { n: string }) {
             {runs.map((r) => (
               <div key={r.id} className="run-row"><Icon name="loader" className="spin" /><div style={{ flex: 1, minWidth: 0 }}><b>Working</b><div className="small">{r.step}</div></div><button className="btn ghost" onClick={() => r.cancel?.()}>Stop</button></div>
             ))}
-            {isActive(ap) && <button className="btn primary full" onClick={() => go({ name: "apply", n: a.n })}><Icon name="send" size="sm" />Continue applying</button>}
+            {isActive(ap) && !isPhone && <button className="btn primary full" onClick={() => go({ name: "apply", n: a.n })}><Icon name="send" size="sm" />Continue applying</button>}
             {a.status === "Evaluated" && !isActive(ap) && <>
-              {!haveloc && <button className="btn primary full" disabled={!postUrl} onClick={() => (score != null && score < 4 ? (setNext("apply"), setDlg("lowfit")) : go({ name: "apply", n: a.n }))}><Icon name="send" size="sm" />Apply with Job Desk</button>}
+              {!haveloc && !isPhone && <button className="btn primary full" disabled={!postUrl} onClick={() => (score != null && score < 4 ? (setNext("apply"), setDlg("lowfit")) : go({ name: "apply", n: a.n }))}><Icon name="send" size="sm" />Apply with Job Desk</button>}
               <button className="btn full" onClick={() => (score != null && score < 4 ? (setNext("site"), setDlg("lowfit")) : (postUrl && openPosting(postUrl), setDlg("applied")))}><Icon name="ext" size="sm" />{haveloc ? "Apply on Haveloc" : "Apply on their site"}</button>
               <button className="btn full" onClick={() => setDlg("applied")}>I already applied</button>
             </>}
@@ -184,8 +188,8 @@ export default function Job({ n }: { n: string }) {
             <div className="section" style={{ marginTop: 6, paddingTop: 10 }} />
             {!pdfPath && <button className="btn full left" disabled={!rn || runs.length > 0} onClick={makeResume}><Icon name="zap" size="sm" />Make tailored resume</button>}
             {pdfPath && <button className="btn full left" onClick={() => openPdf(pdfPath)}><Icon name="doc" size="sm" />Open resume PDF</button>}
-            {pdfPath && <button className="btn full left" onClick={() => revealItemInDir(pdfPath)}><Icon name="folder" size="sm" />Show in folder</button>}
-            {texPdf && <button className="btn full left" onClick={() => go({ name: "editor", file: texName })}><Icon name="code" size="sm" />Open LaTeX code</button>}
+            {pdfPath && !isPhone && <button className="btn full left" onClick={() => revealItemInDir(pdfPath)}><Icon name="folder" size="sm" />Show in folder</button>}
+            {texPdf && !isPhone && <button className="btn full left" onClick={() => go({ name: "editor", file: texName })}><Icon name="code" size="sm" />Open LaTeX code</button>}
             {htmlPdf && !texPdf && <button className="btn full left" disabled={texBusy} onClick={() => makeLatex()}><Icon name="code" size="sm" />{texBusy ? "Making the LaTeX version…" : "Make LaTeX version"}</button>}
             <button className="btn full left" disabled={!rn} onClick={() => setDlg("cover")}><Icon name="pen" size="sm" />Write a cover letter</button>
             {postUrl && <button className="btn full left" onClick={() => openPosting(postUrl)}><Icon name="ext" size="sm" />Open the posting</button>}

@@ -5,6 +5,7 @@ import { call } from "../engine";
 import { Icon } from "../icons";
 import { Dialog } from "../ui/bits";
 import { fail } from "../ui/notify";
+import { isPhone } from "../os";
 
 export default function Tools() {
   const { go, person } = useApp();
@@ -15,14 +16,18 @@ export default function Tools() {
     try { setHealth(await call(person, "doctor")); } catch (e) { fail("Could not run the check", e); } finally { setChecking(false); }
   };
   const tools: [string, string, string, () => void][] = [
-    ["code", "Resume editor", "Edit any resume in LaTeX and compile it with pdfLaTeX.", () => go({ name: "editor" })],
-    ["shelf", "Resume shelf", "Your main resume and every version made for a job.", () => go({ name: "shelf" })],
+    // On a phone the shelf has a tab of its own, and the LaTeX editor stays on the computer.
+    ...(isPhone ? [] : [
+      ["code", "Resume editor", "Edit any resume in LaTeX and compile it with pdfLaTeX.", () => go({ name: "editor" })],
+      ["shelf", "Resume shelf", "Your main resume and every version made for a job.", () => go({ name: "shelf" })],
+    ] as [string, string, string, () => void][]),
     ["mic", "Interview prep", "Questions, stories and research for an upcoming interview.", () => go({ name: "prep" })],
     ["send", "Follow-ups", "Who to nudge, and when.", () => go({ name: "followups" })],
     ["chart", "Insights", "Your funnel and the skills to learn next.", () => go({ name: "insights" })],
     ["user", "My profile", "The resume every check and tailored resume is built from.", () => go({ name: "me" })],
     ["folder", "Open my files", "Reports, resumes, letters and photos, opened right here in Job Desk.", () => go({ name: "files" })],
     ["shield", "Health check", "Make sure everything Job Desk needs is set up.", check],
+    ...(isPhone ? [["gear", "Settings", "Your computer, the copy on this phone, and the look.", () => go({ name: "settings" })] as [string, string, string, () => void]] : []),
   ];
   return (
     <div className="page on">

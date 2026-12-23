@@ -6,7 +6,7 @@ import { openPdf } from "../ui/PdfReader";
 import { useApp, dataRootOf, hasPdf, resumeName, type Application } from "../state";
 import { call, latexNow, latex, type TexFile } from "../engine";
 import { cliId, task } from "../runs";
-import { joinPath, trashName } from "../os";
+import { isPhone, joinPath, trashName } from "../os";
 import { Icon } from "../icons";
 import { Dialog, Skeleton } from "../ui/bits";
 import { fail, notify } from "../ui/notify";
@@ -39,6 +39,8 @@ export default function Shelf() {
   }, [person]);
   useEffect(() => { load(); }, [load]);
 
+  // The LaTeX editor needs a big screen and a keyboard: it stays on the computer.
+  const openCode = isPhone ? undefined : (o: { file?: string; n?: string }) => go({ name: "editor", ...o });
   const main = tex.find((t) => t.name === personName);
   const byReport = useMemo(() => new Map(data.applications.map((a) => [/\[(\d+)\]/.exec(a.report)?.[1], a])), [data.applications]);
   // The main resume went to every job you applied to without a tailored one.
@@ -127,18 +129,18 @@ export default function Shelf() {
     <div className="page on">
       <div className="row between">
         <div><h1>Resume shelf</h1><p className="lead">Your main resume and every version made for a job.</p></div>
-        <button className="btn" onClick={() => revealItemInDir(out).catch(() => openPath(out))}><Icon name="folder" size="sm" />Open folder</button>
+        <button className="btn pc-only" onClick={() => revealItemInDir(out).catch(() => openPath(out))}><Icon name="folder" size="sm" />Open folder</button>
       </div>
       <div className="row between" style={{ marginBottom: 22 }}>
         <div className="seg"><button className={shelf === "cv" ? "on" : ""} onClick={() => setShelf("cv")}>Resumes</button><button className={shelf === "cover" ? "on" : ""} onClick={() => setShelf("cover")}>Cover letters</button></div>
-        <span className="hint">{main ? 1 : 0} main resume · {jobCards.length} made for jobs · stored on this computer</span>
+        <span className="hint">{main ? 1 : 0} main resume · {jobCards.length} made for jobs · stored on {isPhone ? "your" : "this"} computer</span>
       </div>
       {!docs ? <Skeleton rows={3} /> : (
         <div className="shelf-row"><div className="shelf">
           {shelf === "cv" && (
             <Sheet tab="Main" color="#1E5F74" title={`${personName}.pdf`} sub={main ? `Main resume · used for ${mainUses} ${mainUses === 1 ? "job" : "jobs"}` : "Not made yet"}
-              onClick={() => (main?.pdf ? openPdf(main.pdf) : main ? go({ name: "editor", file: personName }) : makeMain())}
-              extra={main ? <Views pdf={main.pdf} onCode={() => go({ name: "editor", file: personName })} title={`${personName}.pdf`} busy={deleting === "main"}
+              onClick={() => (main?.pdf ? openPdf(main.pdf) : main ? openCode?.({ file: personName }) : makeMain())}
+              extra={main ? <Views pdf={main.pdf} onCode={openCode && (() => openCode({ file: personName }))} title={`${personName}.pdf`} busy={deleting === "main"}
                 onDelete={() => setDoomed({ key: "main", title: `${personName}.pdf`, what: "main", files: [main.pdf, main.tex].filter((f): f is string => !!f), extras: [] })} /> : undefined} />
           )}
           {shelf === "cover" && list.map((d, i) => {
@@ -148,7 +150,7 @@ export default function Shelf() {
               onClick={() => openPdf(joinPath(out, d.filename))} />;
           })}
           {jobCards.map((c, i) => {
-            const code = c.texName ? () => go({ name: "editor", file: c.texName! }) : c.n ? () => go({ name: "editor", n: c.n! }) : undefined;
+            const code = openCode && (c.texName ? () => openCode({ file: c.texName }) : c.n ? () => openCode({ n: c.n }) : undefined);
             return <Sheet key={c.key} tab={c.tab} color={TONES[i % TONES.length]} title={c.title} sub={c.sub}
               onClick={() => (c.pdf ? openPdf(c.pdf) : code?.())}
               extra={<Views pdf={c.pdf} onCode={code} codeLabel={c.texName ? "LaTeX code" : "Make LaTeX version"} title={c.title} busy={deleting === c.key}

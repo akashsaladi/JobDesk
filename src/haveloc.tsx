@@ -8,6 +8,8 @@ import { latexNow, call } from "./engine";
 import { useApp, store } from "./state";
 import { Icon } from "./icons";
 import { notify, fail, ago } from "./ui/notify";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { isPhone } from "./os";
 
 export type HavelocPrefs = { on: boolean; auto: number; last?: number; added?: number; signedIn?: boolean };
 type Opened = { base: string; existed: boolean };
@@ -52,6 +54,8 @@ export const isHaveloc = (url: string) => {
 /** Show the Haveloc window, for signing in or to look at a job there. */
 export async function openHaveloc(person: string, url?: string) {
   try {
+    // The signed-in window is on the computer. A phone opens the page in its browser.
+    if (isPhone) return await openUrl(url ?? "https://haveloc.com");
     await invoke<Opened>("haveloc_open", { person, show: true, url: url ?? null });
   } catch (e) { fail("Could not open Haveloc", e); }
 }
