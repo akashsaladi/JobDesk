@@ -122,6 +122,7 @@ In **Find jobs**, star a posting to shortlist it. Select **Check all shortlisted
 | `npm run app` | Starts the app in development, with hot reload |
 | `npm run dev` | Starts only the web screens on http://localhost:1420 (no engine) |
 | `npm run build` | Type-checks and builds the screens into `dist/` |
+| `npm run check` | Checks the types, the engine and the screens, using a made-up person. Needs `npm run engine:deps` once, and Edge or Chrome. For one part: `npm run check -- engine` (or `types`, `screens`) |
 | `npm run engine:bundle` | Puts the engine and Node.js into `src-tauri/` for a release |
 | `npm run engine:status` | Shows which career-ops version is in the repo and how many newer upstream changes there are |
 | `npm run engine:update` | Brings in the newest career-ops changes (see [docs/ENGINE.md](docs/ENGINE.md)) |
@@ -165,8 +166,10 @@ JobDesk/
 ├── career-ops/            ← the career-ops engine, kept in step with upstream (git subtree)
 ├── src-tauri/             ← Rust shell: windows, engine processes, installer config
 ├── docs/ENGINE.md         ← how the engine is kept up to date
+├── tests/                 ← what `npm run check` runs
 ├── scripts/
 │   ├── bundle-engine.mjs  ← copies the engine and Node.js for a release
+│   ├── check.mjs          ← npm run check
 │   └── engine-update.mjs  ← engine:status and engine:update
 └── design/                ← brand kit and early mockups
 ```

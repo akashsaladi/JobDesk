@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "check": "node scripts/check.mjs",
     "tauri": "tauri",
     "app": "tauri dev",
     "release": "tauri build",
