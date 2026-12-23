@@ -85,6 +85,9 @@ struct Link {
     /// own: a phone that stops reading must never hold up the engine.
     queue: mpsc::SyncSender<String>,
     queued: Arc<AtomicUsize>,
+    /// Let go for being too far behind. Closing the connection can take the system a while
+    /// to notice when the phone reads nothing, so this counts from the first moment.
+    dropped: AtomicBool,
     /// The phone's own request ids, and the ids the engine knows them by.
     ids: Mutex<HashMap<u64, u64>>,
     /// People whose engine this phone has used.
@@ -107,15 +110,19 @@ impl Link {
                 }
             }
         });
-        Arc::new(Link { phone, tx, queue, queued, ids: Default::default(), people: Default::default() })
+        Arc::new(Link { phone, tx, queue, queued, dropped: AtomicBool::new(false), ids: Default::default(), people: Default::default() })
     }
 
     /// Send without waiting for the phone. One that is too far behind is disconnected.
     fn push(&self, v: &Value) {
+        if self.dropped.load(Ordering::SeqCst) {
+            return;
+        }
         let line = v.to_string();
         let n = line.len();
         if self.queued.fetch_add(n, Ordering::SeqCst) > MAX_QUEUE_BYTES || self.queue.try_send(line).is_err() {
             self.queued.fetch_sub(n, Ordering::SeqCst);
+            self.dropped.store(true, Ordering::SeqCst);
             self.tx.close();
         }
     }
@@ -178,7 +185,7 @@ impl<H: Host> Server<H> {
     }
 
     pub fn status(&self) -> Status {
-        let live: Vec<String> = lock(&self.links).values().map(|l| l.phone.clone()).collect();
+        let live: Vec<String> = lock(&self.links).values().filter(|l| !l.dropped.load(Ordering::SeqCst)).map(|l| l.phone.clone()).collect();
         let s = lock(&self.state);
         Status {
             on: s.saved.on,
@@ -525,7 +532,7 @@ impl<H: Host> Server<H> {
         let more = rest.split_once(',').is_some_and(|(status, r)| status.starts_with("\"status\"") && r.starts_with("\"event\""));
         let to = if more { lock(&self.routes).get(&id).copied() } else { lock(&self.routes).remove(&id) };
         if let Some((link, theirs)) = to {
-            let link = lock(&self.links).get(&link).cloned();
+            let link = lock(&self.links).get(&link).filter(|l| !l.dropped.load(Ordering::SeqCst)).cloned();
             if let Some(l) = link {
                 if !more {
                     lock(&l.ids).remove(&theirs);

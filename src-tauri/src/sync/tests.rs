@@ -190,11 +190,13 @@ fn a_phone_that_stops_reading_does_not_hold_up_the_engine() {
     r.wait("the request", || r.asked.lock().unwrap().len() == 1);
     let id = r.asked.lock().unwrap()[0].1["id"].as_u64().unwrap();
     let text = "x".repeat(100_000);
-    let t = Instant::now();
+    let mut longest = Duration::ZERO;
     for _ in 0..3000 {
+        let t = Instant::now();
         assert!(r.server.engine_line("asha", &format!(r#"{{"id":{id},"status":200,"event":{{"type":"text","text":"{text}"}}}}"#), 3));
+        longest = longest.max(t.elapsed());
     }
-    assert!(t.elapsed() < Duration::from_secs(8), "the engine waited {:?}", t.elapsed());
+    assert!(longest < Duration::from_secs(2), "the engine waited {longest:?} for one line");
     r.wait("it to be let go", || json_of(r.server.status())["phones"][0]["connected"] == false);
 }
 
