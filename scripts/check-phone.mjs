@@ -39,7 +39,7 @@ for (const [n, c, r] of JOBS) {
   file(`reports/00${n}-${c.toLowerCase()}-2026-01-0${n}.md`, `# Evaluation: ${c} - ${r}\n\n**Date:** 2026-01-0${n}\n**Archetype:** Analyst\n**Score:** 4.${n}/5\n**URL:** https://example.com/${c}\n\n---\n\n## Summary\n\nThe ${c} report reached this phone.\n`);
   const name = `Asha_Rao_${c}_${r.replace(/ /g, "_")}_Resume`;
   file(`output/latex/${name}.tex`, "\\documentclass{article}\\begin{document}Asha\\end{document}\n");
-  file(`output/latex/${name}.pdf`, pdf(`Resume for ${c}`));
+  file(`output/${name}.pdf`, pdf(`Resume for ${c}`));
 }
 const tracker = path.join(asha, "data", "applications.md");
 const statusOf = (company) => fs.readFileSync(tracker, "utf8").split("\n").find((l) => l.includes(`| ${company} |`)).split("|")[6].trim();
@@ -72,22 +72,55 @@ const closeDesk = async () => { await wd("DELETE", `/session/${session}`).catch(
 
 /* ===== The phone, through its screen ===== */
 const adb = (...a) => execFileSync(ADB, a, { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
-const plain = (s) => s.replace(/&#(\d+);/g, (_, c) => String.fromCodePoint(c)).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-function nodes() {
+/** What the app's page says, read through the phone's web inspector (open on test phones only). */
+let page = null, top = 0, asked = 0;
+async function inspect() {
+  const pid = adb("shell", `pidof ${ID}`).trim();
+  const port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).trim();
+  const t = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === "page");
+  const ws = new WebSocket(t.webSocketDebuggerUrl.replace(/\/\/[^/]+/, `//127.0.0.1:${port}`));
+  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("The web inspector did not answer")); });
+  const wait = new Map();
+  ws.onmessage = (m) => { const r = JSON.parse(m.data); wait.get(r.id)?.(r); wait.delete(r.id); };
+  ws.onclose = () => { if (page?.ws === ws) page = null; for (const f of wait.values()) f({ error: { message: "The app closed" } }); };
+  page = { ws, send: (method, params) => new Promise((f) => { const id = ++asked; wait.set(id, f); ws.send(JSON.stringify({ id, method, params })); }) };
   adb("shell", "uiautomator dump /sdcard/ui.xml");
-  return [...adb("shell", "cat /sdcard/ui.xml").matchAll(/<node [^>]*>/g)].map(([n]) => {
-    const g = (k) => plain(new RegExp(` ${k}="([^"]*)"`).exec(n)?.[1] ?? "");
-    const [x1, y1, x2, y2] = g("bounds").match(/\d+/g).map(Number);
-    return { text: g("text") || g("content-desc"), cls: g("class"), x: (x1 + x2) / 2, y: (y1 + y2) / 2, area: (x2 - x1) * (y2 - y1) };
-  }).filter((n) => n.area > 0);
+  top = Number(/class="android\.webkit\.WebView"[^>]*bounds="\[\d+,(\d+)\]/.exec(adb("shell", "cat /sdcard/ui.xml"))[1]);
 }
+async function phoneJs(expression) {
+  if (!page) await inspect();
+  const r = await page.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  if (r.error || r.result.exceptionDetails) throw new Error(r.error?.message ?? r.result.exceptionDetails.exception?.description);
+  return r.result.result.value;
+}
+/** Everything with words on it, and whether a finger could touch it right now. */
+const nodes = () => phoneJs(`[...document.querySelectorAll("body *")].filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((e) => {
+  const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, hit = document.elementFromPoint(x, y);
+  return { text: (e.getAttribute("aria-label") || e.innerText || "").replace(/\\s+/g, " ").trim(), tag: e.localName, x: x * devicePixelRatio, y: y * devicePixelRatio, area: r.width * r.height, free: !!hit && (e.contains(hit) || hit.contains(e)) };
+}).filter((n) => n.area > 0 && (n.text || n.tag === "textarea"))`);
 let lastSeen = [];
-const see = (re, ms = 60_000) => until(`${re} on the phone`, () => { lastSeen = nodes(); return lastSeen.filter((n) => (re instanceof RegExp ? re.test(n.text) : n.cls === re)).sort((a, b) => a.area - b.area)[0]; }, ms);
-const tap = async (re, ms) => { const n = await see(re, ms); adb("shell", `input tap ${Math.round(n.x)} ${Math.round(n.y)}`); await sleep(500); };
+const find = async (what, free) => {
+  lastSeen = await nodes();
+  return lastSeen.filter((n) => (what instanceof RegExp ? what.test(n.text) : n.tag === what) && (n.free || !free)).sort((a, b) => a.area - b.area)[0];
+};
+const see = (what, ms = 60_000) => until(`${what} on the phone`, () => find(what), ms);
+/** A real touch, once the thing has stopped moving. */
+const tap = async (what, ms) => {
+  let was;
+  const n = await until(`${what} within reach on the phone`, async () => { const n = await find(what, true), still = n && was && n.x === was.x && n.y === was.y; was = n; return still && n; }, ms);
+  adb("shell", `input tap ${Math.round(n.x)} ${Math.round(n.y + top)}`);
+  await sleep(500);
+};
 const swipe = () => adb("shell", "input swipe 540 1700 540 900 250");
 /** Tap something that may be further down the page. */
-const reach = async (re) => { for (let i = 0; i < 8; i++) { if (nodes().some((n) => re.test(n.text))) return tap(re); swipe(); await sleep(400); } return tap(re, 5000); };
+const reach = async (what) => { for (let i = 0; i < 12 && !(await find(what, true)); i++) { swipe(); await sleep(600); } return tap(what, 5000); };
 const pic = (name) => fs.writeFileSync(path.join(shots, `phone-${name}.png`), execFileSync(ADB, ["exec-out", "screencap", "-p"], { maxBuffer: 64 << 20 }));
+/** A picture of the screen, on which nothing may stick out of the side. */
+const look = async (name) => {
+  pic(name);
+  const wide = await phoneJs("[document.documentElement, ...document.querySelectorAll('.page.on, .main')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => `${e.localName}.${e.className} ${e.scrollWidth} > ${e.clientWidth}`).join()");
+  assert.equal(wide, "", `${name} is wider than the phone`);
+};
 const back = async () => { adb("shell", "input keyevent 4"); await sleep(700); };
 const tab = (name) => tap(new RegExp(`^(\\d+ ?)?${name}$`));
 async function openJob(company) { await tab("Jobs"); await tap(new RegExp(`${company} ·`)); await see(new RegExp(`The ${company} report reached this phone`)); }
@@ -101,16 +134,26 @@ try {
     // The app under test has to be this version, not one that was lying around.
     assert.equal(await native("plugin:app|version"), JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8")).version);
   });
-  let code;
-  await step("the computer shows a code a camera can read", async () => {
-    await click("Settings");
-    await click("Use Job Desk on your phone");
+  const readCode = async (name) => {
     await click("Add a phone");
     await until("the QR code", () => js("return !!document.querySelector('svg.qr path')"));
-    await sleep(6000); // past the opening splash
-    await shot("code");
-    code = execFileSync("zbarimg", ["--quiet", "--raw", path.join(shots, "pair-code.png")], { encoding: "utf8" }).trim();
+    await sleep(1000);
+    await shot(name);
+    const code = execFileSync("zbarimg", ["--quiet", "--raw", path.join(shots, `pair-${name}.png`)], { encoding: "utf8" }).trim();
     assert.match(code, /^jobdesk:\/\/pair\?v=1&/);
+    return code;
+  };
+  await step("the computer shows a code a camera can read", async () => {
+    await sleep(5000); // past the opening splash
+    await click("Settings");
+    await click("Use Job Desk on your phone");
+    await readCode("code");
+    // The same code, large, for the phone's camera to look at.
+    const png = await js(`const qr = document.querySelector("svg.qr"), c = document.createElement("canvas"), g = c.getContext("2d");
+      c.width = c.height = 1024; g.fillStyle = "#fff"; g.fillRect(0, 0, 1024, 1024); g.fillStyle = "#000";
+      g.scale(1024 / qr.viewBox.baseVal.width, 1024 / qr.viewBox.baseVal.width);
+      g.fill(new Path2D(qr.querySelector("path").getAttribute("d"))); return c.toDataURL("image/png").split(",")[1];`);
+    fs.writeFileSync("/tmp/camera.png", Buffer.from(png, "base64"));
   });
   await step("the phone opens its camera and closes it again", async () => {
     adb("install", "-r", apk);
@@ -118,7 +161,7 @@ try {
     adb("shell", `am start -W -n ${ID}/.MainActivity`);
     await see(/^Connect to your computer$/, 120_000);
     await sleep(6000);
-    pic("1-pair");
+    await look("1-pair");
     await tap(/^Scan the code$/);
     await see(/^Point the camera/);
     await sleep(1500);
@@ -126,14 +169,12 @@ try {
     await tap(/^Cancel$/);
     await see(/^Connect to your computer$/);
   });
-  await step("the phone pairs", async () => {
-    await tap(/^Type the code instead$/);
-    await tap("android.widget.EditText");
-    adb("shell", `input text '${code}'`);
-    adb("shell", "input keyevent 111");
-    await reach(/^Connect$/);
+  await step("the phone scans the code and pairs", async () => {
+    await tap(/^Scan the code$/);
+    await sleep(2000);
+    pic("2-scan");
     await see(/^Good \w+, Asha$/, 90_000);
-    pic("3-home");
+    await look("3-home");
     const s = await native("phones_status");
     assert.equal(s.phones.length, 1);
     assert.equal(s.phones[0].connected, true);
@@ -146,10 +187,10 @@ try {
   });
   await step("the phone shows a report and the resume", async () => {
     await openJob("Acme");
-    pic("4-job");
+    await look("4-job");
     await tap(/^Tailored resume$/);
     await see(/Resume for Acme/);
-    pic("5-resume");
+    await look("5-resume");
   });
   await step("a status changed on the phone reaches the computer", async () => {
     await applied();
@@ -163,14 +204,21 @@ try {
     await until("Interview in the tracker", () => statusOf("Acme") === "Interview");
     await tab("Jobs");
     await see(/Interview(?!s)/);
-    pic("6-jobs");
+    await look("6-jobs");
   });
   await step("the phone keeps a copy", async () => {
     await tab("More");
-    pic("7-more");
+    await look("7-more");
     await reach(/^Settings$/);
     await see(/3 jobs, with their reports and resumes, saved/, 120_000);
-    pic("8-settings");
+    await look("8-settings");
+    adb("shell", "cmd uimode night yes");
+    await sleep(1500);
+    await look("8-settings-dark");
+    await tab("Home");
+    await sleep(1500);
+    await look("8-home-dark");
+    adb("shell", "cmd uimode night no");
   });
   await step("without the computer, a job never opened before still opens", async () => {
     await closeDesk();
@@ -178,7 +226,7 @@ try {
     await openJob("Globex");
     await tap(/^Tailored resume$/);
     await see(/Resume for Globex/);
-    pic("9-away");
+    await look("9-away");
   });
   await step("two statuses change without the computer", async () => {
     await applied();
@@ -186,7 +234,7 @@ try {
     await openJob("Initech");
     await applied();
     await see(/2 changes wait/);
-    pic("10-waiting");
+    await look("10-waiting");
     assert.equal(statusOf("Globex"), "Evaluated");
     // Meanwhile the same job changes on the computer.
     fs.writeFileSync(tracker, fs.readFileSync(tracker, "utf8").replace(/(\| Initech \|.*?\| )Evaluated/, "$1Rejected"));
@@ -194,6 +242,7 @@ try {
   });
   await step("they still wait after the phone app restarts", async () => {
     adb("shell", `am force-stop ${ID}`);
+    page = null;
     adb("shell", `am start -W -n ${ID}/.MainActivity`);
     await see(/2 changes wait/, 90_000);
   });
@@ -204,7 +253,7 @@ try {
     assert.equal(statusOf("Initech"), "Rejected");
     await tap(/^Decide$/);
     await see(/changed in two places/);
-    pic("11-clash");
+    await look("11-clash");
     await tap(/^Use Applied$/);
     await until("Initech saved", () => statusOf("Initech") === "Applied");
   });
@@ -220,14 +269,27 @@ try {
     await see(/^Connect to your computer$/, 90_000);
     assert.equal((await native("phones_status")).phones.length, 0);
   });
+  await step("the phone pairs again with the code typed in", async () => {
+    await click("Settings");
+    const code = await readCode("code-2");
+    await tap(/^Type the code instead$/);
+    await tap("textarea");
+    adb("shell", `input text '${code}'`);
+    await until("the whole code in the box", async () => (await phoneJs("document.querySelector('textarea').value")) === code);
+    adb("shell", "input keyevent 111");
+    await reach(/^Connect$/);
+    await see(/^Good \w+, Asha$/, 90_000);
+    assert.equal((await native("phones_status")).phones.length, 1);
+  });
   console.log("The phone and the computer work together.");
 } catch (e) {
-  console.error(`\nFAILED: ${e.stack}\n\nOn the phone: ${lastSeen.map((n) => n.text).filter(Boolean).join(" | ")}`);
+  console.error(`\nFAILED: ${e.stack}\n\nOn the phone: ${[...new Set(lastSeen.map((n) => n.text))].filter((x) => x.length < 90).join(" | ")}`);
   try { pic("failed"); } catch { /* no phone */ }
   try { await shot("failed"); console.error(`On the computer: ${await js("return document.body.innerText.slice(0, 1500)")}`); } catch { /* closed */ }
   process.exitCode = 1;
 } finally {
   try { fs.writeFileSync(path.join(shots, "phone-log.txt"), adb("logcat", "-d")); } catch { /* no phone */ }
+  page?.ws.close();
   await closeDesk();
   driver.kill();
 }

@@ -9,9 +9,14 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 (yes || true) | "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null
 echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 --force >/dev/null
-"$ANDROID_HOME/emulator/emulator" -help-camera-back || true
+# The camera looks into a virtual room with this picture right in front of it. The test
+# puts the pairing code there.
+cp src-tauri/icons/icon.png /tmp/camera.png
+room="$ANDROID_HOME/emulator/resources"
+ln -sf /tmp/camera.png "$room/code.png"
+printf 'poster wall\nsize 0.6 0.6\nposition 0 0 -1.2\nrotation 0 0 0\ndefault code.png\n' > "$room/Toren1BD.posters"
 nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
-  -gpu swiftshader_indirect -camera-back emulated -memory 3072 >/tmp/emulator.log 2>&1 &
+  -gpu swiftshader_indirect -camera-back environment -memory 3072 >/tmp/emulator.log 2>&1 &
 adb="$ANDROID_HOME/platform-tools/adb"
 timeout 300 "$adb" wait-for-device || { tail -30 /tmp/emulator.log; exit 1; }
 timeout 300 bash -c "until [ \"\$($adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 2; done"
