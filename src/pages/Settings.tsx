@@ -6,14 +6,20 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Icon } from "../icons";
 import { call } from "../engine";
 import { useApp, store } from "../state";
-import { latexApp, latexUrl } from "../os";
+import { isPhone, latexApp, latexUrl } from "../os";
 import { Appearance, REPO } from "../App";
 import { notify, fail } from "../ui/notify";
 import { HavelocAdvanced } from "../haveloc";
+import { PhoneCard } from "../ui/PhoneCard";
+import { PhoneSettings } from "./Phone";
 
 type Cli = { id: string; name: string; installed: boolean; path?: string };
 
 export default function Settings() {
+  return isPhone ? <PhoneSettings /> : <ComputerSettings />;
+}
+
+function ComputerSettings() {
   const { root, setRoot, person } = useApp();
   const [clis, setClis] = useState<Cli[] | null>(null);
   const [cli, setCli] = useState<string>(() => store.get("cli", "claude"));
@@ -69,6 +75,8 @@ export default function Settings() {
         <h2>Engine</h2>
         <div className="setting"><div><b>career-ops folder</b><span className="small" style={{ overflowWrap: "anywhere" }}>{root}{engineVer ? ` · version ${engineVer}` : ""}</span></div><button className="btn" onClick={changeRoot}>Change</button></div>
       </div>
+
+      <PhoneCard />
 
       <HavelocAdvanced />
 

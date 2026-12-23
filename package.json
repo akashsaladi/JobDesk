@@ -1,7 +1,7 @@
 {
   "name": "job-desk",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Job Desk: a fast desktop app for a careful job search, built on the career-ops engine.",
   "scripts": {
@@ -23,6 +23,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
     "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-barcode-scanner": "^2.5.3",
     "@tauri-apps/plugin-dialog": "^2",
     "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-shell": "^2",
@@ -30,6 +31,7 @@
     "mammoth": "^1.13.1",
     "marked": "^16.4.2",
     "pdfjs-dist": "^6.5.438",
+    "qrcode-generator": "^2.0.4",
     "react": "^19",
     "react-dom": "^19"
   },
