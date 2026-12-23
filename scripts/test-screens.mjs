@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Opens the real screens in a hidden Chrome or Edge, with a pretend engine and a made-up
-// person, and checks finding jobs and the AI account the way someone would use them.
+// person, and checks finding jobs, the AI account and resumes the way someone would use them.
 //   node scripts/test-screens.mjs [only the cases whose name has this text]
+//   node scripts/test-screens.mjs --shots <folder> [desk-light]   pictures of the resume screens instead
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -9,20 +10,25 @@ import os from "node:os";
 import path from "node:path";
 import { createServer } from "vite";
 
-const only = process.argv[2] ?? "";
+const args = process.argv.slice(2);
+const shots = args.includes("--shots") ? args.splice(args.indexOf("--shots"), 2)[1] ?? "shots" : null;
+const only = args[0] ?? "";
 const BROWSER = [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find((p) => p && fs.existsSync(p));
 assert.ok(BROWSER, "Chrome or Edge is needed for this test (or set CHROME_PATH)");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Nothing here may wait for ever: a lost answer would leave a hidden browser running. */
+const within = (ms, what, p) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(`${what} took more than ${ms / 1000} s`)), ms); })]).finally(() => clearTimeout(t)); };
 
 /* ===== The pretend engine. Runs inside the page, before the app does. ===== */
-function pretend(due) {
+function pretend({ due, dark, latex = true, resumes: own } = {}) {
   if (location.protocol !== "http:") return;
   const set = (k, v) => localStorage.setItem(`jd.${k}`, JSON.stringify(v));
   const job = (n) => ({ url: `https://example.com/${n}`, company: `Firm ${n}`, role: "Analyst", done: false });
   const t = (window.t = { calls: [], scans: [], inbox: [job(1)], account: { signedIn: true, email: "asha@example.com", plan: "max" } });
   t.job = job;
   localStorage.clear();
+  if (dark != null) { set("appearance", dark ? "dark" : "light"); localStorage.setItem("jd.appearance.raw", dark ? "dark" : "light"); }
   set("root", "/r"); set("person", "asha"); set("people", [{ id: "asha", name: "Asha Rao", ready: true }]);
   t.due = () => set("scanSchedule./r.asha", { hours: 1, next: 1 });
   if (due) t.due();
@@ -32,6 +38,78 @@ function pretend(due) {
 
   const words = { positive: ["Saved Title"], negative: [], allow: [], block: [], blockHard: [], alwaysAllow: [], sinceDays: 7, ats: ["lever"], limitPerAts: 5 };
   const follow = { mapOn: false, file: "", missing: false, companies: [{ index: 0, name: "Acme", url: "https://acme.test", provider: "", on: true }], boards: [], india: {} };
+
+  /* ----- Resumes: the same rules and answers as the engine ----- */
+  const out = "/r/people/asha/output";
+  const file = (name, type, o = {}) => ({ name, type, template: type === "LaTeX" ? "one-page" : null, pdf: `${out}/${name}.pdf`, tex: type === "LaTeX" ? `${out}/latex/${name}.tex` : null, html: type === "LaTeX" ? null : `${out}/${name}.html`, mtime: 1, same: name, reports: [], ...o });
+  const row = (n, company, role, status, score = 4.3) => ({ n, company, role, status, date: `2026-03-0${n}`, score: `${score}/5`, pdf: "", report: `[00${n}](reports/00${n}-${company.toLowerCase()}.md)`, notes: "", url: `https://example.com/jobs/${n}`, location: "Pune" });
+  const ACME = "Asha_Rao_Acme_Backend_Engineer_Resume", INITECH = "Asha_Rao_Initech_Data_Engineer_Resume";
+  t.apps = own ? [
+    row("1", "Acme", "Backend Engineer", "Applied"), row("2", "Globex", "Platform Engineer", "Interview", 4.1), row("3", "Initech", "Data Engineer", "Evaluated"),
+    row("4", "Hooli", "Product Engineer", "Evaluated", 4.6), row("5", "Umbrella", "Data Analyst", "Evaluated", 4), row("6", "Stark", "Analyst", "Applied"), row("7", "Wayne", "Analyst", "Applied"),
+  ] : [];
+  t.items = own ? [
+    file("Asha Rao", "LaTeX", { mtime: 9 }), file(ACME, "LaTeX", { mtime: 8, reports: ["1", "2"] }),
+    file(INITECH, "Web page", { mtime: 7, template: "web-modern", reports: ["3"] }), file("cv-asha-rao-umbrella-2026-03-05", "Web page", { mtime: 5, reports: ["5"] }),
+  ] : [];
+  t.uses = own ? {
+    1: { resume: ACME, sent: { resume: ACME, at: 1 }, content: true }, 2: { resume: ACME, sent: { resume: ACME, at: 2 } }, 3: { resume: INITECH, content: true },
+    6: { sent: { resume: "Asha Rao", at: 3 } }, 7: { sent: { resume: "Asha_Rao_Wayne_Analyst_Resume", at: 4 } },
+  } : {};
+  const T = (id, name, type, about) => ({ id, name, type, about, own: false });
+  t.templates = { default: "one-page", latex, templates: [
+    T("one-page", "One page", "LaTeX", "Everything on a single page, with thin lines between the sections."), T("classic", "Classic", "LaTeX", "The LaTeX look Job Desk had before."),
+    T("web-standard", "Standard", "Web page", "Clean and simple, with a short summary."), T("web-modern", "Modern", "Web page", "A coloured name and tinted skills."),
+    T("web-compact", "Compact", "Web page", "Smaller text, for a long history."), T("web-executive", "Executive", "Web page", "Wide margins and a serif face."),
+  ] };
+  const plain = (n) => String(Number(n));
+  /** A resume is on disk now, in this template, for this job. */
+  t.lay = (asked, template, report) => {
+    // One in the archive is never replaced: the new one gets the next free name.
+    let name = asked;
+    for (let n = 2; t.items.some((i) => i.name === asked && i.archived) && (name === asked || t.items.some((i) => i.name === name)); n++) name = `${asked}_${n}`;
+    const type = t.templates.templates.find((x) => x.id === template)?.type ?? "LaTeX";
+    t.items = [file(name, type, { template, mtime: 10 + t.calls.length, same: `${name} ${template}`, reports: report ? [plain(report)] : [] }), ...t.items.filter((i) => i.name !== name)];
+    if (report) t.uses[plain(report)] = { ...t.uses[plain(report)], resume: name, content: true };
+    return { ok: true, name, pdf: `${out}/${name}.pdf`, ms: 1200, log: "", errors: [], type, template, ...(type === "LaTeX" ? { tex: "\\documentclass{article}" } : {}) };
+  };
+  /** End a resume run: with the resume, or `error`, with the words kept or not. */
+  t.runs = [];
+  t.endRun = ({ error, kept } = {}) => {
+    const m = t.runs.shift(), say2 = (event) => say({ id: m.id, status: 200, event });
+    if (error) { if (kept) t.uses[plain(m.body.input)] = { ...t.uses[plain(m.body.input)], content: true }; say2({ type: "error", msg: error }); }
+    else t.lay(m.body.name, m.body.template, m.body.input);
+    say2({ type: "done" }); say({ id: m.id, status: 200, end: true });
+  };
+  const resumes = (m, a, ok) => {
+    const use = (n) => (t.uses[plain(n)] ??= {});
+    if (a.action === "resumes") return ok({ items: t.items, jobs: t.uses }), true;
+    if (a.action === "resume-templates") return ok(t.templates), true;
+    if (a.action === "resume-default") return ok(t.templates = { ...t.templates, default: a.template }), true;
+    if (a.action === "resume-use") { use(a.report).resume = a.resume; t.items.find((i) => i.name === a.resume).reports.push(plain(a.report)); return ok({ ok: true }), true; }
+    if (a.action === "resume-archive") {
+      if (a.resumes.some((n) => n === "Asha Rao" || !t.items.some((i) => i.name === n))) return say({ id: m.id, error: "That resume can't be archived." }), true;
+      t.items = t.items.map((i) => (a.resumes.includes(i.name) ? { ...i, archived: a.archived } : i));
+      return ok({ ok: true }), true;
+    }
+    if (a.action === "resume-copy") {
+      const from = t.items.find((i) => i.name === a.from), copy = { ...file(a.name, "LaTeX"), template: from.template, same: from.same, reports: [plain(a.report)], mtime: 20 };
+      t.items = [copy, ...t.items]; use(a.report).resume = a.name;
+      return ok({ name: a.name, pdf: copy.pdf, tex: copy.tex }), true;
+    }
+    if (a.action === "tailored" || (a.action === "write" && a.source.kind === "cv")) {
+      say({ id: m.id, status: 200, event: { type: "status", label: "Building the page…" } });
+      return ok(t.lay(a.name, a.template ?? t.templates.default, a.action === "tailored" ? a.report : null)), true;
+    }
+    if (a.action === "read") return ok({ name: a.name, content: t.items.find((i) => i.name === a.name)?.tex ? "\\documentclass{article}\n\\begin{document}\nAsha\n\\end{document}\n" : null, pdf: `${out}/${a.name}.pdf` }), true;
+    if (a.action === "trash") {
+      for (const n of a.sent?.reports ?? []) use(n).sent ??= { resume: a.sent.resume, at: 5 };
+      t.items = t.items.filter((i) => !a.paths.includes(i.pdf));
+      return ok({ trashed: a.paths, failed: [] }), true;
+    }
+    return false;
+  };
+
   const callbacks = new Map();
   let nextId = 1, heard = 0;
   const say = (m) => callbacks.get(heard)?.({ event: "engine", id: 0, payload: { person: "asha", gen: 1, line: JSON.stringify(m) } });
@@ -41,7 +119,12 @@ function pretend(due) {
     const ok = (json) => setTimeout(() => say({ id: m.id, status: 200, json }), 5);
     const a = m.latex;
     if (m.cancel) { const s = t.scans.find((x) => x.id === m.id); if (s) t.finish(s, { stopped: true }); return; }
-    if (m.route === "pipeline") return ok({ applications: [], inbox: t.inbox });
+    if (m.route === "pipeline") return ok({ applications: t.apps, inbox: t.inbox });
+    if (m.route === "documents") return ok([]);
+    if (m.route === "status" && m.body) { Object.assign(t.apps.find((x) => x.n === m.body.n), { status: m.body.status }); return ok({ ok: true }); }
+    if (m.route === "run") { say({ id: m.id, status: 200, event: { type: "status", label: "Reading the job…" } }); return t.runs.push(m); }
+    if (m.lib) return ok(m.fn === "readReport" && m.lib === "career-ops" ? { content: "x" } : m.lib === "report-header" ? { title: "Fit", fields: [], body: "## Summary\n\nA good match for the role." } : []);
+    if (a && resumes(m, a, ok)) return;
     if (m.route === "clis") return ok({ clis: [{ id: "claude", name: "Claude Code", installed: true }, { id: "codex", name: "Codex", installed: true }, { id: "kimi", name: "Kimi", installed: true }] });
     if (m.route === "explore") return setTimeout(() => { say({ id: m.id, status: 200, event: { kind: "done", offers: [] } }); say({ id: m.id, status: 200, end: true }); }, 20);
     if (a?.action === "find-search") return ok({ filters: words, seededFrom: [] });
@@ -53,6 +136,8 @@ function pretend(due) {
       t.scans.push({ id: m.id, since: a.since });
       return setTimeout(() => { say({ id: m.id, status: 200, event: { kind: "start", total: 10 } }); say({ id: m.id, status: 200, event: { kind: "progress", done: 3, total: 10 } }); }, 5);
     }
+    if (a?.action === "tracker" && a.op === "closing") return ok({ today: "2026-12-23", closingSoon: [], overdue: [] });
+    if (a?.action === "tracker" && a.op === "stale") return ok({ metadata: { days: a.days, candidates: 0, closed: 0, noteTag: "" }, candidates: [], skipped: [] });
     // Anything else: nothing there yet.
     ok({ scores: {}, roles: 0, error: null, items: [], jobs: [], files: [] });
   };
@@ -61,38 +146,69 @@ function pretend(due) {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
     transformCallback: (f) => { callbacks.set(nextId, f); return nextId++; },
     unregisterCallback: (id) => callbacks.delete(id),
-    convertFileSrc: (p) => p,
+    convertFileSrc: (p) => `/pretend.pdf?${encodeURIComponent(p)}`,
     invoke: async (cmd, args) => {
       if (cmd === "plugin:event|listen") { if (args.event === "engine") heard = args.handler; return 1; }
       if (cmd === "engine_send") { const m = JSON.parse(args.line); t.calls.push(m); answer(m); return 1; }
       if (cmd === "list_people") return [{ id: "asha", name: "Asha Rao", ready: true }];
       if (cmd === "check_root") return true;
-      if (cmd === "find_tools") return { claude: "/bin/claude" };
+      if (cmd === "find_tools") return { claude: "/bin/claude", pdflatex: latex ? "/bin/pdflatex" : null };
       if (cmd === "ai_account") { t.asked = args.cli; return args.cli === "kimi" ? null : t.account; }
       if (cmd === "open_setup_terminal") { t.opened = args.kind; return null; }
       if (cmd === "plugin:app|version") return "0.0.0";
+      // On a phone: paired, with its computer there.
+      if (cmd === "phone_status") return { paired: true, connected: true, name: "Asha's PC", root: "/r", seen: 1 };
+      if (cmd === "phone_connect") return true;
+      if (cmd === "phone_file") return args.path;
       return null;
     },
   };
 }
 
 /* ===== The browser ===== */
-const vite = await createServer({ logLevel: "error", server: { port: 0, strictPort: false, hmr: false } });
+/** A one-page resume, for the places that show a PDF. */
+function samplePdf() {
+  const text = (x, y, size, t, bold) => `BT /${bold ? "F2" : "F1"} ${size} Tf ${x} ${y} Td (${t}) Tj ET`;
+  const section = (y, t, lines) => [text(56, y, 12, t, true), `0.6 w 56 ${y - 5} m 556 ${y - 5} l S`, ...lines.map((l, i) => text(64, y - 22 - i * 15, 9.5, l))];
+  const body = [text(258, 740, 20, "Asha Rao", true), text(196, 722, 9.5, "Pune  |  asha@example.com  |  github.com/asha-example"),
+    ...section(690, "Education", ["B.Tech in Computer Science, Example Institute of Technology, 2022 to 2026"]),
+    ...section(640, "Experience", ["Software Intern, Example Labs", "Built a reporting service in Python that the support team uses each day.", "Moved nightly jobs to a queue, so a slow one no longer holds up the rest."]),
+    ...section(560, "Projects", ["Route planner: finds bus routes with fewer changes.", "Seed library: a catalogue of local seeds, with search."]),
+    ...section(494, "Technical Skills", ["Languages: Python, TypeScript, SQL", "Tools: PostgreSQL, Docker, Git"])].join("\n");
+  const parts = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>", `<< /Length ${body.length} >>\nstream\n${body}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>"];
+  let out = "%PDF-1.4\n";
+  const at = parts.map((p, i) => { const o = out.length; out += `${i + 1} 0 obj\n${p}\nendobj\n`; return o; });
+  return `${out}xref\n0 ${parts.length + 1}\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${parts.length + 1} /Root 1 0 R >>\nstartxref\n${out.length}\n%%EOF\n`;
+}
+const servePdf = { name: "pretend-pdf", configureServer: (s) => { s.middlewares.use("/pretend.pdf", (_q, r) => { r.setHeader("Content-Type", "application/pdf"); r.end(samplePdf()); }); } };
+const vite = await createServer({ logLevel: "error", plugins: [servePdf], server: { port: 0, strictPort: false, hmr: false } });
 await vite.listen();
 const url = `http://localhost:${vite.httpServer.address().port}/`;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "job desk screens-"));
 const chrome = spawn(BROWSER, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--disable-gpu", "--window-size=1300,900", ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
-const devtools = await new Promise((resolve, reject) => {
+const stopChrome = () => { chrome.removeAllListeners("exit"); chrome.kill(); };
+for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => { stopChrome(); process.exit(1); });
+const devtools = await within(60_000, "Starting the browser", new Promise((resolve, reject) => {
   let s = "";
   chrome.stderr.on("data", (d) => { const m = /DevTools listening on (ws:\S+)/.exec(s += d); if (m) resolve(m[1]); });
   chrome.on("exit", () => reject(new Error(`The browser closed.\n${s}`)));
-});
+})).catch((e) => { stopChrome(); throw e; });
 
-async function open(due) {
+const PHONE = "Mozilla/5.0 (Linux; Android 15; Pixel 8 Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/140.0.0.0 Mobile Safari/537.36";
+// The tabs that are open, and what was asked last, to name a wait that went on too long.
+const tabs = new Set();
+let last = "";
+/** Asks the browser and not the tab: a tab that is closing doesn't always get to answer. */
+const closeTab = async (id) => { tabs.delete(id); await fetch(`http://${new URL(devtools).host}/json/close/${id}`, { signal: AbortSignal.timeout(5000) }).catch(() => {}); };
+/** The app in a new tab, opened at `start`. `o` is for pretend(); `phone` shows the phone's app. */
+async function open(due, { start = "Find jobs", phone, ...o } = {}) {
   const { host } = new URL(devtools);
-  const tab = await (await fetch(`http://${host}/json/new?about:blank`, { method: "PUT" })).json();
+  const tab = await (await fetch(`http://${host}/json/new?about:blank`, { method: "PUT", signal: AbortSignal.timeout(20_000) })).json();
+  tabs.add(tab.id);
   const ws = new WebSocket(tab.webSocketDebuggerUrl);
-  await new Promise((r) => { ws.onopen = r; });
+  await within(20_000, "Opening a tab", new Promise((r, no) => { ws.onopen = r; ws.onerror = () => no(new Error("The tab could not be reached.")); }));
   const waiting = new Map();
   const errors = [];
   let id = 0;
@@ -101,19 +217,26 @@ async function open(due) {
     if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     waiting.get(m.id)?.(m); waiting.delete(m.id);
   };
-  const cdp = (method, params = {}) => new Promise((r) => { waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  const gone = new Promise((_, no) => { ws.onclose = () => no(new Error("The tab closed.")); });
+  gone.catch(() => {});
+  const cdp = (method, params = {}) => within(45_000, `The browser's answer to ${method}`, Promise.race([gone, new Promise((r) => { waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); })]));
   const js = async (f, ...args) => {
     const { result } = await cdp("Runtime.evaluate", { expression: `(${f})(...${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true });
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     return result.result.value;
   };
   const until = async (what, f, ...args) => {
-    for (const end = Date.now() + 15_000; Date.now() < end; await sleep(40)) if (await js(f, ...args).catch(() => false)) return;
-    throw new Error(`Never happened: ${what}. The screen says:\n${(await js(() => document.body.innerText)).slice(0, 1500)}\n${errors.join("\n").slice(0, 1500)}`);
+    last = what;
+    for (const end = Date.now() + 30_000; Date.now() < end; await sleep(40)) if (await js(f, ...args).catch(() => false)) return;
+    throw new Error(`Never happened: ${what}. The screen says:\n${(await js(() => document.body.innerText).catch((e) => e.message)).slice(0, 1500)}\n${errors.join("\n").slice(0, 1500)}`);
   };
   await cdp("Page.enable");
   await cdp("Runtime.enable");
-  await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(${pretend})(${due})` });
+  if (phone) {
+    await cdp("Emulation.setUserAgentOverride", { userAgent: PHONE });
+    await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  } else if (shots) await cdp("Emulation.setDeviceMetricsOverride", { width: 1300, height: 900, deviceScaleFactor: 1, mobile: false });
+  await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(${pretend})(${JSON.stringify({ due, ...o })})` });
   await cdp("Page.navigate", { url });
   const page = {
     js, until,
@@ -121,9 +244,22 @@ async function open(due) {
     says: (text) => until(`"${text}" on the screen`, (x) => document.body.innerText.includes(x), text),
     has: (text) => js((x) => document.body.innerText.includes(x), text),
     type: (label, text) => js((l, v) => { const e = [...document.querySelectorAll("[role=dialog] textarea")][l]; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(e, v); e.dispatchEvent(new Event("input", { bubbles: true })); }, label, text),
-    close: () => cdp("Page.close"),
+    /** A template or a resume in the dialog, by the words on it. */
+    choose: (text) => until(`"${text}" to choose`, (x) => { const l = [...document.querySelectorAll("[role=dialog] label")].find((e) => e.querySelector("input[type=radio]:not(:disabled)") && e.innerText.includes(x)); l?.click(); return !!l; }, text),
+    /** A button on a card of the shelf, by words on that card. */
+    onCard: (text, button) => until(`"${button}" on the card with "${text}"`, (x, b) => { const e = [...document.querySelectorAll(".shelf .doc")].find((d) => d.innerText.includes(x)); const hit = [...(e?.querySelectorAll("button") ?? [])].find((q) => q.textContent.trim() === b); hit?.click(); return !!hit; }, text, button),
+    /** What a card on the shelf says, by a word in it. */
+    card: (text) => js((x) => [...document.querySelectorAll(".shelf .doc")].filter((e) => e.innerText.includes(x)).map((e) => e.innerText.replace(/\s+/g, " ").trim()), text),
+    calls: (action) => js((x) => window.t.calls.filter((c) => c.latex?.action === x).map((c) => c.latex), action),
+    ran: () => js(() => window.t.calls.filter((c) => c.route === "run").map((c) => c.body)),
+    key: async (key, code) => { for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, ...(key === "Enter" && type === "keyDown" ? { text: "\r" } : {}) }); },
+    job: async (company) => { await page.click(phone ? "Jobs" : "My jobs"); await until(`${company} in the list`, (x) => { const b = [...document.querySelectorAll(".item.job")].find((e) => e.innerText.includes(x)); b?.click(); return !!b; }, `${company} ·`); await page.says("Tailored resume"); },
+    shot: async (name) => { await sleep(450); fs.writeFileSync(path.join(shots, `${name}.png`), Buffer.from((await cdp("Page.captureScreenshot", { format: "png" })).result.data, "base64")); },
+    close: () => closeTab(tab.id),
   };
-  await page.click("Find jobs");
+  // The opening picture covers the app for five seconds, and nothing under it takes the keyboard.
+  await until("the opening picture to go", () => { const s = document.getElementById("startup-splash"); s?.getAnimations().forEach((x) => x.finish()); return document.body && !s; });
+  await page.click(start);
   return page;
 }
 
@@ -138,7 +274,6 @@ const cases = {
     await p.click("Scan my companies");
     await p.says("Scanning the companies you follow");
     assert.equal(await p.has("already running"), false);
-    return p;
   },
   "scan: an old result isn't lost when a scheduled scan starts, and Retry takes over": async () => {
     const p = await open(false);
@@ -153,7 +288,6 @@ const cases = {
     await p.until("a scan of all dates", () => window.t.scans[0]?.since === 0);
     await p.says("3 of 10 done");
     assert.equal(await p.has("already running"), false);
-    return p;
   },
   "words: ones that weren't saved are still there on Edit search": async () => {
     const p = await open(false);
@@ -167,7 +301,6 @@ const cases = {
     await sleep(150);
     assert.equal(await p.js(() => document.querySelector("[role=dialog] textarea").value), "Only This Once");
     assert.equal(await p.js(() => window.t.calls.some((c) => c.route === "portals")), false, "nothing was saved");
-    return p;
   },
   "companies: the directory keeps its place when new jobs arrive": async () => {
     const p = await open(false);
@@ -185,7 +318,6 @@ const cases = {
     await sleep(500);
     assert.equal(await asked(), before, "the directory was read again");
     assert.deepEqual(await p.js(() => { const l = document.querySelector("[role=dialog] .co-list"); return [l?.dataset.same, l?.scrollTop === window.t.at && window.t.at > 0]; }), ["yes", true]);
-    return p;
   },
   "account: Settings says who is signed in to the AI": async () => {
     const p = await open(false);
@@ -207,23 +339,373 @@ const cases = {
     await pick("kimi");
     await p.says("can't see which account");
     assert.equal(await p.has("other@example.com"), false, "the last assistant's account is gone");
-    return p;
+  },
+  "resume: making one asks for the template, and the run gets it with the name": async () => {
+    const p = await open(false, { resumes: true });
+    await p.job("Hooli");
+    await p.click("Make tailored resume");
+    await p.says("Make a resume for Hooli");
+    await p.says("Make resume with One page");
+    const tiles = await p.js(() => [...document.querySelectorAll(".tpl-card")].map((e) => [e.querySelector("b").textContent, ...[...e.querySelectorAll(".tpl-type")].map((x) => x.textContent), ...(e.querySelector("input").checked ? ["chosen"] : [])]));
+    assert.deepEqual(tiles[0], ["One page", "LaTeX", "Default", "chosen"]);
+    assert.deepEqual(tiles[3], ["Modern", "Web page"]);
+    assert.equal(tiles.length, 6);
+    assert.deepEqual(await p.ran(), [], "nothing runs before the answer");
+    await p.choose("Modern");
+    await p.js(() => [...document.querySelectorAll("[role=dialog] label")].find((e) => e.textContent.includes("Make this my default")).click());
+    await p.click("Make resume with Modern");
+    await p.until("the run", () => window.t.runs.length === 1);
+    const [run] = await p.ran();
+    assert.equal(run.kind, "pdf");
+    assert.equal(run.template, "web-modern");
+    assert.equal(run.name, "Asha_Rao_Hooli_Product_Engineer_Resume");
+    assert.deepEqual((await p.calls("resume-default")).map((c) => c.template), ["web-modern"]);
+    await p.js(() => window.t.endRun());
+    await p.says("Modern · Web page");
+    await sleep(300);
+    assert.deepEqual(await p.calls("tailored"), [], "it is made once, with no second step");
+    assert.equal(await p.has("Open LaTeX code"), false, "a web page resume has no code to open");
+  },
+  "resume: the template can be chosen with the keyboard": async () => {
+    const p = await open(false, { resumes: true });
+    await p.job("Hooli");
+    await p.click("Make tailored resume");
+    await p.until("the default to have the keyboard", () => document.activeElement?.value === "one-page");
+    await p.key("ArrowRight", 39);
+    await p.says("Make resume with Classic");
+    await p.key("Enter", 13);
+    await p.until("the run", () => window.t.runs[0]?.body.template === "classic");
+  },
+  "resume: filtering out a selection prevents using it by mistake": async () => {
+    const p = await open(false, { resumes: true });
+    await p.js(() => {
+      for (let n = 1; n <= 4; n++) window.t.items.push({ ...window.t.items[0], name: `Extra_${n}`, same: `extra-${n}`, reports: [] });
+    });
+    await p.job("Hooli");
+    await p.click("Make tailored resume");
+    await p.click("Use one I have");
+    await p.choose("Acme · Backend Engineer");
+    const search = (q) => p.js((value) => {
+      const field = document.querySelector(".tpl-find");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }, q);
+    await search("Platform Engineer");
+    await p.until("one matching shared resume", () => document.querySelectorAll(".tpl-mine .choice").length === 1 && !!document.querySelector(".tpl-mine input:checked"));
+    await search("none here");
+    await p.says("No resume matches");
+    assert.equal(await p.js(() => document.querySelector("[role=dialog] button[type=submit]").disabled), true);
+  },
+  "resume: one that is there can be used for another job, with no run": async () => {
+    const p = await open(false, { resumes: true });
+    await p.job("Hooli");
+    await p.click("Make tailored resume");
+    await p.click("Use one I have");
+    await p.says("Applied to Acme and Globex · used 2 times");
+    await p.says("Main resume");
+    await p.choose("Acme · Backend Engineer");
+    await p.click("Use this resume");
+    await p.says("also used for Acme and Globex");
+    assert.deepEqual(await p.calls("resume-use"), [{ action: "resume-use", report: "4", resume: "Asha_Rao_Acme_Backend_Engineer_Resume" }]);
+    assert.deepEqual(await p.ran(), []);
+    // Its code belongs to the other jobs too: ask first, and copy it for this one.
+    await p.click("Open LaTeX code");
+    await p.says("Acme and Globex use this resume too");
+    await p.click("Make a copy for Hooli");
+    await p.until("the copy in the editor", () => window.t.calls.some((c) => c.latex?.action === "read" && c.latex.name === "Asha_Rao_Hooli_Product_Engineer_Resume"));
+    assert.deepEqual(await p.calls("resume-copy"), [{ action: "resume-copy", report: "4", from: "Asha_Rao_Acme_Backend_Engineer_Resume", name: "Asha_Rao_Hooli_Product_Engineer_Resume" }]);
+  },
+  "resume: a new template lays the same words out, with no run": async () => {
+    const p = await open(false, { resumes: true });
+    await p.job("Initech");
+    await p.click("Tailored resume");
+    await p.says("Modern · Web page");
+    await p.click("Change template");
+    await p.says("No AI is used");
+    await p.choose("Classic");
+    await p.click("Change to Classic");
+    await p.says("Classic · LaTeX");
+    assert.deepEqual(await p.calls("tailored"), [{ action: "tailored", report: "003", name: "Asha_Rao_Initech_Data_Engineer_Resume", template: "classic" }]);
+    assert.deepEqual(await p.ran(), []);
+  },
+  "resume: one that was sent stays as it was when the job gets another look": async () => {
+    const p = await open(false, { resumes: true });
+    await p.job("Acme");
+    await p.click("Tailored resume");
+    await p.click("Change template");
+    await p.choose("Classic");
+    await p.click("Change to Classic");
+    await p.says("You applied with Acme");
+    assert.equal((await p.calls("tailored"))[0].name, "Asha_Rao_Acme_Backend_Engineer_Resume_2");
+    await p.click("Resume shelf");
+    await p.says("Applied to Acme and Globex · used 2 times");
+    await p.says("Made for Acme · not sent yet");
+  },
+  "resume: a run that failed after the words were written can be laid out without the AI": async () => {
+    const p = await open(false, { resumes: true });
+    await p.job("Hooli");
+    await p.click("Make tailored resume");
+    await p.click("Make resume with One page");
+    await p.until("the run", () => window.t.runs.length === 1);
+    await p.js(() => window.t.endRun({ error: "The PDF ran over its pages.", kept: true }));
+    await p.click("Tailored resume");
+    await p.says("The words are written");
+    await p.click("Lay it out without AI");
+    await p.says("One page · LaTeX");
+    assert.equal((await p.calls("tailored"))[0].template, "one-page");
+    assert.equal((await p.ran()).length, 1, "the AI was not asked twice");
+  },
+  "resume: an old web page draft can be made again": async () => {
+    const p = await open(false, { resumes: true });
+    await p.job("Umbrella");
+    await p.click("Tailored resume");
+    await p.says("early draft, made as a web page");
+    await p.click("Make it again");
+    await p.click("Make resume with One page");
+    await p.until("the run", () => window.t.runs[0]?.body.name === "Asha_Rao_Umbrella_Data_Analyst_Resume");
+    await p.js(() => window.t.endRun());
+    await p.click("Resume shelf");
+    await p.says("Made for Umbrella · not sent yet");
+    assert.equal((await p.card("Umbrella")).length, 1, "the draft it replaced has no card");
+  },
+  "resume: without LaTeX only the web page templates work, and it can be installed": async () => {
+    const p = await open(false, { resumes: true, latex: false });
+    await p.job("Hooli");
+    await p.click("Make tailored resume");
+    await p.says("One page needs");
+    const off = () => p.js(() => document.querySelector("[role=dialog] button[type=submit]").disabled);
+    assert.equal(await off(), true);
+    await p.click("Install ");
+    await p.until("the install window", () => window.t.opened === "install-latex");
+    await p.choose("Compact");
+    assert.equal(await off(), false);
+    assert.equal(await p.has("One page needs"), false);
+    await p.choose("One page");
+    assert.equal(await off(), true);
+    await p.js(() => { window.t.templates = { ...window.t.templates, latex: true }; window.dispatchEvent(new Event("focus")); });
+    await p.click("Make resume with One page");
+    await p.until("the run", () => window.t.runs.length === 1);
+  },
+  "shelf: one card for a resume, with the companies it went to": async () => {
+    const p = await open(false, { resumes: true, start: "Resume shelf" });
+    await p.says("Applied to Acme and Globex · used 2 times");
+    const cards = await p.js(() => [...document.querySelectorAll(".shelf .doc")].map((e) => e.innerText.replace(/\s+/g, " ")));
+    assert.equal(cards.length, 4, cards.join("\n"));
+    assert.match(cards[0], /^Main resume Asha Rao\.pdf One page · LaTeX Applied to Stark · used once/);
+    assert.match(cards[1], /One page · LaTeX Applied to Acme and Globex · used 2 times/);
+    assert.match(cards[2], /Modern · Web page Made for Initech · not sent yet/);
+    await p.says("Sent with a resume that has since been deleted: Wayne.");
+    await p.click("Globex");
+    await p.says("Platform Engineer");
+  },
+  "shelf: resumes that say the same share a card, and a changed one has its own": async () => {
+    const p = await open(false, { resumes: true });
+    await p.js(() => { window.t.items.find((i) => i.name.includes("Initech")).same = "Asha_Rao_Acme_Backend_Engineer_Resume"; });
+    await p.click("Resume shelf");
+    await p.says("Also for Initech · not sent yet");
+    assert.equal(await p.js(() => document.querySelectorAll(".shelf .doc").length), 3);
+    await p.js(() => { window.t.items.find((i) => i.name.includes("Initech")).same = "changed"; });
+    await p.click("Home");
+    await p.click("Resume shelf");
+    await p.says("Made for Initech · not sent yet");
+    assert.equal(await p.js(() => document.querySelectorAll(".shelf .doc").length), 4);
+  },
+  "shelf: a long list of companies opens": async () => {
+    const p = await open(false, { resumes: true });
+    await p.js(() => { for (const n of ["3", "4", "5"]) { window.t.apps.find((a) => a.n === n).status = "Applied"; window.t.uses[n] = { sent: { resume: "Asha_Rao_Acme_Backend_Engineer_Resume", at: 1 } }; } });
+    await p.click("Resume shelf");
+    await p.says("Applied to Acme, Globex, Initech +2 more · used 5 times");
+    await p.click("+2 more");
+    await p.says("Applied to Acme, Globex, Initech, Hooli and Umbrella · used 5 times");
+  },
+  "shelf: the main resume can change its template": async () => {
+    const p = await open(false, { resumes: true, start: "Resume shelf" });
+    await p.click("Change template");
+    await p.choose("Compact");
+    await p.click("Change to Compact");
+    await p.says("Compact · Web page");
+    const [w] = await p.calls("write");
+    assert.deepEqual([w.source.kind, w.name, w.template], ["cv", "Asha Rao", "web-compact"]);
+  },
+  "shelf: deleting says who has it and remembers them": async () => {
+    const p = await open(false, { resumes: true, start: "Resume shelf" });
+    await p.until("the card", () => { const b = document.querySelector('[aria-label="Delete Asha_Rao_Acme_Backend_Engineer_Resume.pdf"]'); b?.click(); return !!b; });
+    await p.says("You sent it to Acme and Globex.");
+    await p.js(() => document.querySelector("[role=dialog] .del-go").click());
+    await p.says("Sent with a resume that has since been deleted: Acme, Globex and Wayne.");
+    const [t] = await p.calls("trash");
+    assert.deepEqual(t.sent, { resume: "Asha_Rao_Acme_Backend_Engineer_Resume", reports: ["1", "2"] });
+    assert.deepEqual(t.paths.map((f) => f.split("/").pop()), ["Asha_Rao_Acme_Backend_Engineer_Resume.pdf", "Asha_Rao_Acme_Backend_Engineer_Resume.tex"]);
+    assert.match((await p.card("Main resume"))[0], /Applied to Stark · used once/, "they are not put down to the main one");
+  },
+  "archive: an archived web draft stays separate from its replacement": async () => {
+    const p = await open(false, { resumes: true });
+    await p.js(() => { window.t.items.find((i) => i.name.includes("umbrella")).archived = true; });
+    await p.job("Umbrella");
+    await p.click("Tailored resume");
+    await p.click("Make it again");
+    await p.click("Make resume with One page");
+    await p.until("the run", () => window.t.runs.length === 1);
+    await p.js(() => window.t.endRun());
+    await p.click("Resume shelf");
+    await p.says("Made for Umbrella · not sent yet");
+    await p.until("the saved draft in the archive", () => document.querySelector(".shelf-away")?.innerText.includes("cv-asha-rao-umbrella"));
+  },
+  "archive: a resume that was sent can be put away and taken back": async () => {
+    const p = await open(false, { resumes: true, start: "Resume shelf" });
+    const ACME = "Asha_Rao_Acme_Backend_Engineer_Resume";
+    const away = () => p.js(() => { const s = document.querySelector(".shelf-away"); return s && [s.querySelector("h2").innerText.replace(/\s+/g, " "), ...[...s.querySelectorAll(".doc")].map((e) => e.innerText.replace(/\s+/g, " "))]; });
+    await p.says("Applied to Acme and Globex · used 2 times");
+    assert.equal(await away(), null, "an empty archive is not shown");
+    assert.doesNotMatch((await p.card("Main resume"))[0], /Move to archive/, "the main one stays on the shelf");
+    await p.onCard("Applied to Acme", "Move to archive");
+    await p.says("Moved to the archive");
+    const [heading, ...cards] = await away();
+    assert.equal(heading, "Archive 1");
+    assert.equal(cards.length, 1);
+    assert.match(cards[0], /Applied to Acme and Globex · used 2 times/);
+    assert.equal(await p.js(() => document.querySelectorAll(".shelf .doc").length), 4, "it left the others");
+    assert.deepEqual(await p.calls("resume-archive"), [{ action: "resume-archive", resumes: [ACME], archived: true }]);
+    // The job goes on using it, and no other job is offered it.
+    await p.job("Acme");
+    await p.click("Tailored resume");
+    await p.says("in the archive · also used for Globex");
+    await p.job("Hooli");
+    await p.click("Make tailored resume");
+    await p.click("Use one I have");
+    await p.says("Initech · Data Engineer");
+    assert.equal(await p.js(() => document.querySelector("[role=dialog]:has(.tpl-mine)").innerText.includes("Acme · Backend Engineer")), false);
+    await p.click("Cancel");
+    await p.click("Resume shelf");
+    await p.onCard("Applied to Acme", "Move back");
+    await p.until("the archive to go", () => !document.querySelector(".shelf-away"));
+    await p.says("Back on the shelf");
+    assert.deepEqual((await p.calls("resume-archive"))[1], { action: "resume-archive", resumes: [ACME], archived: false });
+  },
+  "archive: files that say the same go together, and a new one gets its own name": async () => {
+    const p = await open(false, { resumes: true });
+    const ACME = "Asha_Rao_Acme_Backend_Engineer_Resume", INITECH = "Asha_Rao_Initech_Data_Engineer_Resume";
+    await p.js((same) => { window.t.items.find((i) => i.name.includes("Initech")).same = same; }, ACME);
+    await p.click("Resume shelf");
+    await p.onCard("Also for Initech", "Move to archive");
+    await p.says("Moved to the archive");
+    assert.deepEqual((await p.calls("resume-archive"))[0].resumes.sort(), [ACME, INITECH]);
+    // With one of the two back on the shelf, the card is back too.
+    await p.js(() => { window.t.items.find((i) => i.name.includes("Acme")).archived = false; });
+    await p.click("Home");
+    await p.click("Resume shelf");
+    await p.says("Also for Initech");
+    assert.equal(await p.js(() => !!document.querySelector(".shelf-away")), false);
+    await p.job("Initech");
+    await p.click("Tailored resume");
+    await p.click("Change template");
+    await p.choose("Classic");
+    await p.click("Change to Classic");
+    await p.says("Classic · LaTeX");
+    assert.equal((await p.calls("tailored"))[0].name, `${INITECH}_2`);
+  },
+  "settings: the default template can be changed": async () => {
+    const p = await open(false, { resumes: true, start: "Settings" });
+    await p.says("One page (LaTeX)");
+    assert.equal(await p.has("Make the PDF automatically"), false);
+    await p.until("the row's button", () => { const b = [...document.querySelectorAll(".setting")].find((e) => e.innerText.includes("Resume template"))?.querySelector("button"); b?.click(); return !!b; });
+    await p.choose("Executive");
+    await p.click("Use Executive");
+    await p.says("Executive (Web page)");
+  },
+  "editor: a job opens the resume it uses, and Rebuild keeps its template": async () => {
+    const p = await open(false, { resumes: true });
+    await p.js(() => { window.t.items.find((i) => i.name.includes("Acme")).template = "classic"; window.t.uses[2] = {}; window.t.apps[1].status = "Evaluated"; window.t.items.find((i) => i.name.includes("Acme")).reports = ["1"]; });
+    await p.job("Acme");
+    await p.click("Open LaTeX code");
+    await p.until("its code", () => document.querySelector(".cm-content")?.textContent.includes("Asha"));
+    await p.click("Rebuild");
+    await p.until("the rebuild", () => window.t.calls.some((c) => c.latex?.action === "tailored"));
+    assert.deepEqual(await p.calls("tailored"), [{ action: "tailored", report: "001", name: "Asha_Rao_Acme_Backend_Engineer_Resume", template: "classic" }]);
+  },
+  "phone: the same shelf and dialog": async () => {
+    const p = await open(false, { resumes: true, phone: true, start: "Resumes", latex: false });
+    await p.says("Applied to Acme and Globex · used 2 times");
+    assert.equal(await p.has("LaTeX code"), false, "the editor stays on the computer");
+    await p.job("Hooli");
+    await p.click("Make tailored resume");
+    await p.says("isn't on your computer yet");
+    assert.equal(await p.js(() => [...document.querySelectorAll("button")].some((b) => b.textContent.startsWith("Install"))), false);
+    await p.choose("Modern");
+    await p.click("Make resume with Modern");
+    await p.until("the run", () => window.t.runs[0]?.body.template === "web-modern");
+    assert.equal(await p.js(() => document.documentElement.scrollWidth <= innerWidth), true, "nothing sticks out of the side");
   },
 };
 
+/* ===== Pictures of the resume screens, to look at ===== */
+async function pictures() {
+  fs.mkdirSync(shots, { recursive: true });
+  for (const phone of [false, true]) for (const dark of [false, true]) {
+    const as = `${phone ? "phone" : "desk"}-${dark ? "dark" : "light"}`;
+    if (!as.includes(only)) continue;
+    const p = await open(false, { resumes: true, dark, phone, start: phone ? "Resumes" : "Resume shelf" });
+    await p.says("used 2 times");
+    await p.shot(`${as}-shelf`);
+    await p.until("Delete", () => { const b = document.querySelector('[aria-label="Delete Asha_Rao_Acme_Backend_Engineer_Resume.pdf"]'); b?.click(); return !!b; });
+    await p.shot(`${as}-delete`);
+    await p.click("Keep it");
+    await p.onCard("Applied to Acme", "Move to archive");
+    await p.until("the archive", () => { const e = document.querySelector(".shelf-away"); e?.scrollIntoView({ block: "center" }); return !!e; });
+    await p.shot(`${as}-archive`);
+    await p.onCard("Applied to Acme", "Move back");
+    await p.says("Back on the shelf");
+    await p.js(() => document.querySelectorAll(".note .x").forEach((b) => b.click()));
+    await p.job("Hooli");
+    await p.click("Make tailored resume");
+    await p.says("Make resume with One page");
+    await p.shot(`${as}-dialog`);
+    await p.choose("Modern");
+    await p.shot(`${as}-dialog-other`);
+    await p.click("Use one I have");
+    await p.choose("Acme · Backend Engineer");
+    await p.shot(`${as}-dialog-have`);
+    await p.click("Use this resume");
+    await p.says("also used for");
+    if (phone) await p.js(() => { const e = document.querySelector(".res-head"); e.style.scrollMarginTop = "120px"; e.scrollIntoView(); });
+    await p.until("the resume on the page", () => !!document.querySelector(".job-pdf canvas"));
+    await p.js(() => document.querySelectorAll(".note .x").forEach((b) => b.click()));
+    await p.shot(`${as}-job`);
+    if (!phone) { await p.click("Open LaTeX code"); await p.shot(`${as}-shared`); await p.key("Escape", 27); }
+    await p.job("Umbrella");
+    await p.click("Tailored resume");
+    await p.until("the draft on the page", () => !!document.querySelector(".job-pdf canvas"));
+    await p.shot(`${as}-old-draft`);
+    if (!phone) { await p.click("Settings"); await p.says("One page (LaTeX)"); await p.js(() => [...document.querySelectorAll(".card")].find((e) => e.innerText.startsWith("Resumes")).scrollIntoView({ block: "center" })); await p.shot(`${as}-settings`); }
+    await p.close();
+    const q = await open(false, { resumes: true, dark, phone, latex: false, start: phone ? "Jobs" : "My jobs" });
+    await q.job("Hooli");
+    await q.click("Make tailored resume");
+    await q.says("One page needs");
+    await q.shot(`${as}-no-latex`);
+    await q.close();
+  }
+}
+
 let failed = 0;
 try {
-  for (const [name, f] of Object.entries(cases)) {
+  if (shots) await pictures();
+  for (const [name, f] of Object.entries(shots ? {} : cases)) {
     if (!name.includes(only)) continue;
     const at = Date.now();
-    try { const p = await f(); console.log(`ok    ${name} (${Date.now() - at} ms)`); await p.close(); }
-    catch (e) { failed++; console.log(`FAIL  ${name}\n      ${e.message.split("\n").slice(0, 30).join("\n      ")}`); }
+    last = "the app";
+    try { await within(150_000, "This case", f()); console.log(`ok    ${name} (${Date.now() - at} ms)`); }
+    catch (e) { failed++; console.log(`FAIL  ${name}\n      Waiting for ${last}. ${e.message.split("\n").slice(0, 30).join("\n      ")}`); }
+    for (const t of tabs) await closeTab(t);
   }
 } finally {
-  chrome.removeAllListeners("exit");
-  chrome.kill();
-  await vite.close();
-  await sleep(500);
-  try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* the browser still holds a file */ }
+  // Asked to close, the browser takes its helpers along, and nothing holds its folder any more.
+  const ended = new Promise((r) => { chrome.once("close", r); });
+  const ws = new WebSocket(devtools);
+  ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+  await within(10_000, "Closing the browser", ended).catch(() => {});
+  stopChrome();
+  await within(5000, "Closing the server", vite.close()).catch(() => {});
+  try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { console.log(`Could not remove ${profile}: ${e.message}`); }
 }
 process.exit(failed ? 1 : 0);
