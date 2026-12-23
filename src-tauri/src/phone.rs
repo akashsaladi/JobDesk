@@ -4,11 +4,29 @@
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
+use tauri::{AppHandle, Emitter, Manager, State, Wry};
 
 use crate::sync::client::{Client, Status};
 
 type Phone = Arc<Client>;
+
+/// DevicePlugin.kt: what the phone itself does.
+struct Device(PluginHandle<Wry>);
+
+fn device() -> TauriPlugin<Wry> {
+    Builder::new("device")
+        .setup(|app, api| {
+            app.manage(Device(api.register_android_plugin("io.github.akashsaladi.jobdesk", "DevicePlugin")?));
+            Ok(())
+        })
+        .build()
+}
+
+async fn on_device(d: &State<'_, Device>, what: &'static str, args: Value) -> Result<(), String> {
+    let d = d.0.clone();
+    tauri::async_runtime::spawn_blocking(move || d.run_mobile_plugin::<()>(what, args)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
 
 /// Waiting for the network never holds up the screen.
 async fn off<T: Send + 'static>(phone: &State<'_, Phone>, f: impl FnOnce(Phone) -> T + Send + 'static) -> Result<T, String> {
@@ -61,10 +79,32 @@ async fn phone_file(phone: State<'_, Phone>, person: String, path: String) -> Re
     off(&phone, move |p| p.file(&person, &path).map(|f| f.to_string_lossy().to_string())).await?
 }
 
+/// Share a file's copy with another app, or save it to Downloads. Only files this phone
+/// keeps for Job Desk can leave this way.
+#[tauri::command]
+async fn phone_give(phone: State<'_, Phone>, device: State<'_, Device>, path: String, name: String, save: bool) -> Result<(), String> {
+    let real = std::path::Path::new(&path).canonicalize().map_err(|_| "That file isn't on this phone any more.")?;
+    if !phone.files_dir().canonicalize().is_ok_and(|d| real.starts_with(d)) {
+        return Err("That file isn't one of yours.".into());
+    }
+    on_device(&device, if save { "save" } else { "share" }, json!({ "path": real, "name": name })).await
+}
+
+#[tauri::command]
+async fn phone_bars(device: State<'_, Device>, dark: bool) -> Result<(), String> {
+    on_device(&device, "bars", json!({ "dark": dark })).await
+}
+
+#[tauri::command]
+async fn phone_leave(device: State<'_, Device>) -> Result<(), String> {
+    on_device(&device, "leave", json!({})).await
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_barcode_scanner::init())
+        .plugin(device())
         .setup(|app| {
             let events: AppHandle = app.handle().clone();
             let client = Client::new(app.path().app_data_dir()?, Box::new(move |name, v| {
@@ -74,7 +114,7 @@ pub fn run() {
             app.manage(client);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, list_people, find_tools, phone_status, phone_pair, phone_connect, phone_forget, phone_file])
+        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, list_people, find_tools, phone_status, phone_pair, phone_connect, phone_forget, phone_file, phone_give, phone_bars, phone_leave])
         .run(tauri::generate_context!())
         .expect("Job Desk could not start");
 }
