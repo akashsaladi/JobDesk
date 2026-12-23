@@ -1,5 +1,5 @@
 // The PDF part of the viewer. Kept in its own chunk so pdf.js only loads for PDFs.
-import * as pdfjs from "pdfjs-dist";
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PdfView } from "../PdfView";
 import { printBox } from "./print";
 

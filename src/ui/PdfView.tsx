@@ -4,8 +4,8 @@
 // (for jumping from the source). A new PDF is drawn off screen and swapped in at the
 // same scroll position, so recompiling while typing doesn't flicker or jump.
 import { useEffect, useRef, useState } from "react";
-import * as pdfjs from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { Icon } from "../icons";
 import { onPinch } from "./pinch";
 
