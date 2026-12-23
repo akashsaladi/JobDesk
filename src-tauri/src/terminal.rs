@@ -18,12 +18,15 @@ pub fn open_setup_terminal(app: AppHandle, kind: String) -> Result<(), String> {
 }
 
 #[cfg(windows)]
+const LATEX: &str = include_str!("setup/latex-windows.ps1");
+
+#[cfg(windows)]
 fn open(_app: &AppHandle, kind: &str, claude: &str) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let script = match kind {
         "install-claude" => "Write-Host 'Installing Claude Code...'; irm https://claude.ai/install.ps1 | iex; Write-Host ''; Write-Host 'Done. Go back to Job Desk and click Sign in.'".to_string(),
         "login-claude" => format!("Write-Host 'Sign in to Claude below. When it says you are signed in, type /exit and go back to Job Desk.'; & '{}'", claude.replace('\'', "''")),
-        _ => "Write-Host 'Installing MiKTeX (LaTeX)...'; winget install --id MiKTeX.MiKTeX -e --accept-package-agreements; Write-Host ''; Write-Host 'Done. Go back to Job Desk and click Check again.'".to_string(),
+        _ => LATEX.to_string(),
     };
     let mut cmd = programs::command("powershell");
     cmd.args(["-NoProfile", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", &script]);
