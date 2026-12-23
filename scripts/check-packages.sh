@@ -9,6 +9,11 @@ bundle="src-tauri/target/release/bundle"
 work="$(mktemp -d)"
 mkdir -p out screens
 
+# Exactly one package of a kind, and with this version inside: a leftover from an older
+# build must never go out under the new name.
+one() { [ $# -eq 1 ] && [ -f "$1" ] || { echo "Expected one package, found: $*"; exit 1; }; }
+same() { [ "$2" = "$version" ] || { echo "$1 has version '$2' inside, not $version"; exit 1; }; echo "$1 is version $2"; }
+
 keep() { cp "$1" "out/JobDesk_${version}_$2"; echo "kept $2 ($(du -h "$1" | cut -f1))"; }
 
 # The app must still be running after 20 seconds, with its window drawn.
@@ -17,6 +22,11 @@ stays_open() { sleep 20; kill -0 "$1" 2>/dev/null || { echo "Job Desk closed by 
 case "$system" in
   linux)
     deb=("$bundle"/deb/*.deb); rpm=("$bundle"/rpm/*.rpm); image=("$bundle"/appimage/*.AppImage)
+    one "${deb[@]}"; one "${rpm[@]}"; one "${image[@]}"
+    same deb "$(dpkg-deb -f "${deb[0]}" Version)"
+    # An AppImage only has its version in the file name.
+    same AppImage "$(basename "${image[0]}" | cut -d_ -f2)"
+    same rpm "$(rpm -qp --qf '%{VERSION}' "${rpm[0]}")"
     dpkg-deb -x "${deb[0]}" "$work/deb"
     # Installed files belong to root, so the engine must work without writing next to itself.
     chmod -R a-w "$work/deb/usr/lib/Job Desk"
@@ -53,10 +63,12 @@ case "$system" in
     ;;
   macos)
     dmg=("$bundle"/dmg/*.dmg)
+    one "${dmg[@]}"
     hdiutil attach "${dmg[0]}" -nobrowse -readonly -mountpoint "$work/dmg" >/dev/null
     cp -R "$work/dmg/Job Desk.app" "$work/"
     hdiutil detach "$work/dmg" >/dev/null
     app="$work/Job Desk.app"
+    same dmg "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
     codesign --verify --deep --strict --verbose=2 "$app"
     file "$app/Contents/MacOS/job-desk" "$app/Contents/Resources/node/node"
     chmod -R a-w "$app/Contents/Resources"
@@ -70,9 +82,11 @@ case "$system" in
     ;;
   windows)
     setup=("$bundle"/nsis/*-setup.exe)
+    one "${setup[@]}"
     powershell -NoProfile -Command "Start-Process -Wait -FilePath '$(cygpath -w "$(realpath "${setup[0]}")")' -ArgumentList '/S'"
     dir="$(cygpath "$LOCALAPPDATA")/Job Desk"
     ls "$dir"
+    same setup "$(powershell -NoProfile -Command "(Get-Item '$(cygpath -w "$dir/job-desk.exe")').VersionInfo.ProductVersion" | tr -d '\r')"
     node scripts/smoke-engine.mjs "$(cygpath -m "$dir")" --browser
     "$dir/job-desk.exe" & pid=$!
     stays_open "$pid"

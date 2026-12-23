@@ -104,7 +104,9 @@ jobs:
         working-directory: src-tauri
         run: cargo test --lib
       - name: Build
-        run: npx tauri build
+        run: |
+          rm -rf src-tauri/target/release/bundle # the cache can hold an older version's installers
+          npx tauri build
       - name: Check the packages
         run: bash scripts/check-packages.sh "${{ matrix.name }}"
       - uses: actions/upload-artifact@v4
@@ -183,34 +185,52 @@ jobs:
             trap 'rm -f "$JOBDESK_KEYSTORE"' EXIT
             printf '%s' "$KEYSTORE" | base64 -d > "$JOBDESK_KEYSTORE"
           fi
+          rm -rf src-tauri/gen/android/app/build/outputs
           npx tauri android build --apk --ci
           ls -la src-tauri/gen/android/app/build/outputs/apk/universal/release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: apk-unchecked
-          path: src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
       - name: Check the APK
-        env:
-          EMULATOR: "1"
-        run: |
-          sudo chmod 666 /dev/kvm
-          bash scripts/check-apk.sh src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+        run: bash scripts/check-apk.sh src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: job-desk-android
           path: out/*
           if-no-files-found: error
+  pair:
+    name: phone and computer together
+    needs: [desktop, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: job-desk-linux-x64
+          path: got
+      - uses: actions/download-artifact@v4
+        with:
+          name: job-desk-android
+          path: got
+      - name: Start a phone and install the desktop app
+        run: |
+          bash scripts/start-phone.sh & phone=$!
+          sudo apt-get update && sudo apt-get install -y ./got/*.deb webkit2gtk-driver xvfb zbar-tools
+          wait $phone
+      - name: Use both
+        run: xvfb-run -a -s "-screen 0 1400x900x24" node scripts/check-phone.mjs /usr/bin/job-desk got/*.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screens-android
+          name: screens-phone
           path: screens/*
           if-no-files-found: ignore
 
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [quick, desktop, latex, android]
+    needs: [quick, desktop, latex, android, pair]
     runs-on: ubuntu-latest
     permissions:
       contents: write
