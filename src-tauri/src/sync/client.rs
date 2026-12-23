@@ -150,8 +150,14 @@ impl Client {
     /// Connect to the paired computer if it is on this network. True when connected.
     pub fn connect(self: &Arc<Self>, me: &str) -> bool {
         let _one = lock(&self.trying);
-        if self.live().is_some() {
-            return true;
+        if let Some(l) = self.live() {
+            // A phone that slept or changed networks can hold a link that is long dead.
+            let id = self.next.fetch_add(1, Ordering::SeqCst);
+            if self.ask_as(&l, id, json!({ "id": id, "op": "ping" }), Duration::from_secs(8)).is_ok() {
+                return true;
+            }
+            self.disconnect();
+            (self.emit)("phone", json!({ "connected": false }));
         }
         let Some(mut s) = lock(&self.saved).clone() else { return false };
         let (Some(id), Some(key)) = (wire::decode::<16>(&s.id), wire::decode::<32>(&s.key)) else { return false };

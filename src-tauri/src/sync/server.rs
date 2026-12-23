@@ -530,7 +530,9 @@ fn split_id(line: &str) -> Option<(u64, &str)> {
 fn allowed(line: &Value) -> Result<(), String> {
     let action = line["latex"]["action"].as_str().unwrap_or_default();
     let blocked = line["route"].as_str().is_some_and(|r| r.starts_with("apply/"))
-        || ["apply", "haveloc"].contains(&action)
+        || action == "apply"
+        // "ref" only looks up the posting saved for a job.
+        || (action == "haveloc" && line["latex"]["step"] != "ref")
         || (action == "profile" && line["latex"]["op"] == "file");
     if blocked {
         return Err("Do this in Job Desk on your computer.".into());
