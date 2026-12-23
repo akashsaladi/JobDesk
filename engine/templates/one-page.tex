@@ -1,0 +1,77 @@
+% One-page A4 resume. Compile with pdfLaTeX.
+% Duplicate or delete entries as needed. Escape special characters in text:
+% use \% for percent, \& for ampersand and \_ for underscore.
+\PassOptionsToPackage{bookmarks=false}{hyperref}
+\documentclass[a4paper,10pt]{article}
+\usepackage[left=1cm,right=1cm,top=0.8cm,bottom=0.8cm]{geometry}
+\usepackage{titlesec,enumitem,tabularx}
+\usepackage[hidelinks]{hyperref}
+\IfFileExists{fontawesome5.sty}{
+  \usepackage{fontawesome5}
+  \newcommand{\external}{\faExternalLink*}
+}{
+  \newcommand{\faGithub}{GitHub}
+  \newcommand{\faLinkedin}{LinkedIn}
+  \newcommand{\faAward}{}
+  \newcommand{\faLink}{Demo}
+  \newcommand{\external}{$\nearrow$}
+}
+\pagestyle{empty}
+\urlstyle{same}
+\raggedright
+\setlength{\tabcolsep}{0pt}
+\titleformat{\section}{\large\scshape\raggedright}{}{0pt}{}[\titlerule]
+\titlespacing*{\section}{0pt}{7pt}{4pt}
+\setlist[itemize]{leftmargin=1.5em,label=\tiny$\bullet$,itemsep=1pt,topsep=2pt,parsep=0pt,partopsep=0pt}
+
+% Formatting commands
+\newcommand{\resumeProject}[4]{%
+  \par\addvspace{3pt}\noindent
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X@{\quad}r@{}}
+    \textbf{#1} & {\footnotesize\itshape #3} \\
+    {\footnotesize\itshape #2} & {\footnotesize #4}
+  \end{tabularx}\par}
+\newcommand{\resumeRole}[3]{%
+  \par\addvspace{3pt}\textbf{#1}\hfill\textit{\small #3}\par
+  {\small #2\par}}
+\newcommand{\resumePOR}[3]{\textbf{#1}: #2\hfill\textit{\small #3}\par}
+\newcommand{\resumeSubItem}[2]{\item \textbf{#1}: #2}
+\newcommand{\credential}[4]{\textbf{\href{#1}{#2~\external}} {\footnotesize #3}\hfill #4\par}
+\newenvironment{details}{\small\begin{itemize}}{\end{itemize}}
+\newcommand{\sep}{\enspace\textbar\enspace}
+
+% Contact details (edit here)
+\newcommand{\name}{{{NAME}}}
+\newcommand{\course}{{{COURSE}}}
+\newcommand{\university}{{{UNIVERSITY}}}
+\newcommand{\phone}{{{PHONE}}}
+\newcommand{\emaild}{{{EMAIL}}}
+\newcommand{\website}{{{WEBSITE}}}
+\newcommand{\githubuser}{{{GITHUB}}}
+\newcommand{\linkedinuser}{{{LINKEDIN}}}
+\newcommand{\credlyurl}{{{CREDLY}}}
+
+% Nothing from here to the start of the document changes the page. It keeps copied text
+% right for people and for hiring software (an icon reads as its name), and keeps a title
+% and its first point on the same page. \atright is for a date after a long line: it stays
+% on the right when it has to move to the next line.
+\input{glyphtounicode}
+\pdfgentounicode=1
+\ifdefined\pdfglyphtounicode
+  \pdfglyphtounicode{github}{0047 0069 0074 0048 0075 0062}
+  \pdfglyphtounicode{linkedin}{004C 0069 006E 006B 0065 0064 0049 006E}
+  \pdfglyphtounicode{award}{0020}
+  \pdfglyphtounicode{link}{0020}
+  \pdfglyphtounicode{external-link-alt}{0020}
+\fi
+\setlist*[itemize]{beginpenalty=10000}
+\newcommand{\atright}{\hspace*{1em plus 1fill}}
+{{ADDED}}
+
+\begin{document}
+{\centering
+  {\LARGE\bfseries \name\par}\vspace{2pt}
+  \small {{HEADER}}\par}
+
+{{SECTIONS}}
+\end{document}
