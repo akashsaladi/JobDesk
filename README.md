@@ -52,9 +52,9 @@ Each resume is on the shelf once, with the companies you sent it to and how many
 
 <img src="docs/images/resume-shelf.webp" width="800" alt="The resume shelf. One resume was used 4 times, another was sent to two companies, and one is in the Archive">
 
-### Edit the LaTeX next to the PDF
+### A LaTeX editor, with the PDF beside it
 
-The PDF updates as you type, mistakes are marked on their line, and older versions are kept.
+The PDF updates when you pause, and a sweep down the page shows that the new one is in. Double-click a word in the PDF to put the cursor on that word in the code. There are buttons for bold, links, lists and symbols, suggestions as you type a command, an outline of the sections, a word count, and older versions to go back to.
 
 <img src="docs/images/latex-editor.webp" width="800" alt="LaTeX code on the left and the finished resume on the right">
 
@@ -101,7 +101,7 @@ chmod +x <file>.AppImage && ./<file>.AppImage
 
 1. Open Job Desk and choose where to keep your files. It suggests `Documents/JobDesk`.
 2. Add your details and import your resume from a PDF, Word or LaTeX file.
-3. Choose **Install** next to Claude Code, then **Sign in** with your own account. Codex, Gemini CLI, GitHub Copilot CLI and others also work if you have them.
+3. [Choose an AI assistant](#choose-an-ai-assistant), then press **Install**, **Sign in** and **Test it**.
 4. For the **Simple** and **Classic** templates, choose **Install** next to MiKTeX (BasicTeX on a Mac, TeX Live on Linux). It is free, about 150 MB on Windows, 210 MB on a Mac and up to 900 MB on Linux. The web page templates need Chrome, Edge, Brave or Chromium instead.
 
 The **?** at the top of the app opens **Help**, which has the same steps with buttons and shows which ones are done.
@@ -113,13 +113,28 @@ Open PowerShell on Windows, or Terminal on a Mac or Linux, and run the command y
 
 | What | Windows | macOS | Linux |
 |---|---|---|---|
+| Antigravity | `irm https://antigravity.google/cli/install.ps1 \| iex` | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` |
+| Codex | `irm https://chatgpt.com/codex/install.ps1 \| iex` | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` |
 | Claude Code | `irm https://claude.ai/install.ps1 \| iex` | `curl -fsSL https://claude.ai/install.sh \| bash` | `curl -fsSL https://claude.ai/install.sh \| bash` |
 | LaTeX | `winget install --id MiKTeX.MiKTeX -e --source winget` | `brew install --cask basictex` | `sudo apt install texlive-latex-extra texlive-fonts-extra` |
 
-Then run `claude` once to sign in.
+Then run `claude`, `agy` or `codex` once to sign in.
 </details>
 
 To update, close Job Desk and install the newer version over it. Your files stay where they are.
+
+### Choose an AI assistant
+
+Job Desk uses one of these on your computer to score jobs and write resumes. It runs on your own account with its maker.
+
+| Assistant | What you need | How to install it |
+|---|---|---|
+| Claude Code | A paid Claude plan | A button in Setup and Help |
+| Antigravity | Works with a free Google account, with a daily limit | A button in Setup and Help |
+| Codex | A ChatGPT account | A button in Setup and Help |
+| Kimi, OpenCode, GitHub Copilot CLI, Qwen, Grok, Pi, Hermes, Oh My Pi | Their own accounts or keys | Install it yourself, then choose it in **Settings** |
+
+Job Desk is tested most with Claude Code. Without an assistant you can still find jobs and keep track of them.
 
 ### Add your phone
 
@@ -193,7 +208,7 @@ On a Mac, use `⌘` in place of `Ctrl`.
 
 | Problem | Fix |
 |---|---|
-| No AI assistant is found | Open **Help** (the **?** at the top) and do the first two steps |
+| No AI assistant is found | Open **Help** (the **?** at the top) and do step 1 |
 | A resume won't compile | Install LaTeX from **Settings**, then choose **Rebuild** in the editor. Or pick a web page template, which doesn't need LaTeX |
 | The fact check stops a resume | A line isn't backed by your profile. Add the fact there if it is true, or rebuild the resume |
 | You deleted a resume by mistake | Restore it from the Recycle Bin or Trash |
