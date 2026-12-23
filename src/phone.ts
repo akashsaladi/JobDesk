@@ -146,7 +146,7 @@ export async function setStatus(person: string, body: StatusBody): Promise<unkno
   const rest = state.waiting.filter((x) => !same(x, { person, n: body.n }));
   sent = [...new Set([...(old?.sent ?? []), ...sent])];
   // Back to where it started: nothing left to send, unless the computer may have a step between.
-  saveWaiting(from === body.status && !sent.length ? rest : [...rest, { person, n: row.n, company: row.company, role: row.role, report: row.report, from, to: body.status, at: Date.now(), ...(sent.length ? { sent } : {}) }]);
+  saveWaiting(from === body.status && !sent.length ? rest : [...rest, { person, n: row.n, company: row.company, role: row.role, report: row.report, from, to: body.status, at: Math.max(Date.now(), (old?.at ?? 0) + 1), ...(sent.length ? { sent } : {}) }]);
   if (state.connected) send().then((some) => { if (some) fresh.forEach((f) => f()); });
   return { ok: true, later: true };
 }

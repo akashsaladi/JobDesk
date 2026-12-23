@@ -24,6 +24,7 @@ const { outputFiles } = await build({
 
 /** A phone that has just started, and a computer with one job. */
 let copy = 0;
+Date.now = () => 1_000_000; // a clock that stands still, or was set back, must not matter
 async function rig(disk = {}, computer = { status: "Evaluated", report: "[1](reports/1.md)" }) {
   const data = new Map(Object.entries({ "jd.data.asha": JSON.stringify({ applications: [{ n: "1", company: "Acme", role: "Analyst", status: "Evaluated", report: "[1](reports/1.md)" }] }), ...disk }));
   globalThis.localStorage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)), removeItem: (k) => data.delete(k) };
