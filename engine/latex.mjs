@@ -752,7 +752,11 @@ export async function mainData({ cli, again }, send, signal) {
   const body = envelope(text, "cv-json");
   let data = null;
   try { data = JSON.parse(String(body ?? "").replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "")); } catch { /* below */ }
-  if (!hasWords(data)) throw new Error(code === 0 ? "The AI did not return the resume layout. Try again." : "The AI stopped before it finished. Try again.");
+  if (!hasWords(data)) {
+    // What it said instead, such as a usage limit or a sign-in that ran out, tells what to do.
+    const said = text.replace(/\s+/g, " ").trim();
+    throw new Error(`${code === 0 ? "The AI did not return the resume layout. Try again." : "The AI stopped before it finished. Try again."}${said && !said.startsWith("<<") ? ` It said: ${said.slice(0, 160)}` : ""}`);
+  }
   writeWhole(file, JSON.stringify({ savedAt: Date.now(), cv: mark, data }, null, 1));
   return { data, forget };
 }
