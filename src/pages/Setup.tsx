@@ -2,8 +2,9 @@
 // and Node.js) comes inside the installer, so setup is only about the person:
 //   1. Where to keep your data   (found automatically, or Documents\JobDesk)
 //   2. Who you are               (name and resume; skipped if people already exist)
-//   3. Connect the AI            (Claude Code: install and sign in, both in a window you see)
+//   3. Choose the AI             (Claude Code, Antigravity or Codex: install, sign in, test)
 //   4. LaTeX, optional           (MiKTeX, BasicTeX or TeX Live, for Overleaf-style resumes)
+//   5. How it works              (the four steps, in short)
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -14,11 +15,13 @@ import { latexNow } from "../engine";
 import { latexApp, os } from "../os";
 import { WindowButtons } from "../ui/bits";
 import { plainError } from "../ui/notify";
+import { AiChoice } from "../ui/AiChoice";
+import "../ui/ai-choice.css";
 import { ByHand, openSetup, useTools } from "../ui/Installs";
 import { Field, FormNote, rules, useForm } from "../ui/form";
 
-type Step = "where" | "you" | "ai" | "latex";
-const STEPS: [Step, string][] = [["where", "Your folder"], ["you", "About you"], ["ai", "Connect the AI"], ["latex", "LaTeX"]];
+type Step = "where" | "you" | "ai" | "latex" | "tour";
+const STEPS: [Step, string][] = [["where", "Your folder"], ["you", "About you"], ["ai", "Choose the AI"], ["latex", "LaTeX"], ["tour", "How it works"]];
 
 const slug = (name: string) => name.normalize("NFKD").replace(/[^\w\s-]/g, "").trim().split(/\s+/)[0]?.toLowerCase().replace(/[^a-z0-9_-]/g, "") || "me";
 
@@ -35,6 +38,7 @@ export default function Setup() {
   const { tools, check: recheck } = useTools(step === "ai" || step === "latex");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false); // the assistant answered the test
 
   useEffect(() => {
     (async () => {
@@ -116,21 +120,13 @@ export default function Setup() {
         {step === "you" && <About home={home} onDone={(id) => { setNewId(id); setStep("ai"); }} />}
 
         {step === "ai" && (
-          <Card title="Connect the AI" text="JobDesk uses Claude Code to read job postings and write resumes. It runs on your own Claude account, so you sign in once.">
-            <div className="stack" style={{ gap: 12 }}>
-              <Check ok={!!tools?.claude} title="Claude Code" detail={!tools ? "Checking…" : tools.claude ? "Installed." : "Not installed yet. Takes about a minute."} more={tools && !tools.claude && <ByHand kind="install-claude" />}>
-                {tools && !tools.claude && <button className="btn" onClick={() => openSetup("install-claude")}>Install</button>}
-              </Check>
-              <Check ok={false} optional title="Sign in to Claude" detail="A window opens. Sign in with your Claude account, then type /exit in it." more={tools?.claude && <ByHand kind="login-claude" />}>
-                <button className="btn" disabled={!tools?.claude} onClick={() => openSetup("login-claude")}>Sign in</button>
-              </Check>
-            </div>
-            <p className="small" style={{ marginTop: 12 }}>You can also skip this. Finding and tracking jobs works without an AI, and Codex, Gemini CLI and others can be chosen later in Settings.</p>
+          <Card title="Choose the AI that does the work" text="Job Desk uses an AI assistant on this computer to read job postings, score them and write resumes. It runs on your own account with its maker. Pick one. You can change it later in Settings.">
+            <AiChoice person={newId ?? people.find((p) => p.id === person)?.id ?? people[0]?.id ?? person} tools={tools} onReady={setReady} />
             <div className="row" style={{ gap: 8, marginTop: 16 }}>
-              <button className="btn primary pill big" disabled={!tools?.claude} onClick={() => setStep("latex")}>I've signed in<span className="arr"><Icon name="arrow" size="sm" /></span></button>
+              <button className={`btn pill big${ready ? " primary" : ""}`} onClick={() => setStep("latex")}>{ready ? "Continue" : "Skip for now"}<span className="arr"><Icon name="arrow" size="sm" /></span></button>
               <button className="btn ghost" onClick={recheck}><Icon name="refresh" size="sm" />Check again</button>
-              <button className="btn ghost" onClick={() => setStep("latex")}>Later</button>
             </div>
+            {!ready && <p className="small" style={{ marginTop: 10 }}>Without one you can still find jobs and keep track of them. Scores, resumes and letters need it.</p>}
           </Card>
         )}
 
@@ -147,9 +143,24 @@ export default function Setup() {
               </div>
             )}
             <div className="row" style={{ gap: 8, marginTop: 16 }}>
-              <button className="btn primary pill big" onClick={finish}>Start using JobDesk<span className="arr"><Icon name="arrow" size="sm" /></span></button>
+              <button className="btn primary pill big" onClick={() => setStep("tour")}>Continue<span className="arr"><Icon name="arrow" size="sm" /></span></button>
               {tools && (!tools.pdflatex || !tools.browser) && <button className="btn ghost" onClick={recheck}><Icon name="refresh" size="sm" />Check again</button>}
             </div>
+          </Card>
+        )}
+
+        {step === "tour" && (
+          <Card title="How Job Desk works" text="Four steps, over and over. You decide at each one.">
+            <ul className="tour">
+              {([["find", "Find a job", "Paste a link on Home, or let Find jobs read company career pages for you."],
+                ["star", "Check the fit", "Choose Check fit. After 2 to 4 minutes you get a score out of 5 and a report on what matches and what is missing."],
+                ["doc", "Make a resume for it", "Pick a template. The AI rewords your own resume for that job and adds nothing. Read it before you use it."],
+                ["send", "Apply and keep track", "Press Submit yourself, then mark the job as applied. Job Desk remembers which resume went where and when to follow up."]] as const).map(([icon, title, text]) => (
+                <li key={title}><div className="badge b-brand"><Icon name={icon} size="sm" /></div><div><b>{title}</b><div className="small">{text}</div></div></li>
+              ))}
+            </ul>
+            <p className="small">Stuck? The <b>?</b> at the top opens Help at any time.</p>
+            <button className="btn primary pill big" onClick={finish}>Start using Job Desk<span className="arr"><Icon name="arrow" size="sm" /></span></button>
           </Card>
         )}
 

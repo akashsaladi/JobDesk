@@ -24,7 +24,7 @@ export default function Settings() {
 }
 
 function ComputerSettings() {
-  const { root, setRoot, person } = useApp();
+  const { root, setRoot, person, go } = useApp();
   const [clis, setClis] = useState<Cli[] | null>(null);
   const [cli, setCli] = useState<string>(() => store.get("cli", "claude"));
   const { tools } = useTools(true);
@@ -39,7 +39,7 @@ function ComputerSettings() {
     call<{ version: string; coreVersion: string }>(person, "version").then((r) => setEngineVer(r.coreVersion)).catch(() => {});
     getVersion().then(setVer);
     readTemplates(person).then(setTemplates, () => {});
-  }, [person, tools?.claude]);
+  }, [person, tools?.claude, tools?.antigravity, tools?.codex]);
   const found = clis?.filter((c) => c.installed) ?? [];
   const tex = tools ? tools.pdflatex : undefined;
   const template = templates?.templates.find((t) => t.id === templates.default);
@@ -69,8 +69,8 @@ function ComputerSettings() {
             {clis && !found.some((c) => c.id === cli) && <option value={cli}>{found.length ? "Choose one" : "None installed yet"}</option>}
           </select></div>
         {(clis === null || found.some((c) => c.id === cli)) && <AiAccount cli={cli} name={clis?.find((c) => c.id === cli)?.name ?? "this assistant"} />}
-        <div className="setting"><div><b>Installed on this computer</b><span className="small">{clis === null ? "Checking…" : found.map((c) => c.name).join(", ") || "None found. Install Claude Code to check jobs and write resumes."}</span>{clis && !found.length && <ByHand kind="install-claude" />}</div>
-          {clis && !found.length && <button className="btn" onClick={() => openSetup("install-claude")}>Install Claude Code</button>}</div>
+        <div className="setting"><div><b>Installed on this computer</b><span className="small">{clis === null ? "Checking…" : found.map((c) => c.name).join(", ") || "None found. Choose one to check jobs and write resumes. Antigravity works with a free Google account."}</span></div>
+          {clis && !found.length && <button className="btn" onClick={() => go({ name: "help" })}>Choose and install</button>}</div>
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>

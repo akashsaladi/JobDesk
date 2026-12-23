@@ -54,7 +54,7 @@ export const fail = (title: string, desc?: unknown, actions?: NoteAction[]) => n
 export function plainError(e: unknown) {
   if (e == null || e === "") return undefined;
   const msg = e instanceof Error ? e.message : String(e);
-  if (/no supported CLI is installed|No AI assistant is installed/i.test(msg)) return "No AI assistant is installed yet. Open Help (the ? at the top) and do the first two steps.";
+  if (/no supported CLI is installed|No AI assistant is installed/i.test(msg)) return "No AI assistant is installed yet. Open Help (the ? at the top) and do step 1.";
   const said = hidePaths(msg.split(/(?<=\.)\s(?!(?:It|The AI) (?:said|answered|wrote)\b)/)[0]).trim();
   return said.length > 240 ? `${said.slice(0, 240).replace(/\s+\S*$/, "")}…` : said;
 }

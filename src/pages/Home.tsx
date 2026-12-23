@@ -6,6 +6,7 @@ import { companyMark, Score, StatusChip, Skeleton } from "../ui/bits";
 import { colorsFor } from "../state";
 import { HomeUpkeep } from "./tracker/HomeUpkeep";
 import { CheckJob } from "../ui/CheckJob";
+import { StartCard } from "../ui/StartCard";
 
 export default function Home() {
   const { personName, person, data, fresh, go, refresh } = useApp();
@@ -36,6 +37,8 @@ export default function Home() {
       <p className="lead">
         {count(["Evaluated"])} ready to apply · {count(["Applied", "Responded"])} waiting for a reply · {count(["Interview", "Assessment"])} in interviews
       </p>
+
+      <StartCard />
 
       {next && (
         <div className="card next" style={{ marginBottom: 16 }}>

@@ -6,13 +6,25 @@ import { invoke } from "@tauri-apps/api/core";
 import { isPhone, os } from "../os";
 import { fail, notify } from "./notify";
 
-export type Tools = { node: string | null; pdflatex: string | null; claude: string | null; browser: string | null };
-export type SetupKind = "install-claude" | "login-claude" | "install-latex";
+export type Tools = { node: string | null; pdflatex: string | null; claude: string | null; antigravity?: string | null; codex?: string | null; browser: string | null };
+export type AgentId = "claude" | "antigravity" | "codex";
+export type SetupKind = `install-${AgentId}` | `login-${AgentId}` | "install-latex";
+
+/** The assistants Job Desk can install. `needs` is said next to the name. */
+export const AGENTS: { id: AgentId; name: string; needs: string; about: string; signIn: string }[] = [
+  { id: "claude", name: "Claude Code", needs: "Paid Claude plan", about: "Made by Anthropic. Job Desk is tested with it the most.", signIn: "A window opens. Sign in with your Claude account, then type /exit." },
+  { id: "antigravity", name: "Antigravity", needs: "Works with a free Google account", about: "Made by Google. The free plan has a daily limit, so do a few jobs at a time.", signIn: "A window opens. Choose Google and sign in with a personal account, then type /exit." },
+  { id: "codex", name: "Codex", needs: "ChatGPT account", about: "Made by OpenAI. How much you can do depends on your ChatGPT plan.", signIn: "A window opens. Choose Sign in with ChatGPT, then type /exit." },
+];
 
 export const terminalApp = os === "win" ? "PowerShell" : "Terminal";
 export const COMMANDS: Record<SetupKind, string> = {
   "install-claude": os === "win" ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash",
   "login-claude": "claude",
+  "install-antigravity": os === "win" ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+  "login-antigravity": "agy",
+  "install-codex": os === "win" ? "irm https://chatgpt.com/codex/install.ps1 | iex" : "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+  "login-codex": "codex",
   "install-latex": os === "win" ? "winget install --id MiKTeX.MiKTeX -e --source winget --accept-source-agreements --accept-package-agreements"
     : os === "mac" ? "brew install --cask basictex" : "sudo apt install texlive-latex-extra texlive-fonts-extra",
 };
