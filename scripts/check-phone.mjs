@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 
 const [program, apk] = process.argv.slice(2);
+const ADB = process.env.ANDROID_HOME ? path.join(process.env.ANDROID_HOME, "platform-tools", "adb") : "adb";
 const ID = "io.github.akashsaladi.jobdesk";
 const shots = path.resolve("screens");
 fs.mkdirSync(shots, { recursive: true });
@@ -70,7 +71,7 @@ async function openDesk() {
 const closeDesk = async () => { await wd("DELETE", `/session/${session}`).catch(() => {}); session = null; try { execFileSync("pkill", ["-x", "job-desk"]); } catch { /* already gone */ } };
 
 /* ===== The phone, through its screen ===== */
-const adb = (...a) => execFileSync("adb", a, { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
+const adb = (...a) => execFileSync(ADB, a, { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
 const plain = (s) => s.replace(/&#(\d+);/g, (_, c) => String.fromCodePoint(c)).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 function nodes() {
   adb("shell", "uiautomator dump /sdcard/ui.xml");
@@ -86,7 +87,7 @@ const tap = async (re, ms) => { const n = await see(re, ms); adb("shell", `input
 const swipe = () => adb("shell", "input swipe 540 1700 540 900 250");
 /** Tap something that may be further down the page. */
 const reach = async (re) => { for (let i = 0; i < 8; i++) { if (nodes().some((n) => re.test(n.text))) return tap(re); swipe(); await sleep(400); } return tap(re, 5000); };
-const pic = (name) => fs.writeFileSync(path.join(shots, `phone-${name}.png`), execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 64 << 20 }));
+const pic = (name) => fs.writeFileSync(path.join(shots, `phone-${name}.png`), execFileSync(ADB, ["exec-out", "screencap", "-p"], { maxBuffer: 64 << 20 }));
 const back = async () => { adb("shell", "input keyevent 4"); await sleep(700); };
 const tab = (name) => tap(new RegExp(`^(\\d+ ?)?${name}$`));
 async function openJob(company) { await tab("Jobs"); await tap(new RegExp(`${company} ·`)); await see(new RegExp(`The ${company} report reached this phone`)); }
