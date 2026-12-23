@@ -94,7 +94,7 @@ function Start({ ready, url, onStart, onSite }: { ready: { ready: boolean; why?:
           <li><Icon name="ext" size="sm" className="ic" /><span>Job Desk opens their real application form in a browser window.</span></li>
           <li><Icon name="zap" size="sm" className="ic" /><span>AI drafts an answer for each question from your resume and profile. Questions about visas, salary, background or personal details, and essay questions you haven't saved an answer for, are left for you.</span></li>
           <li><Icon name="pen" size="sm" className="ic" /><span>You check and change the answers here.</span></li>
-          <li><Icon name="check-c" size="sm" className="ic" /><span>Job Desk types them into the form, attaches the resume this job uses and shows you the window.</span></li>
+          <li><Icon name="check-c" size="sm" className="ic" /><span>Job Desk types them into the form, attaches the resume you made or picked for this job and shows you the window.</span></li>
           <li><Icon name="shield" size="sm" className="ic" /><span>Signing in, cookie and consent boxes, any "I'm not a robot" check and the Submit button are always yours.</span></li>
         </ul>
         {ready && !ready.ready && (

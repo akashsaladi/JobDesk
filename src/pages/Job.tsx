@@ -7,7 +7,7 @@ import { Icon } from "../icons";
 import { call, lib, latexNow } from "../engine";
 import { useApp, scoreOf, reportNum, colorsFor } from "../state";
 import { startRun, useRuns } from "../runs";
-import { copyName, isOldDraft, labelsOf, listOf, lookOf, madeForJob, newName, othersUsing, ownResume, reportKey, sentWith, titleOf, shelfOf, type Resume, type Resumes, type Template } from "../resumes";
+import { copyName, isOldDraft, labelsOf, listOf, lookOf, madeForJob, mainResume, newName, othersUsing, ownResume, reportKey, sentWith, titleOf, shelfOf, type Resume, type Resumes, type Template } from "../resumes";
 import { layOut, makeMain, readResumes, useTemplates } from "../resume-work";
 import { Dialog, StatusChip, companyMark, statusLabel } from "../ui/bits";
 import { Markdown } from "../ui/Markdown";
@@ -36,7 +36,7 @@ function stageOf(status: string) {
 }
 
 export default function Job({ n }: { n: string }) {
-  const { data, person, personName, refresh, go } = useApp();
+  const { data, person, personName, refresh, go, switchPerson } = useApp();
   const a = data.applications.find((x) => x.n === n);
   const rn = a ? reportNum(a) : null;
   const [report, setReport] = useState<Header | null | undefined>(undefined);
@@ -69,13 +69,13 @@ export default function Job({ n }: { n: string }) {
     try { setResumes(await readResumes(person)); setResumesErr(""); setStamp(Date.now()); }
     catch (e) { setResumes((r) => r ?? null); setResumesErr(plainError(e) ?? "Your resumes could not be read."); }
   }, [person]);
-  // Again when a run ends, even a failed one: the words may be written and kept. And when
-  // the status changes: the engine notes which resume an application went out with.
-  useEffect(() => { loadResumes(); return onConnected(loadResumes); }, [loadResumes, runs.length, a?.status]);
+  // Again when a run ends, even a failed one: the words may be written and kept. And when the
+  // job list was read again: a status changed, or work started on another page is done.
+  useEffect(() => { loadResumes(); return onConnected(loadResumes); }, [loadResumes, runs.length, data.applications]);
 
   // The job's own resume. After applying without one, the main resume that went out instead.
-  const went = resumes && a ? sentWith(resumes, a, personName) : null;
-  const shown = (resumes && a && ownResume(resumes, a, personName)) || (went !== "gone" ? went : null);
+  const went = resumes && a ? sentWith(resumes, a, personName, data.applications) : null;
+  const shown = (resumes && a && ownResume(resumes, a, personName, data.applications)) || (went !== "gone" ? went : null);
   const pdfPath = shown?.pdf ?? undefined;
   const { src: pdfSrc, stamp: pdfStamp } = useFileSrc(person, pdfPath, stamp);
 
@@ -109,18 +109,22 @@ export default function Job({ n }: { n: string }) {
   const isMain = !!shown && shown.name === personName;
   const others = resumes && shown ? othersUsing(resumes, shown, jobs, a, personName) : [];
   const content = !!resumes?.jobs[reportKey(a) ?? ""]?.content;
-  const canChange = !!shown && !isOldDraft(shown) && (isMain || (content && madeForJob(shown, a, personName)));
+  const canChange = !!shown && !isOldDraft(shown) && (isMain || (content && madeForJob(shown, a, personName, jobs)));
   const sentAs = resumes && went && went !== "gone" && went !== shown && went.same !== shown?.same ? shelfOf(resumes, jobs, personName).groups.find((g) => g.items.includes(went)) : undefined;
   const working = runs.length > 0 || laying;
-  const editor = () => go({ name: "editor", n: a.n });
+  const sentTitle = sentAs ? titleOf(sentAs, jobs, personName) : "";
+  const sentText = !sentAs ? "" : sentAs.main ? "your main resume"
+    : madeForJob(went as Resume, a, personName, jobs) ? `an earlier resume for this job, ${(went as Resume).name}.pdf`
+    : /\.pdf$/.test(sentTitle) ? sentTitle : `the resume for ${sentTitle}`;
+  // From a note, someone else can be on screen by now: go back to this person first.
+  const editor = () => { switchPerson(person); go({ name: "editor", n: a.n }); };
 
   /** Lay the kept words out in a template, no AI. The main resume is made from the profile. */
   const lay = async (t: Template, main = isMain) => {
-    const now = await readResumes(person).catch(() => resumes);
     setLaying(true);
     const o = { person, template: t.id, onDone: () => { refresh(); setTab("resume"); } };
-    await (main ? makeMain({ ...o, name: personName, edit: () => go({ name: "editor", file: personName }) })
-      : layOut({ ...o, report: rn!, company: a.company, name: newName(now ?? { items: [], jobs: {} }, jobs, a, personName), edit: editor }));
+    await (main ? makeMain({ ...o, name: personName, edit: () => { switchPerson(person); go({ name: "editor", file: personName }); } })
+      : layOut({ ...o, report: rn!, company: a.company, name: async () => newName((await readResumes(person).catch(() => resumes)) ?? { items: [], jobs: {} }, jobs, a, personName), edit: editor }));
     setLaying(false);
     loadResumes();
   };
@@ -131,9 +135,9 @@ export default function Job({ n }: { n: string }) {
     onDone: () => { refresh(); setTab("resume"); },
     rescue: async () => {
       const r = await readResumes(person);
-      return r.jobs[reportKey(a) ?? ""]?.content && !ownResume(r, a, personName) ? { label: "Lay it out without AI", primary: true, run: () => lay(t, false) } : null;
+      return r.jobs[reportKey(a) ?? ""]?.content && !ownResume(r, a, personName, jobs) ? { label: "Lay it out without AI", primary: true, run: () => lay(t, false) } : null;
     },
-    actions: () => [{ label: "Open the job", primary: true, run: () => go({ name: "job", n: a.n }) }],
+    actions: () => [{ label: "Open the job", primary: true, run: () => { switchPerson(person); go({ name: "job", n: a.n }); } }],
   });
 
   const use = async (r: Resume) => {
@@ -211,7 +215,7 @@ export default function Job({ n }: { n: string }) {
                 <button className="btn" disabled={!rn || working} onClick={() => setPick(content ? "change" : "make")}>Make it again</button></div>
             )}
             {went === "gone" && <p className="small res-sent">You applied with a resume that has since been deleted.</p>}
-            {sentAs && <p className="small res-sent">You applied with {sentAs.main ? "your main resume" : titleOf(sentAs, jobs, personName)}.</p>}
+            {sentText && <p className="small res-sent">You applied with {sentText}.</p>}
             {isMain && went === shown && <p className="small res-sent">You applied with your main resume.</p>}
             {!pdfPath ? <p className="hint">This resume has no PDF yet. {isPhone ? "Compile it in the editor on your computer." : "Open its LaTeX code and compile it."}</p>
               : pdfSrc === "" ? <p className="hint">This resume isn't on your phone yet. Connect to your computer to see it.</p>
@@ -224,7 +228,7 @@ export default function Job({ n }: { n: string }) {
                   <button className="btn primary" disabled={working} onClick={() => setPick("change")}><Icon name="doc" size="sm" />Lay it out</button>
                   <button className="btn" disabled={working} onClick={() => setPick("make")}><Icon name="zap" size="sm" />Write it again with AI</button>
                 </div>
-              </> : <><h2>No tailored resume yet</h2><p>Job Desk can rewrite your resume for this job, using only what is already in your resume, and save it as a PDF. Until then this job uses your main resume.</p>{makeButton}</>}
+              </> : <><h2>No tailored resume yet</h2><p>Job Desk can rewrite your resume for this job, using only what is already in your resume, and save it as a PDF.{mainResume(resumes, personName)?.pdf ? " To send your main resume instead, press the button and choose Use one I have." : ""}</p>{makeButton}</>}
               {went === "gone" && <p className="small">You applied with a resume that has since been deleted.</p>}
             </div>
           ))}

@@ -277,7 +277,7 @@ export async function saveForLater(person: string, name: string, rows: Row[]) {
       if (!on()) return;
       const rn = /\[(\d+)\]/.exec(r.report || "")?.[1];
       if (!rn) continue;
-      const resume = resumes && resumeFor(resumes, r, name);
+      const resume = resumes && resumeFor(resumes, r, name, rows);
       const mark = JSON.stringify([r, resume?.name, resume?.mtime]);
       const key = `mark\n${person}\n${r.n}`;
       if ((await kept<string>(key)) === mark) continue;

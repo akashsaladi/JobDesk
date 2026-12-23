@@ -20,7 +20,7 @@ import { useApp, resumeName, reportNum } from "../state";
 import { latex, latexNow, type TexResult, type TexProblem, type TexVersion, type SyncSpot } from "../engine";
 import { cliId, task } from "../runs";
 import { madeForJob, ownResume, reportKey, resumeFor, type Resumes } from "../resumes";
-import { readResumes, readTemplates } from "../resume-work";
+import { once, readResumes, readTemplates } from "../resume-work";
 import { Icon } from "../icons";
 import { notify, fail, info } from "../ui/notify";
 import { ProgressRing, useEstimatedProgress } from "../ui/ProgressRing";
@@ -99,12 +99,12 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   const app = n ? data.applications.find((a) => a.n === n) : undefined;
   // Undefined until the list of resumes is in: a job's resume can have any name.
   const [resumes, setResumes] = useState<Resumes | null | undefined>(undefined);
-  const name = file ?? (!app ? personName : resumes === undefined ? "" : (resumes && resumeFor(resumes, app, personName)?.name) ?? resumeName(personName, app.company, app.role));
+  const name = file ?? (!app ? personName : resumes === undefined ? "" : (resumes && resumeFor(resumes, app, personName, data.applications)?.name) ?? resumeName(personName, app.company, app.role));
   const isMain = name === personName;
   const item = resumes?.items.find((i) => i.name === name);
   // The job this resume was made for, and the jobs that use it.
-  const uses = resumes ? data.applications.filter((a) => ownResume(resumes, a, personName)?.name === name) : [];
-  const job = item && !isMain ? uses.find((a) => madeForJob(item, a, personName)) : undefined;
+  const uses = resumes ? data.applications.filter((a) => ownResume(resumes, a, personName, data.applications)?.name === name) : [];
+  const job = item && !isMain ? uses.find((a) => madeForJob(item, a, personName, data.applications)) : undefined;
   const label = isMain ? "Main resume" : app ? `${app.role} · ${app.company}` : job ? `${job.role} · ${job.company}` : name;
   // What it can be made again from: the profile, or the words kept for the job.
   const canRebuild = isMain || (!!job && !!resumes?.jobs[reportKey(job) ?? ""]?.content);
@@ -287,7 +287,8 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   // What fixes a failed compile: the main resume and a job's resume are made again from
   // their content by code (always valid LaTeX, facts from your resume). An older one with no
   // content kept goes to the AI.
-  const rebuild = () => task<TexResult>({
+  const rebuild = (): Promise<TexResult | null> => once(person, isMain ? name : reportNum(job!)!, () => task<TexResult>({
+    again: rebuild,
     title: `Making ${name}.pdf again`, typical: isMain ? 120 : 20, failTitle: "Could not make the resume again",
     work: async (step, onCancel) => {
       // It keeps its template. One from before templates could be chosen has the Classic one.
@@ -303,7 +304,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
       return h.done;
     },
     done: finished,
-  });
+  }));
   const aiFix = (fix: TexResult) => task<TexResult>({
     title: "Fixing the LaTeX", typical: 120, failTitle: "Could not fix the LaTeX",
     work: async (step, onCancel) => {
@@ -318,8 +319,9 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   });
   function finished(r: TexResult) {
     // One in the archive is never replaced: the new one has a name of its own, so open that.
-    if (file && r.name && r.name !== name) go({ name: "editor", file: r.name });
-    else took(r);
+    // When it failed there is no new one, and its text must not end up in the archived one.
+    if (!r.name || r.name === name) took(r);
+    else if (r.ok && file) go({ name: "editor", file: r.name });
     reread();
     if (r.ok) return { title: `${r.name || name}.pdf is ready`, desc: `Compiled with pdfLaTeX in ${(r.ms / 1000).toFixed(1)} s.`, actions: [{ label: "Open PDF", primary: true, run: () => r.pdf && openPdf(r.pdf, `${r.name || name}.pdf`) }] };
     notify({ type: "error", title: "The LaTeX still has a problem", desc: r.errors[0]?.msg, actions: fixAction(r) });

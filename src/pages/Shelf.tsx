@@ -1,7 +1,7 @@
 // Resume shelf: one card for each resume, the main one first, with where it went and how
 // many times it was used. Files that say the same share a card. Cover letters sit on
 // their own shelf, and resumes that were put away sit in the Archive under the others.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { openPdf } from "../ui/PdfReader";
 import { useApp, dataRootOf, type Application } from "../state";
@@ -12,7 +12,7 @@ import { archiveResumes, makeMain, readResumes, useTemplates } from "../resume-w
 import { isPhone, joinPath, trashName } from "../os";
 import { Icon } from "../icons";
 import { Dialog, Skeleton } from "../ui/bits";
-import { fail, notify } from "../ui/notify";
+import { fail, info, notify, plainError } from "../ui/notify";
 import { CoverDialog, writeCover, reportOf } from "../ui/CoverDialog";
 import { Companies, UsedFor } from "../ui/ResumeUse";
 import { TemplateDialog } from "../ui/TemplateDialog";
@@ -24,8 +24,10 @@ const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const NONE: Resumes = { items: [], jobs: {} };
 
 export default function Shelf() {
-  const { person, personName, root, data, go, refresh } = useApp();
+  const { person, personName, root, data, go, refresh, switchPerson } = useApp();
   const [resumes, setResumes] = useState<Resumes | null>(null);
+  const [err, setErr] = useState("");
+  const read = useRef(false);
   const [docs, setDocs] = useState<Doc[] | null>(null);
   const [shelf, setShelf] = useState<"cv" | "cover">("cv");
   const [coverOpen, setCoverOpen] = useState(false);
@@ -38,14 +40,18 @@ export default function Shelf() {
 
   const load = useCallback(async () => {
     await Promise.all([
-      readResumes(person).then(setResumes, (e) => { setResumes((r) => r ?? NONE); fail("Could not read your resumes", e); }),
+      // What was read before stays. With nothing read yet, the page says why instead of "none".
+      readResumes(person).then((r) => { read.current = true; setResumes(r); setErr(""); }, (e) => { if (read.current) fail("Could not read your resumes", e); else setErr(plainError(e) ?? "Your resumes could not be read."); }),
       call<Doc[]>(person, "documents").then((d) => setDocs(Array.isArray(d) ? d : []), () => setDocs((d) => d ?? [])),
     ]);
   }, [person]);
-  useEffect(() => { load(); return onConnected(load); }, [load]);
+  // Again when the job list was read again: work started on another page ends with that too.
+  useEffect(() => { load(); return onConnected(load); }, [load, data.applications]);
 
   // The LaTeX editor needs a big screen and a keyboard: it stays on the computer.
   const codeOf = (g: Group) => { const i = g.item; return !isPhone && i.type === "LaTeX" && i.tex ? () => go({ name: "editor", file: i.name }) : undefined; };
+  const openCard = (g: Group) => { const code = codeOf(g); if (g.item.pdf) openPdf(g.item.pdf); else if (code) code(); else info("This resume has no PDF yet", "Compile it in the editor on your computer first."); };
+  const lookLine = (g: Group) => <div className="s">{lookOf(g.item, templates)}{g.item.pdf ? "" : " · not compiled yet"}</div>;
   const byReport = useMemo(() => new Map(data.applications.map((a) => [reportNum(a), a])), [data.applications]);
   const { groups, gone } = useMemo(() => shelfOf(resumes ?? NONE, data.applications, personName), [resumes, data.applications, personName]);
   const main = groups.find((g) => g.main);
@@ -53,7 +59,7 @@ export default function Shelf() {
   const away = groups.filter((g) => g.archived);
   const covers = (docs ?? []).filter((d) => d.kind !== "cv").sort((a, b) => b.mtimeMs - a.mtimeMs);
 
-  const layMain = (t: Template) => makeMain({ person, name: personName, template: t.id, onDone: () => { load(); }, edit: () => go({ name: "editor", file: personName }) });
+  const layMain = (t: Template) => makeMain({ person, name: personName, template: t.id, onDone: refresh, edit: () => { switchPerson(person); go({ name: "editor", file: personName }); } });
   /** The first word on a card's tab: the company it is for. */
   const tabOf = (g: Group) => [...g.sent, ...g.waiting, ...g.was][0]?.company.split(" ")[0] ?? "Editor";
 
@@ -69,6 +75,7 @@ export default function Shelf() {
       else notify({ type: "ok", title: "Back on the shelf", desc: what });
     } catch (e) { fail(on ? "Could not move it to the archive" : "Could not move it back", e); }
     load();
+    refresh();
   };
 
   // Send a resume's files to the Recycle Bin or Trash, then reread the shelf.
@@ -96,8 +103,8 @@ export default function Shelf() {
   };
 
   const card = (g: Group<Application>, i: number) => (
-    <Sheet key={g.item.name} tab={tabOf(g)} color={TONES[i % TONES.length]} title={`${g.item.name}.pdf`} onClick={() => (g.item.pdf ? openPdf(g.item.pdf) : codeOf(g)?.())}
-      sub={<><div className="s">{lookOf(g.item, templates)}{g.item.pdf ? "" : " · not compiled yet"}</div><UsedFor g={g} /></>}
+    <Sheet key={g.item.name} tab={tabOf(g)} color={TONES[i % TONES.length]} title={`${g.item.name}.pdf`} onClick={() => openCard(g)}
+      sub={<>{lookLine(g)}<UsedFor g={g} /></>}
       extra={<Views pdf={g.item.pdf} onCode={codeOf(g)} more={{ label: g.archived ? "Move back" : "Move to archive", run: () => archive(g, !g.archived) }} title={`${g.item.name}.pdf`} busy={deleting === g} onDelete={() => setDoomed(g)} />} />
   );
 
@@ -109,13 +116,14 @@ export default function Shelf() {
       </div>
       <div className="row between" style={{ marginBottom: 22 }}>
         <div className="seg"><button className={shelf === "cv" ? "on" : ""} onClick={() => setShelf("cv")}>Resumes</button><button className={shelf === "cover" ? "on" : ""} onClick={() => setShelf("cover")}>Cover letters</button></div>
-        <span className="hint">{main ? 1 : 0} main resume · {others.length} made for jobs{away.length ? ` · ${away.length} in the archive` : ""} · stored on {isPhone ? "your" : "this"} computer</span>
+        <span className="hint">{resumes ? `${main ? 1 : 0} main resume · ${others.length} made for jobs${away.length ? ` · ${away.length} in the archive` : ""} · stored` : "Stored"} on {isPhone ? "your" : "this"} computer</span>
       </div>
-      {!(shelf === "cv" ? resumes : docs) ? <Skeleton rows={3} /> : (
+      {shelf === "cv" && !resumes && err ? <div className="tpl-note" role="alert"><Icon name="alert" size="sm" /><span>{err}</span><button className="btn" onClick={() => { setErr(""); load(); }}>Try again</button></div>
+        : !(shelf === "cv" ? resumes : docs) ? <Skeleton rows={3} /> : (
         <div className="shelf-row"><div className="shelf">
           {shelf === "cv" && (main ? (
-            <Sheet tab="Main resume" color="#1E5F74" title={`${personName}.pdf`} onClick={() => (main.item.pdf ? openPdf(main.item.pdf) : codeOf(main)?.())}
-              sub={<><div className="s">{lookOf(main.item, templates)}</div><UsedFor g={main} /></>}
+            <Sheet tab="Main resume" color="#1E5F74" title={`${personName}.pdf`} onClick={() => openCard(main)}
+              sub={<>{lookLine(main)}<UsedFor g={main} /></>}
               extra={<Views pdf={main.item.pdf} onCode={codeOf(main)} more={{ label: "Change template", run: () => setPick("change") }} title={`${personName}.pdf`} busy={deleting === main} onDelete={() => setDoomed(main)} />} />
           ) : (
             <div className="doc new" onClick={() => setPick("make")} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setPick("make")}><div className="sheet"><div style={{ textAlign: "center" }}><Icon name="plus" size="lg" /><div className="small" style={{ marginTop: 6 }}>Make main resume</div></div></div>

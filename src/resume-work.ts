@@ -6,7 +6,7 @@ import { latex, latexNow, type TexResult } from "./engine";
 import { cliId, task } from "./runs";
 import { isPhone } from "./os";
 import { openPdf } from "./ui/PdfReader";
-import type { NoteAction } from "./ui/notify";
+import { info, type NoteAction } from "./ui/notify";
 import type { Resumes, Templates } from "./resumes";
 
 /** A phone can be newer than Job Desk on its computer, which then doesn't know these requests. */
@@ -49,19 +49,35 @@ const ready = (o: Made, r: TexResult) => {
   return { title: `${r.name || o.name}.pdf is ready`, desc: said.join(" ") || `Made in ${(r.ms / 1000).toFixed(1)} s.`, actions };
 };
 
-/** Lay out the words kept for a job in a template. No AI. */
-export const layOut = (o: Made & { report: string; company: string }) => task<TexResult>({
-  title: `Resume for ${o.company}`, typical: 15, failTitle: `Could not lay out the resume for ${o.company}`,
-  work: async (step, onCancel) => {
-    const h = await latex<TexResult>(o.person, { action: "tailored", report: o.report, name: o.name, template: o.template }, (e) => { if (e.type === "status") step(e.label); });
-    onCancel(h.cancel);
-    return checked(await h.done);
-  },
-  done: (r) => ready(o, r),
+// The resumes being made right now, by person and by job (or the main one's name).
+const making = new Set<string>();
+/** Nothing is made twice at once, whichever screen it was started from: a second press only says so. */
+export async function once<T>(person: string, what: string, work: () => Promise<T | null>): Promise<T | null> {
+  const key = `${person}\n${what}`;
+  if (making.has(key)) { info("This resume is being made already", "A note tells you when it's ready."); return null; }
+  making.add(key);
+  try { return await work(); } finally { making.delete(key); }
+}
+
+/** Lay out the words kept for a job in a template. No AI. The name is asked for when it starts:
+ *  the resume the job had may have been sent since. */
+export const layOut = (o: Omit<Made, "name"> & { report: string; company: string; name: () => Promise<string> }): Promise<TexResult | null> => once(o.person, o.report, () => {
+  let name = "";
+  return task<TexResult>({
+    title: `Resume for ${o.company}`, typical: 15, failTitle: `Could not lay out the resume for ${o.company}`, again: () => layOut(o),
+    work: async (step, onCancel) => {
+      name = await o.name();
+      const h = await latex<TexResult>(o.person, { action: "tailored", report: o.report, name, template: o.template }, (e) => { if (e.type === "status") step(e.label); });
+      onCancel(h.cancel);
+      return checked(await h.done);
+    },
+    done: (r) => ready({ ...o, name }, r),
+  });
 });
 
 /** The main resume, from the profile. The AI is only asked when the profile changed. */
-export const makeMain = (o: Made) => task<TexResult>({
+export const makeMain = (o: Made): Promise<TexResult | null> => once(o.person, o.name, () => task<TexResult>({
+  again: () => makeMain(o),
   title: "Making your main resume", typical: 120, failTitle: "Could not make your main resume",
   work: async (step, onCancel) => {
     const h = await latex<TexResult>(o.person, { action: "write", source: { kind: "cv", cli: cliId() }, name: o.name, template: o.template }, (e) => { if (e.type === "status") step(e.label); });
@@ -69,4 +85,4 @@ export const makeMain = (o: Made) => task<TexResult>({
     return checked(await h.done);
   },
   done: (r) => ready(o, r),
-});
+}));

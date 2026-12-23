@@ -3,9 +3,8 @@
 // in a side notification; the whole log is kept so a failure can be explained.
 import { useSyncExternalStore } from "react";
 import { run as engineRun, type RunEvent } from "./engine";
-import { notify, type NoteAction } from "./ui/notify";
+import { notify, plainError, type NoteAction } from "./ui/notify";
 import { store } from "./state";
-import { hidePaths } from "./os";
 import { isOffline } from "./phone";
 
 export type RunKind = "evaluate" | "pdf" | "cover" | "research";
@@ -114,12 +113,7 @@ function toolStep(name: string) {
 const doneTitle = (k: RunKind, l: string) => ({ evaluate: `Checked: ${l}`, pdf: `Your resume for ${l} is ready`, cover: `Cover letter for ${l} is ready`, research: `Research on ${l} is ready` }[k]);
 const failTitle = (k: RunKind) => ({ evaluate: "Could not check", pdf: "Could not make the resume for", cover: "Could not write the cover letter for", research: "Could not research" }[k]);
 const secs = (r: Run) => `Took ${Math.round(((r.ended ?? Date.now()) - r.started) / 1000)} s.`;
-/** Engine errors are written for developers; keep the first sentence and drop paths. */
-function plain(msg?: string) {
-  if (!msg) return "Something went wrong.";
-  const first = msg.split(/(?<=\.)\s/)[0];
-  return hidePaths(first).slice(0, 220);
-}
+const plain = (msg?: string) => plainError(msg) ?? "Something went wrong.";
 
 /**
  * A background job that is not a career-ops run (write LaTeX, make a prep guide).
@@ -130,6 +124,8 @@ export function task<T>(o: {
   work: (step: (label: string) => void, onCancel: (f: () => void) => void) => Promise<T>;
   done: (r: T) => { title: string; desc?: string; actions?: NoteAction[] } | null;
   failTitle: string; retry?: boolean;
+  /** What "Try again" does, when it is more than the same work once more. */
+  again?: () => void;
 }): Promise<T | null> {
   const note = notify({ type: "work", title: o.title, desc: "Starting…", pct: 3 });
   const t0 = Date.now();
@@ -148,7 +144,7 @@ export function task<T>(o: {
     .catch((e) => {
       if (stopped) notify({ type: "info", title: "Stopped", desc: o.title });
       else if (isOffline(e)) goesOn(o.title);
-      else notify({ type: "error", title: o.failTitle, desc: plain(e instanceof Error ? e.message : String(e)), actions: o.retry === false ? undefined : [{ label: "Try again", primary: true, run: () => { task(o); } }] });
+      else notify({ type: "error", title: o.failTitle, desc: plain(e instanceof Error ? e.message : String(e)), actions: o.retry === false ? undefined : [{ label: "Try again", primary: true, run: () => { if (o.again) o.again(); else task(o); } }] });
       return null;
     })
     .finally(() => { clearInterval(tick); note.close(); });

@@ -46,6 +46,9 @@ function Body({ mode, company, current, note, onTemplate, onClose, have }: Props
   const [resume, setResume] = useState<Resume | null>(null);
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  // True while the dialog is open. After Cancel or Escape nothing may start any more.
+  const here = useRef(false);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
 
   const load = useCallback(() => { setErr(""); return readTemplates(person).then(setList, (e) => setErr(plainError(e) ?? "The templates could not be read.")); }, [person]);
   useEffect(() => { load(); }, [load]);
@@ -80,6 +83,7 @@ function Body({ mode, company, current, note, onTemplate, onClose, have }: Props
     if (asDefault && other && mode !== "default") {
       setBusy(true);
       try { await saveDefault(person, chosen.id); } catch (e) { fail("Could not change the default template", e); }
+      if (!here.current) return;
       setBusy(false);
     }
     onTemplate(chosen);
