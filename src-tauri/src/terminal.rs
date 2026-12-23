@@ -19,16 +19,20 @@ pub fn open_setup_terminal(app: AppHandle, kind: String) -> Result<(), String> {
 
 #[cfg(windows)]
 const LATEX: &str = include_str!("setup/latex-windows.ps1");
+#[cfg(windows)]
+const CLAUDE: &str = include_str!("setup/claude-windows.ps1");
 
 #[cfg(windows)]
 fn open(_app: &AppHandle, kind: &str, claude: &str) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let script = match kind {
-        "install-claude" => "Write-Host 'Installing Claude Code...'; irm https://claude.ai/install.ps1 | iex; Write-Host ''; Write-Host 'Done. Go back to Job Desk and click Sign in.'".to_string(),
+        "install-claude" => CLAUDE.to_string(),
         "login-claude" => format!("Write-Host 'Sign in to Claude below. When it says you are signed in, type /exit and go back to Job Desk.'; & '{}'", claude.replace('\'', "''")),
         _ => LATEX.to_string(),
     };
-    let mut cmd = programs::command("powershell");
+    // By its full path: some computers don't have it on PATH.
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let mut cmd = programs::command(format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe"));
     cmd.args(["-NoProfile", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", &script]);
     cmd.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE: the user sees and answers it
     cmd.spawn().map(|_| ()).map_err(|e| format!("Could not open PowerShell: {e}"))

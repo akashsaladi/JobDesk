@@ -131,6 +131,29 @@ jobs:
           path: screens/*
           if-no-files-found: ignore
 
+  # What a new Windows user presses in Setup, on a computer that has neither.
+  setup-windows:
+    name: setup on a new Windows PC
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Claude Code
+        shell: powershell
+        run: |
+          & powershell -NoProfile -ExecutionPolicy Bypass -Command (Get-Content -Raw src-tauri/src/setup/claude-windows.ps1)
+          & "$env:USERPROFILE\.local\bin\claude.exe" --version
+          if ($LASTEXITCODE) { exit 1 }
+      - name: MiKTeX, and a page made with it
+        shell: powershell
+        run: |
+          & powershell -NoProfile -ExecutionPolicy Bypass -Command (Get-Content -Raw src-tauri/src/setup/latex-windows.ps1)
+          $tex = "$env:LOCALAPPDATA\Programs\MiKTeX", "$env:ProgramFiles\MiKTeX" | ForEach-Object { "$_\miktex\bin\x64\pdflatex.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $tex) { exit 1 }
+          Set-Content page.tex '\documentclass{article}\usepackage{geometry,titlesec,enumitem,tabularx,fontawesome5}\usepackage[hidelinks]{hyperref}\begin{document}Asha \faGithub\end{document}'
+          & $tex --enable-installer -interaction=nonstopmode page.tex
+          if (-not (Test-Path page.pdf)) { exit 1 }
+
   latex:
     name: latex-${{ matrix.sh }}
     runs-on: ${{ matrix.os }}
@@ -249,7 +272,7 @@ jobs:
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [quick, desktop, latex, android, pair]
+    needs: [quick, desktop, setup-windows, latex, android, pair]
     runs-on: ubuntu-latest
     permissions:
       contents: write
