@@ -40,7 +40,13 @@ pub fn search_dirs() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            more.push(PathBuf::from(local).join(r"Programs\MiKTeX\miktex\bin\x64"));
+            let local = PathBuf::from(local);
+            more.push(local.join(r"Programs\MiKTeX\miktex\bin\x64"));
+            more.push(local.join(r"agy\bin")); // Antigravity
+            more.push(local.join(r"Programs\OpenAI\Codex\bin"));
+        }
+        if let Some(roaming) = std::env::var_os("APPDATA") {
+            more.push(PathBuf::from(roaming).join("npm"));
         }
         more.push(PathBuf::from(r"C:\Program Files\MiKTeX\miktex\bin\x64"));
         more.push(PathBuf::from(r"C:\Program Files\nodejs"));
@@ -69,10 +75,18 @@ pub fn find(name: &str) -> Option<PathBuf> {
     search_dirs().into_iter().map(|d| d.join(&exe)).find(|p| p.is_file())
 }
 
-/// Claude Code: on PATH, or where its own installer puts it.
-pub fn find_claude() -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
+/// The AI assistants Setup can install: id, name and program.
+pub const AGENTS: [(&str, &str, &str); 3] = [("claude", "Claude Code", "claude"), ("antigravity", "Antigravity", "agy"), ("codex", "Codex", "codex")];
+
+/// One of them, on PATH or where its own installer puts it.
+pub fn find_agent(id: &str) -> Option<PathBuf> {
+    let bin = AGENTS.iter().find(|a| a.0 == id)?.2;
+    let names = if cfg!(windows) { vec![format!("{bin}.exe"), format!("{bin}.cmd")] } else { vec![bin.to_string()] };
     search_dirs().iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
+}
+
+pub fn find_claude() -> Option<PathBuf> {
+    find_agent("claude")
 }
 
 /// The browser the engine prints PDFs with. The same places career-ops looks in

@@ -400,13 +400,15 @@ pub struct Tools {
     node: Option<String>,
     pdflatex: Option<String>,
     claude: Option<String>,
+    antigravity: Option<String>,
+    codex: Option<String>,
     browser: Option<String>,
 }
 
 #[tauri::command(async)]
 pub fn find_tools(app: AppHandle) -> Tools {
     let text = |p: Option<PathBuf>| p.map(|p| p.to_string_lossy().to_string());
-    Tools { node: text(find_node_for(&app)), pdflatex: text(programs::find("pdflatex")), claude: text(programs::find_claude()), browser: text(programs::find_browser()) }
+    Tools { node: text(find_node_for(&app)), pdflatex: text(programs::find("pdflatex")), claude: text(programs::find_claude()), antigravity: text(programs::find_agent("antigravity")), codex: text(programs::find_agent("codex")), browser: text(programs::find_browser()) }
 }
 
 pub fn run() {

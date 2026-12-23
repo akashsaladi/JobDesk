@@ -144,6 +144,15 @@ jobs:
           node scripts/run-setup.mjs claude
           & "$env:USERPROFILE\.local\bin\claude.exe" --version
           if ($LASTEXITCODE) { exit 1 }
+      - name: Antigravity and Codex
+        shell: powershell
+        run: |
+          node scripts/run-setup.mjs antigravity
+          node scripts/run-setup.mjs codex
+          & "$env:LOCALAPPDATA\agy\bin\agy.exe" --version
+          if ($LASTEXITCODE) { exit 1 }
+          & "$env:LOCALAPPDATA\Programs\OpenAI\Codex\bin\codex.exe" --version
+          if ($LASTEXITCODE) { exit 1 }
       - name: MiKTeX, and a page made with it
         shell: powershell
         run: |

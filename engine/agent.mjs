@@ -48,6 +48,13 @@ export async function runAgent({ kind, prompt, cli = "claude", timeoutMs = 300_0
   return { text, code };
 }
 
+/** Whether the chosen assistant answers: installed, signed in and with some use left. Uses very little of it. */
+export async function check({ cli }, signal) {
+  const { text, code } = await runAgent({ kind: "pdf", prompt: "This is a connection test. Reply with the single word READY and nothing else. Do not read any files.", cli, timeoutMs: 90_000 }, signal);
+  const said = text.replace(/\s+/g, " ").trim();
+  return { ok: /\bready\b/i.test(said) && said.length < 200, code, said: said.slice(0, 220) };
+}
+
 /** The body between a line `<<tag>>` and a line `<</tag>>`, or null. The first closer wins. */
 export function envelope(text, tag) {
   const m = new RegExp(`^<<${tag}>>\\s*$([\\s\\S]*?)^<</${tag}>>\\s*$`, "m").exec(text);
