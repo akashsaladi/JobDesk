@@ -22,12 +22,17 @@ export async function act(a, emit, signal) {
   switch (a.action) {
     case "find-search": return search();
     case "find-list": return list();
+    case "find-directory": return directory(a);
+    case "find-map": return setMap(a.on);
     case "find-lookup": return lookup(a);
     case "find-add": return addCompany(a);
     case "find-toggle": return toggle(a);
     case "find-remove": return remove(a);
     case "find-board": return board(a);
-    case "find-scan": return scan(a, emit, signal);
+    case "find-scan":
+      if (scanning) throw new Error("A company scan is already running for this profile.");
+      scanning = true;
+      try { return await scan(a, emit, signal); } finally { scanning = false; }
     case "find-read-jd": return readJd(a);
     default: throw new Error("unknown find action");
   }
@@ -146,7 +151,105 @@ async function list() {
     const i = boardIndex(boardsArr, id);
     return [id, { name: BOARDS[id].name, present: i >= 0, on: i >= 0 && boardsArr[i].enabled !== false }];
   }));
-  return { file, missing: !!missing, companies, boards, india };
+  const map = await load("lib/career-ops-index.mjs");
+  const { setting } = map.resolveIndexSetting(doc);
+  const stored = map.readIndexState(dataRoot()).consent;
+  const mapOn = map.decideIndexUse({ setting, stored, interactive: false }).use;
+  return { file, missing: !!missing, companies, boards, india, mapOn };
+}
+
+let scanning = false;
+async function setMap(on) {
+  if (typeof on !== "boolean") throw new Error("Choose whether to search the hiring map.");
+  const { file, text, doc, missing } = await readPortals();
+  if (missing) throw new Error("Save your search words first.");
+  const map = await load("lib/career-ops-index.mjs");
+  if (map.resolveIndexSetting(doc).setting === "ask") {
+    map.writeIndexState(dataRoot(), { consent: on ? "yes" : "no", consentAt: new Date().toISOString() });
+  } else {
+    const value = on ? "on" : "off";
+    const updated = text.replace(/^index[ \t]*:[ \t]*[^#\r\n]*/m, `index: ${value} `);
+    await commit(file, updated, { ...doc, index: value });
+  }
+  return list();
+}
+
+let catalog;
+async function readDirectory() {
+  const root = path.join(codeRoot(), "employers", "boards");
+  // The upstream directory doesn't ship Eightfold boards yet.
+  const entries = ["NetApp", "Bayer"].map(name => ({
+    name, url: `https://${name.toLowerCase()}.eightfold.ai/careers`, ats: "eightfold", jobs: null,
+  }));
+  for (const platform of await fs.promises.readdir(root, { withFileTypes: true })) {
+    if (!platform.isDirectory()) continue;
+    const folder = path.join(root, platform.name);
+    for (const file of await fs.promises.readdir(folder)) {
+      if (!file.endsWith(".ndjson")) continue;
+      const lines = await fs.promises.readFile(path.join(folder, file), "utf8");
+      for (const line of lines.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        const { name, careers_url: url, ats } = JSON.parse(line);
+        if (name && url?.startsWith("https://")) entries.push({ name, url, ats, jobs: null });
+      }
+    }
+  }
+  return entries.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function directory({ query, companies = [], offset = 0 }) {
+  catalog ??= readDirectory().catch((error) => { catalog = null; throw error; });
+  const entries = await catalog;
+  const term = String(query || "").trim().toLowerCase();
+  const preferred = new Set(companies.map((name) => name.toLowerCase()));
+  const rank = (entry) => {
+    const name = entry.name.toLowerCase();
+    if (term) return name === term ? 0 : name.startsWith(term) ? 1 : 2;
+    if (preferred.has(name)) return 0;
+    return /^(netapp|stripe|airbnb|adobe|nvidia|salesforce|uber|atlassian|paypal|databricks|cloudflare|figma|netflix|spotify|canva|reddit|coinbase)$/i.test(name) ? 1 : 3;
+  };
+  const groups = [[], [], [], []];
+  const featured = new Set();
+  for (const entry of entries) {
+    const name = entry.name.toLowerCase();
+    if (term && !name.includes(term) && entry.ats !== term) continue;
+    const group = rank(entry);
+    // Show one board per suggested company before its alternate locations.
+    groups[!term && group < 2 && featured.has(name) ? 2 : group].push(entry);
+    if (!term && group < 2) featured.add(name);
+  }
+  const matches = groups.flat();
+  if (!term && groups[2].length) {
+    // Keep the first page varied even when a company has many regional boards.
+    const unique = new Set();
+    const first = [], rest = [];
+    for (const entry of matches) {
+      const name = entry.name.toLowerCase();
+      if (first.length < 30 && !unique.has(name)) {
+        first.push(entry);
+        unique.add(name);
+      } else rest.push(entry);
+    }
+    return { total: matches.length, hits: first.concat(rest).slice(offset, offset + 30) };
+  }
+  return { total: matches.length, hits: matches.slice(offset, offset + 30) };
+}
+
+async function eightfoldLookup(name, slug) {
+  if (!/^[a-z0-9-]+$/.test(slug)) return null;
+  const url = `https://${slug}.eightfold.ai/careers`;
+  const provider = await load("providers/eightfold.mjs");
+  const tenant = provider.resolveTenant({ name, careers_url: url });
+  const signal = AbortSignal.timeout(7000);
+  const request = (endpoint) => fetch(endpoint, { signal, redirect: "error" });
+  let response = await request(provider.buildApiUrl(tenant, 0, 10));
+  const migrated = response.status === 403;
+  if (migrated) response = await request(provider.buildPcsxUrl(tenant, 0));
+  if (!response.ok) return null;
+  const body = await response.json();
+  const result = migrated ? provider.normalizePcsxPage(body) : body;
+  if (!Array.isArray(result?.positions)) return null;
+  return { name, url, ats: "Eightfold", jobs: result.count ?? null };
 }
 
 function itemLines(indent, fields, extra = []) {
@@ -279,6 +382,7 @@ async function lookup(a) {
   const slugs = vp.deriveSlugCandidates(q).slice(0, 6);
   if (!slugs.length) throw new Error("Write the company's name in English letters, or paste its careers page link.");
   const tries = slugs.flatMap((slug) => Object.keys(BOARD_URL).map((ats) => ({ slug, ats })));
+  const eightfold = eightfoldLookup(q, slugs[0]).catch(() => null);
   const hits = [];
   const probe = (t) => vp.probeSlug(t.ats, t.slug).then(
     (r) => (r && r.status !== "missing" ? { name: q, url: BOARD_URL[t.ats](r.slug ?? t.slug), ats: ATS_NAME[t.ats], jobs: r.jobCount ?? 0 } : null),
@@ -296,7 +400,9 @@ async function lookup(a) {
     });
     if (hits.some((h) => h.jobs > 0)) break;
   }
-  return { kind: "name", name: q, hits: [...hits].sort((x, y) => (y.jobs ?? 0) - (x.jobs ?? 0)) };
+  const board = await eightfold;
+  if (board) hits.unshift(board);
+  return { kind: "name", name: q, hits: hits.sort((x, y) => (y.jobs ?? 0) - (x.jobs ?? 0)) };
 }
 
 function guessName(u) {
@@ -380,7 +486,7 @@ function scan(a, emit, signal) {
         scanned: r.scanned ?? 0, found: r.found ?? 0, filtered: r.filtered ?? 0, duplicates: r.duplicates ?? 0,
         added: r.added ?? 0, addedUrls: r.added_urls ?? [], failed: (r.failed_boards ?? []).map((b) => b.company),
         skipped: r.skipped ?? 0, breakdown: scanBreakdown(history, previousSize, r),
-        partial: (r.partial ?? []).map((b) => b.company),
+        partial: (r.partial ?? []).map((b) => b.company), map: r.index,
       });
     });
   });

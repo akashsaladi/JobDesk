@@ -7,6 +7,9 @@ import { Dialog } from "./bits";
 import { notify, fail } from "./notify";
 import { addCompany, followList, lookupCompany, setBoard, setFollowed, unfollow, type BoardId, type FollowList, type Followed, type LookupHit } from "../find";
 import "./find.css";
+import { directory } from "../find";
+import { useApp } from "../state";
+import { openUrl } from "@tauri-apps/plugin-opener";
 
 type Row = Followed & { list: "tracked_companies" | "job_boards" };
 const INDIA: { id: BoardId; text: string }[] = [
@@ -26,6 +29,27 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
   const [add, setAdd] = useState("");
   const [found, setFound] = useState<{ name: string; kind: "name" | "link"; hits: LookupHit[] } | null>(null);
   const [addErr, setAddErr] = useState("");
+  const { data, go } = useApp();
+  const [detail, setDetail] = useState<LookupHit | null>(null);
+  const [browse, setBrowse] = useState(false);
+  const [term, setTerm] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [results, setResults] = useState<{ total: number; hits: LookupHit[] } | null>(null);
+  const [directoryError, setDirectoryError] = useState(false);
+  const suggested = useMemo(() => [...new Set(data.inbox.filter(j => !j.done).map(j => j.company).filter(Boolean))].slice(0, 300), [data.inbox]);
+
+  useEffect(() => {
+    if (!open || !browse) return;
+    let active = true;
+    setResults(null);
+    setDirectoryError(false);
+    const timer = setTimeout(() => {
+      directory(person, term, suggested, offset).then(r => {
+        if (active) setResults(r);
+      }).catch(() => { if (active) setDirectoryError(true); });
+    }, 200);
+    return () => { active = false; clearTimeout(timer); };
+  }, [open, browse, term, suggested, offset, person]);
 
   useEffect(() => {
     if (!open) return;
@@ -74,10 +98,60 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
     return r;
   });
 
+  if (detail) {
+    const saved = rows.find(r => r.url === detail.url);
+    const matches = (name: string) => name.trim().toLowerCase() === detail.name.trim().toLowerCase();
+    const inbox = data.inbox.filter(j => !j.done && matches(j.company));
+    const tracked = data.applications.filter(j => matches(j.company));
+    return <Dialog open={open} onClose={() => setDetail(null)} label={detail.name} wide>
+      <button className="btn ghost" onClick={() => setDetail(null)}>← Companies</button>
+      <h2 className="co-head">{detail.name}</h2>
+      <p className="small">{detail.ats} · {detail.url}</p>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn primary" disabled={!!busy || !list} onClick={() => saved ? toggleCompany(saved) : follow(detail)}>
+          {saved?.on ? "Unfollow" : "Follow"}
+        </button>
+        {detail.url.startsWith("https://") && <button className="btn" onClick={() => openUrl(detail.url).catch(e => fail("Could not open careers page", e))}>Careers page ↗</button>}
+      </div>
+      <h3 className="co-head">Inbox ({inbox.length})</h3>
+      {inbox.map(j => <p key={j.url}>{j.role} · {j.location}</p>)}
+      <h3 className="co-head">My jobs ({tracked.length})</h3>
+      {tracked.map(j => <div key={j.n}><button className="link-btn" onClick={() => go({ name: "job", n: j.n })}>{j.role} · {j.status}</button></div>)}
+      {!inbox.length && !tracked.length && <p className="small">Follow this company and run a scan to find matching openings.</p>}
+    </Dialog>;
+  }
+
   return (
     <Dialog open={open} onClose={onClose} label="Companies you follow" wide>
       <div className="row between"><h2 style={{ margin: 0 }}>Companies you follow</h2><button className="btn ghost" onClick={onClose} title="Close"><Icon name="x" size="sm" /></button></div>
       <p className="small">"Scan my companies" reads the career pages of every company that is switched on here.</p>
+      <div className="seg">
+        <button className={!browse ? "on" : ""} onClick={() => setBrowse(false)}>My companies</button>
+        <button className={browse ? "on" : ""} onClick={() => setBrowse(true)}>Discover companies</button>
+      </div>
+      {browse ? <>
+        <p className="small">Companies from your inbox appear first, followed by popular employers. Search by name or platform.</p>
+        <input className="input" placeholder="Search the employer directory" value={term}
+          onChange={e => { setTerm(e.target.value); setOffset(0); }} />
+        {directoryError ? <p role="alert">Could not read the employer directory.</p> : !results ? <p>Loading directory…</p> : <>
+          <div className="row between co-head">
+            <span>{results.total.toLocaleString()} boards</span>
+            <button className="btn" disabled={!offset} onClick={() => setOffset(offset - 30)}>Previous</button>
+            <button className="btn" disabled={offset + 30 >= results.total} onClick={() => setOffset(offset + 30)}>Next</button>
+          </div>
+          <div key={offset} className="list co-list">
+            {results.hits.map(h => {
+              const saved = rows.find(r => r.url === h.url);
+              return <div key={h.url} className="item co-row">
+                <Icon name="building" />
+                <div><button className="link-btn" onClick={() => setDetail(h)}>{h.name}</button><div className="small">{h.ats}</div></div>
+                <button className="btn" disabled={!!busy || !list} onClick={() => saved ? toggleCompany(saved) : follow(h)}>{saved?.on ? "Unfollow" : "Follow"}</button>
+              </div>;
+            })}
+          </div>
+        </>}
+        <button className="btn ghost" onClick={() => { setBrowse(false); setAdd(term); }}>Look up a live board, including Eightfold</button>
+      </> : <>
 
       <div className="fld" style={{ marginTop: 12 }}>
         <span className="fld-label">Follow a company</span>
@@ -86,7 +160,7 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
           <button className="btn" type="submit" disabled={!!busy}>{busy === "lookup" ? "Looking…" : "Look up"}</button>
         </form>
         {addErr ? <span className="fld-err" role="alert">{addErr}</span>
-          : <span className="fld-hint">{busy === "lookup" ? "Checking Greenhouse, Lever and Ashby. This can take up to a minute." : "Search saved companies and Greenhouse, Lever or Ashby by name. For Eightfold or Workday, paste the employer’s careers URL."}</span>}
+          : <span className="fld-hint">{busy === "lookup" ? "Checking saved companies and live job boards…" : "Search Greenhouse, Lever, Ashby and Eightfold by name or paste the employer’s careers URL."}</span>}
       </div>
       {found && found.hits.length > 0 && (
         <div className="list" style={{ marginTop: 8 }}>
@@ -140,7 +214,7 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
               return (
                 <div key={key} className="item act co-row">
                   <Icon name={r.list === "job_boards" ? "list" : "building"} />
-                  <div style={{ minWidth: 0 }}><div className="t">{r.name}{r.list === "job_boards" && <span className="small"> · job site</span>}</div><div className="s">{r.url ? hostOf(r.url) : r.provider}</div></div>
+                  <div style={{ minWidth: 0 }}><button className="link-btn" onClick={() => setDetail({ name: r.name, url: r.url, ats: r.provider || hostOf(r.url), jobs: null })}>{r.name}</button><div className="s">{r.url ? hostOf(r.url) : r.provider}</div></div>
                   <div className="row" style={{ gap: 6 }}>
                     <button className="btn ghost" aria-pressed={r.on} aria-label={`${r.on ? "Unfollow" : "Follow"} ${r.name}`} title={r.on ? "Switched on: scanned" : "Switched off: not scanned"} disabled={!!busy}
                       onClick={() => toggleCompany(r)}>{r.on ? "Unfollow" : "Follow"}</button>
@@ -152,6 +226,7 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
               );
             })}
           </div>}
+      </>}
     </Dialog>
   );
 }

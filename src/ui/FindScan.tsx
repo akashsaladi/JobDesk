@@ -6,7 +6,8 @@
 //     picks which results to keep.
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "../icons";
-import { useApp, colorsFor } from "../state";
+import { useApp, colorsFor, store } from "../state";
+import { setMap } from "../find";
 import { call, run } from "../engine";
 import { notify, fail } from "./notify";
 import { companyMark } from "./bits";
@@ -42,8 +43,47 @@ const SINCE = [{ d: 7, label: "Past week" }, { d: 30, label: "Past month" }];
 const few = (xs: string[], n = 3) => xs.length <= n ? xs.join(", ") : `${xs.slice(0, n).join(", ")} and ${xs.length - n} more`;
 const num = (n: number) => n.toLocaleString("en-IN");
 
+const scheduleKey = (root: string, person: string) => `scanSchedule.${root}.${person}`;
+const disabledSchedule = { hours: 0, next: 0 };
+
+function announce(result: ScanResult, person: string) {
+  if (result.added) notify({ type: "ok", title: `${person} · ${num(result.added)} new jobs`,
+    desc: "Open Find jobs to review your inbox.", dur: 8000 });
+}
+
+// A due scan runs once when the profile next becomes active, including after sleep.
+export function ScheduledScans() {
+  const { root, person, personName, refresh } = useApp();
+  useEffect(() => {
+    if (!root || !person) return;
+    const key = scheduleKey(root, person);
+    let active = true;
+    const check = async () => {
+      const schedule = store.get(key, disabledSchedule);
+      const current = kept.get(person);
+      if (!schedule.hours || Date.now() < schedule.next || (current && current.mode !== "idle" && current.running)) return;
+      store.set(key, { hours: schedule.hours, next: Date.now() + schedule.hours * 3600000 });
+      try {
+        const handle = await scanFollowed(person, 7, () => {});
+        const result = await handle.done;
+        if (result.stopped) return;
+        if (active && result.added) await refresh();
+        announce(result, personName);
+        if (!result.found && result.failed.length) fail(`${personName} · Scheduled scan`, followSummary(result));
+      } catch (error) { fail(`${personName} · Scheduled scan failed`, error); }
+    };
+    check();
+    const timer = window.setInterval(check, 60000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [root, person, personName, refresh]);
+  return null;
+}
+
 export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: string, label: string) => void; onManage?: () => void; listStamp?: number }) {
-  const { person, data, refresh } = useApp();
+  const { root, person, personName, data, refresh } = useApp();
+  const key = scheduleKey(root, person);
+  const [hours, setHours] = useState(() => store.get(key, disabledSchedule).hours);
+  const [savingMap, setSavingMap] = useState(false);
   const [st, setSt] = useScanState(person);
   const [since, setSince] = useState(7);
   const [search, setSearch] = useState<SearchWords | null>(null);
@@ -70,6 +110,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
       const r = await h.done;
       if (r?.stopped) { setSt({ mode: "idle" }); notify({ type: "info", title: "Scan stopped", desc: "Jobs found before you stopped it were not added." }); return; }
       await refresh();
+      announce(r, personName);
       setSt((s) => s.mode === "follow" ? { ...s, running: false, cancel: undefined, result: r } : s);
     } catch (e) {
       setSt((s) => s.mode === "follow" ? { ...s, running: false, cancel: undefined, error: e instanceof Error ? e.message : String(e) } : s);
@@ -126,7 +167,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
                 : `${companies} ${companies === 1 ? "company" : "companies"}${boards ? ` and ${boards} job ${boards === 1 ? "site" : "sites"}` : ""}. Job Desk reads their career pages and puts new jobs that match your search straight into your inbox. It can take a few minutes; you can keep working meanwhile.`}
             </div>
             <div className="row" style={{ gap: 8, marginTop: "auto" }}>
-              <button className="btn primary" disabled={!companies && !boards} onClick={() => scanMine(since)}><Icon name="scan" size="sm" />Scan my companies</button>
+              <button className="btn primary" disabled={!companies && !boards && !follow?.mapOn} onClick={() => scanMine(since)}><Icon name="scan" size="sm" />{follow?.mapOn ? "Scan companies + map" : "Scan my companies"}</button>
               {onManage && <button className="btn ghost" onClick={onManage}>Follow companies</button>}
             </div>
           </div>
@@ -143,7 +184,29 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
             </div>
           </div>
         </div>
-        <div className="small" style={{ marginTop: 10 }}>Both are free and use no AI.</div>
+        <div className="row between" style={{ marginTop: 14, gap: 16, flexWrap: "wrap" }}>
+          <label className="row" style={{ gap: 6 }}>
+            <input type="checkbox" checked={!!follow?.mapOn} disabled={!follow || follow.missing || savingMap}
+              onChange={async e => {
+                setSavingMap(true);
+                try { setFollow(await setMap(person, e.target.checked)); }
+                catch (error) { fail("Could not change the hiring map setting", error); }
+                finally { setSavingMap(false); }
+              }} />
+            Include the CareerOps hiring map
+          </label>
+          <label>Scan automatically <select className="input" style={{ width: "auto" }} value={hours} onChange={e => {
+            const interval = Number(e.target.value);
+            store.set(key, { hours: interval, next: Date.now() + interval * 3600000 });
+            setHours(interval);
+          }}>
+            <option value={0}>Off</option>
+            <option value={1}>Hourly</option>
+            <option value={6}>Every 6 hours</option>
+            <option value={24}>Daily</option>
+          </select></label>
+        </div>
+        <p className="small">The map sends search filters and dates to CareerOps. Your CV stays local. Scheduled scans check the past week for the active profile while Job Desk is open. Missed scans run on return.</p>
       </>}
 
       {st.mode === "follow" && <>
@@ -211,6 +274,11 @@ function followSummary(r: ScanResult) {
   let s = parts.join(", ") + ".";
   if (r.failed.length) s += ` Couldn't read ${few(r.failed, 2)}.`;
   if (r.partial?.length) s += ` Partially read: ${few(r.partial, 2)}.`;
+  if (r.map) {
+    s += ` Hiring map: ${r.map.state}, ${num(r.map.found ?? 0)} found.`;
+    if (r.map.reason) s += " " + r.map.reason;
+    if (r.map.new_companies?.length) s += " New employers: " + few(r.map.new_companies.map(c => c.company)) + ".";
+  }
   if (!r.added && r.breakdown?.title) s += " Try shorter titles such as Intern or Graduate.";
   return s;
 }
