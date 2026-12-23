@@ -14,9 +14,9 @@ import { latexNow } from "../engine";
 import { latexApp, os } from "../os";
 import { WindowButtons } from "../ui/bits";
 import { plainError } from "../ui/notify";
+import { ByHand, openSetup, useTools } from "../ui/Installs";
 import { Field, FormNote, rules, useForm } from "../ui/form";
 
-type Tools = { node: string | null; pdflatex: string | null; claude: string | null; browser: string | null };
 type Step = "where" | "you" | "ai" | "latex";
 const STEPS: [Step, string][] = [["where", "Your folder"], ["you", "About you"], ["ai", "Connect the AI"], ["latex", "LaTeX"]];
 
@@ -31,7 +31,8 @@ export default function Setup() {
   const [existing, setExisting] = useState<{ dir: string; names: string[] } | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [newId, setNewId] = useState<string | null>(null);
-  const [tools, setTools] = useState<Tools | null>(null);
+  // Looked at every few seconds on these steps, so an install shows up by itself.
+  const { tools, check: recheck } = useTools(step === "ai" || step === "latex");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -47,8 +48,6 @@ export default function Setup() {
       else setHome((await invoke<string | null>("default_home")) ?? "");
     })();
   }, [root]);
-  const recheck = () => invoke<Tools>("find_tools").then(setTools);
-  useEffect(() => { if (step === "ai" || step === "latex") recheck(); }, [step]);
 
   const useFolder = async (dir: string) => {
     setBusy(true); setErr("");
@@ -119,13 +118,14 @@ export default function Setup() {
         {step === "ai" && (
           <Card title="Connect the AI" text="JobDesk uses Claude Code to read job postings and write resumes. It runs on your own Claude account, so you sign in once.">
             <div className="stack" style={{ gap: 12 }}>
-              <Check ok={!!tools?.claude} title="Claude Code" detail={!tools ? "Checking…" : tools.claude ? "Installed." : "Not installed yet. Takes about a minute."}>
-                {tools && !tools.claude && <button className="btn" onClick={() => invoke("open_setup_terminal", { kind: "install-claude" }).catch((e) => setErr(String(e)))}>Install</button>}
+              <Check ok={!!tools?.claude} title="Claude Code" detail={!tools ? "Checking…" : tools.claude ? "Installed." : "Not installed yet. Takes about a minute."} more={tools && !tools.claude && <ByHand kind="install-claude" />}>
+                {tools && !tools.claude && <button className="btn" onClick={() => openSetup("install-claude")}>Install</button>}
               </Check>
-              <Check ok={false} optional title="Sign in to Claude" detail="A window opens. Sign in with your Claude account, then type /exit in it.">
-                <button className="btn" disabled={!tools?.claude} onClick={() => invoke("open_setup_terminal", { kind: "login-claude" }).catch((e) => setErr(String(e)))}>Sign in</button>
+              <Check ok={false} optional title="Sign in to Claude" detail="A window opens. Sign in with your Claude account, then type /exit in it." more={tools?.claude && <ByHand kind="login-claude" />}>
+                <button className="btn" disabled={!tools?.claude} onClick={() => openSetup("login-claude")}>Sign in</button>
               </Check>
             </div>
+            <p className="small" style={{ marginTop: 12 }}>You can also skip this. Finding and tracking jobs works without an AI, and Codex, Gemini CLI and others can be chosen later in Settings.</p>
             <div className="row" style={{ gap: 8, marginTop: 16 }}>
               <button className="btn primary pill big" disabled={!tools?.claude} onClick={() => setStep("latex")}>I've signed in<span className="arr"><Icon name="arrow" size="sm" /></span></button>
               <button className="btn ghost" onClick={recheck}><Icon name="refresh" size="sm" />Check again</button>
@@ -135,9 +135,9 @@ export default function Setup() {
         )}
 
         {step === "latex" && (
-          <Card title="LaTeX resumes (optional)" text="For resumes in the Overleaf style, compiled on this computer with no time limit. Everything else works without it.">
-            <Check ok={!!tools?.pdflatex} optional title={latexApp} detail={!tools ? "Checking…" : tools.pdflatex ? "Installed." : "Not installed. Free, about 5 minutes."}>
-              {tools && !tools.pdflatex && <button className="btn" onClick={() => invoke("open_setup_terminal", { kind: "install-latex" }).catch((e) => setErr(String(e)))}>Install</button>}
+          <Card title="LaTeX resumes (optional)" text="For resumes in the Overleaf style, made on this computer. Everything else works without it.">
+            <Check ok={!!tools?.pdflatex} optional title={latexApp} detail={!tools ? "Checking…" : tools.pdflatex ? "Installed." : "Not installed. Free, about 5 minutes."} more={tools && !tools.pdflatex && <ByHand kind="install-latex" />}>
+              {tools && !tools.pdflatex && <button className="btn" onClick={() => openSetup("install-latex")}>Install</button>}
             </Check>
             {tools && !tools.browser && (
               <div style={{ marginTop: 12 }}>
@@ -230,11 +230,11 @@ function Card({ title, text, children }: { title: string; text: string; children
   return <div className="card fade-in"><h2 style={{ marginTop: 0 }}>{title}</h2><p className="small" style={{ marginTop: -4, marginBottom: 14 }}>{text}</p>{children}</div>;
 }
 
-function Check({ ok, optional, title, detail, children }: { ok: boolean; optional?: boolean; title: string; detail: string; children?: ReactNode }) {
+function Check({ ok, optional, title, detail, more, children }: { ok: boolean; optional?: boolean; title: string; detail: string; more?: ReactNode; children?: ReactNode }) {
   return (
     <div className="row" style={{ alignItems: "flex-start", gap: 12 }}>
       <div className={`badge ${ok ? "b-ok" : optional ? "b-star" : "b-warn"}`} style={{ width: 32, height: 32, margin: 0 }}><Icon name={ok ? "check" : optional ? "bulb" : "alert"} size="sm" /></div>
-      <div style={{ flex: 1, minWidth: 0 }}><b>{title}</b><div className="small" style={{ overflowWrap: "anywhere" }}>{detail}</div></div>
+      <div style={{ flex: 1, minWidth: 0 }}><b>{title}</b><div className="small" style={{ overflowWrap: "anywhere" }}>{detail}</div>{more}</div>
       {children}
     </div>
   );

@@ -48,12 +48,15 @@ export function close(id: number) {
   setTimeout(() => { notes = notes.filter((x) => x.id !== id); emit(); }, 280);
 }
 export const ok = (title: string, desc?: string, actions?: NoteAction[]) => notify({ type: "ok", title, desc, actions });
-/** desc may be an Error from the engine: keep its first sentence and hide file paths. */
 export const fail = (title: string, desc?: unknown, actions?: NoteAction[]) => notify({ type: "error", title, desc: plainError(desc), actions });
+/** Engine errors are written for developers: keep the first sentence, with what the AI said
+ *  after it, and hide file paths. A long one is cut between two words. */
 export function plainError(e: unknown) {
   if (e == null || e === "") return undefined;
   const msg = e instanceof Error ? e.message : String(e);
-  return hidePaths(msg.split(/(?<=\.)\s/)[0]).slice(0, 220);
+  if (/no supported CLI is installed|No AI assistant is installed/i.test(msg)) return "No AI assistant is installed yet. Open Help (the ? at the top) and do the first two steps.";
+  const said = hidePaths(msg.split(/(?<=\.)\s(?!(?:It|The AI) (?:said|answered|wrote)\b)/)[0]).trim();
+  return said.length > 240 ? `${said.slice(0, 240).replace(/\s+\S*$/, "")}…` : said;
 }
 export const info = (title: string, desc?: string) => notify({ type: "info", title, desc });
 export function markRead() { unread = 0; emit(); }

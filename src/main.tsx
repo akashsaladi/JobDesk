@@ -7,6 +7,7 @@ import { IconSprite } from "./icons";
 import { isPhone } from "./os";
 import { AppProvider } from "./state";
 import App from "./App";
+import { Boundary } from "./ui/Boundary";
 import { PhoneGate } from "./pages/Phone";
 
 // Right-click menus are for text fields only; elsewhere the app behaves like a native window.
@@ -21,6 +22,6 @@ const app = <AppProvider><App /></AppProvider>;
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <IconSprite />
-    {isPhone ? <PhoneGate>{app}</PhoneGate> : app}
+    <Boundary>{isPhone ? <PhoneGate>{app}</PhoneGate> : app}</Boundary>
   </StrictMode>,
 );

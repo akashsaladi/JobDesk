@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { Boundary } from "./ui/Boundary";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -31,12 +32,13 @@ const Me = lazy(() => import("./pages/Me"));
 const Tools = lazy(() => import("./pages/Tools"));
 const Files = lazy(() => import("./pages/Files"));
 const Apply = lazy(() => import("./pages/Apply"));
+const Help = lazy(() => import("./pages/Help"));
 
 export const REPO = "https://github.com/akashsaladi/JobDesk";
 
 const TITLES: Record<string, string> = {
   home: "Home", find: "Find jobs", jobs: "My jobs", job: "Job", apply: "Apply", followups: "Follow-ups", prep: "Interview prep",
-  shelf: "Resume shelf", editor: "Resume editor", insights: "Insights", me: "My profile", tools: "More tools", files: "My files", settings: "Settings", setup: "Welcome",
+  shelf: "Resume shelf", editor: "Resume editor", insights: "Insights", me: "My profile", tools: "More tools", files: "My files", settings: "Settings", setup: "Welcome", help: "Help",
 };
 
 export default function App() {
@@ -86,7 +88,7 @@ export default function App() {
           </div>
           <PhoneBar />
           <main className="main" id="main">
-            <Suspense fallback={<div className="page on"><div className="sk" style={{ height: 120 }} /></div>}><Screen key={person} page={page} /></Suspense>
+            <Suspense fallback={<div className="page on"><div className="sk" style={{ height: 120 }} /></div>}><Boundary key={`${person} ${page.name}`} onHome={() => go({ name: "home" })}><Screen key={person} page={page} /></Boundary></Suspense>
           </main>
           <PdfReaderHost />
           <Tabs />
@@ -110,13 +112,13 @@ export default function App() {
           <div className="drag" data-tauri-drag-region />
           <button className="search-cap" onClick={() => setPalette(true)}><Icon name="find" size="sm" /><span>Search or jump to</span><span className="kbd">{modKey} K</span></button>
           <Bell open={drawer} onClick={() => setDrawer((d) => !d)} />
-          <button className="tb-btn" title="Help" onClick={() => openUrl(REPO + "#how-to-use")}><Icon name="help" /></button>
+          <button className="tb-btn" title="Help" onClick={() => go({ name: "help" })}><Icon name="help" /></button>
           {os === "win" && <WindowButtons />}
         </div>
         <main className="main" id="main">
           <Suspense fallback={<div className="page on"><div className="sk" style={{ height: 120 }} /></div>}>
             {/* A new person gets a fresh screen: nothing from the last person's page stays behind. */}
-            <Screen key={person} page={page} />
+            <Boundary key={`${person} ${page.name}`} onHome={() => go({ name: "home" })}><Screen key={person} page={page} /></Boundary>
           </Suspense>
         </main>
         <PdfReaderHost />
@@ -153,7 +155,7 @@ function Screen({ page }: { page: Page }) {
     case "home": return <Home />;
     case "find": return <Find />;
     case "jobs": return <Jobs />;
-    case "job": return <Job n={page.n} />;
+    case "job": return <Job key={page.n} n={page.n} />;
     case "apply": return <Apply n={page.n} />;
     case "followups": return <Followups />;
     case "prep": return <Prep />;
@@ -164,6 +166,7 @@ function Screen({ page }: { page: Page }) {
     case "tools": return <Tools />;
     case "files": return <Files />;
     case "settings": return <Settings />;
+    case "help": return <Help />;
     default: return <Home />;
   }
 }

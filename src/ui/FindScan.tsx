@@ -245,7 +245,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
                 catch (error) { fail("Could not change the hiring map setting", error); }
                 finally { setSavingMap(false); }
               }} />
-            Include the CareerOps hiring map
+            Include the hiring map
           </label>
           <label className="pc-only">Scan automatically <select className="input" style={{ width: "auto" }} value={hours} onChange={e => {
             const interval = Number(e.target.value);
@@ -258,7 +258,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
             <option value={24}>Daily</option>
           </select></label>
         </div>
-        <p className="small">The map sends search filters and dates to CareerOps. Your CV stays local.<span className="pc-only"> Scheduled scans check the past week for the active profile while Job Desk is open. Missed scans run on return.</span></p>
+        <p className="small">The map sends search filters and dates to career-ops.org. Your CV stays local.<span className="pc-only"> Scheduled scans check the past week for the active profile while Job Desk is open. Missed scans run on return.</span></p>
       </>}
 
       {st.mode === "follow" && <>

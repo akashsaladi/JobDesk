@@ -202,7 +202,7 @@ export function PhoneSettings() {
       <div className="card">
         <h2>About</h2>
         <b>Job Desk {ver}</b>
-        <div className="small">An app by Akash Saladi. Open source under the MIT licence. Built on the career-ops engine (MIT licence).</div>
+        <div className="small">An app by Akash Saladi. Open source under the MIT licence. Built on an open source engine (MIT licence).</div>
         <div className="row" style={{ marginTop: 12, flexWrap: "wrap", gap: 8 }}>
           <button className="btn" onClick={() => openUrl(REPO + "/releases")}><Icon name="download" size="sm" />Check for updates</button>
           <button className="btn" onClick={() => openUrl(REPO + "/issues/new")}><Icon name="flag" size="sm" />Report a problem</button>
