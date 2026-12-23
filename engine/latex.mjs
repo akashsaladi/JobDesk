@@ -94,6 +94,8 @@ function onPath(bin) {
   return null;
 }
 
+/** The LaTeX this system usually has. */
+const TEX_APP = { win32: "MiKTeX", darwin: "BasicTeX" }[process.platform] ?? "TeX Live";
 let texEngine;
 /**
  * Which TeX this computer has. career-ops prefers Tectonic when it is installed;
@@ -170,7 +172,7 @@ export async function compile(name, content, { auto = false } = {}) {
 
   const eng = pickEngine();
   if (eng.name === "tectonic") return compileWithCareerOps(name, t0);
-  if (!eng.name) return done({ ok: false, errors: [{ line: null, msg: "No LaTeX engine found. Install MiKTeX or TeX Live (pdfLaTeX), then try again." }] });
+  if (!eng.name) return done({ ok: false, errors: [{ line: null, msg: `No LaTeX engine found. Install ${TEX_APP} (it brings pdfLaTeX), then try again.` }] });
   if (!text.includes("\\begin{document}") || !text.includes("\\end{document}")) {
     return done({ ok: false, errors: [{ line: null, msg: `The file needs both \\begin{document} and \\end{document}.` }] });
   }

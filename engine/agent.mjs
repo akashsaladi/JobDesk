@@ -2,6 +2,7 @@
 // same tool limits career-ops gives that kind of worker (no file writes, no shell).
 // The agent replies with text; Job Desk's backend decides what, if anything, to save.
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const codeRoot = () => process.env.CAREER_OPS_CODE_ROOT;
 const dataRoot = () => process.env.CAREER_OPS_ROOT;
@@ -10,7 +11,7 @@ const dataRoot = () => process.env.CAREER_OPS_ROOT;
  *  onEvent: optional, gets each parsed event ({ tool } when it uses a tool, { text } as it writes). */
 export async function runAgent({ kind, prompt, cli = "claude", timeoutMs = 300_000, onEvent }, signal) {
   const web = path.join(codeRoot(), "web", "src", "lib");
-  const imp = (f) => import("file:///" + path.join(web, f).replace(/\\/g, "/"));
+  const imp = (f) => import(pathToFileURL(path.join(web, f)).href);
   const [{ resolveCliOrFallback }, { spawnHeadlessCli }, { claudeCliArgs }, { capabilitiesFor }, support] = await Promise.all([
     imp("clis.ts"), imp("spawn-cli.mjs"), imp("claude-invocation.mjs"), imp("worker-capabilities.mjs"), imp("run-cli-support.mjs"),
   ]);

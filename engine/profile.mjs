@@ -12,11 +12,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 const codeRoot = () => process.env.CAREER_OPS_CODE_ROOT;
 const dataRoot = () => process.env.CAREER_OPS_ROOT;
-const url = (file) => "file:///" + file.replace(/\\/g, "/");
+const url = (file) => pathToFileURL(file).href;
 const web = (f) => import(url(path.join(codeRoot(), "web", "src", ...f.split("/"))));
 const root = (f) => import(url(path.join(codeRoot(), f)));
 const yaml = () => createRequire(path.join(codeRoot(), "package.json"))("js-yaml");

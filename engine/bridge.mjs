@@ -19,6 +19,7 @@ import { register } from "node:module";
 import path from "node:path";
 import fs from "node:fs";
 import readline from "node:readline";
+import { pathToFileURL } from "node:url";
 import { NextRequest } from "./next-server-shim.mjs";
 
 const codeRoot = path.resolve(process.env.CAREER_OPS_CODE_ROOT || process.argv[2] || "");
@@ -47,7 +48,7 @@ async function handlerFor(route) {
   if (!handlers.has(route)) {
     const file = path.join(apiDir, ...route.split("/"), "route.ts");
     if (!fs.existsSync(file)) throw new Error(`no such route: ${route}`);
-    handlers.set(route, import("file:///" + file.replace(/\\/g, "/")));
+    handlers.set(route, import(pathToFileURL(file).href));
   }
   return handlers.get(route);
 }
@@ -104,7 +105,7 @@ async function callLib(msg) {
   try {
     const spec = LIBS[lib];
     if (!spec || !spec.fns.includes(fn)) throw new Error(`not allowed: ${lib}.${fn}`);
-    const mod = await import("file:///" + path.join(webDir, "src", spec.file).replace(/\\/g, "/"));
+    const mod = await import(pathToFileURL(path.join(webDir, "src", spec.file)).href);
     const json = await mod[fn](...args);
     out({ id, status: 200, json: json ?? null });
   } catch (e) {

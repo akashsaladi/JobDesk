@@ -6,6 +6,7 @@
 //   data/assessments.tsv              online tests (assessment-log.mjs)
 //   interview-prep/{company}-{role}-plan.ics   the plan's calendar (plan-ics.mjs)
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const dataRoot = () => process.env.CAREER_OPS_ROOT;
 export const codeRoot = () => process.env.CAREER_OPS_CODE_ROOT;
@@ -14,7 +15,7 @@ export const slug = (s) => String(s ?? "").normalize("NFKD").toLowerCase().repla
 /** Today as YYYY-MM-DD on this computer's clock (not UTC). */
 export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 /** One of career-ops' own modules, loaded from the engine folder. */
-export const core = (rel) => import("file:///" + path.join(codeRoot(), rel).replace(/\\/g, "/"));
+export const core = (rel) => import(pathToFileURL(path.join(codeRoot(), rel)).href);
 /** Where a mode file is: the engine folder when code and data live apart. */
 export const modePath = (rel) => (path.resolve(codeRoot()) !== path.resolve(dataRoot()) ? path.join(codeRoot(), "modes", rel) : path.join("modes", rel));
 /** A report path the tracker links to, or null when it isn't one. */

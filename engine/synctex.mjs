@@ -11,7 +11,9 @@ import zlib from "node:zlib";
 // "(1,10:8799518,9651486:22609920,455111,127431"  -> type, input tag, line, h, v, [W, H, D]
 const RECORD = /^([[(vhxkg$])(\d+),(\d+):(-?\d+),(-?\d+)(?::(-?\d+)(?:,(-?\d+),(-?\d+))?)?/;
 
-const norm = (p) => path.resolve(p).replace(/\\/g, "/").toLowerCase();
+// Windows and macOS ignore case in file names; Linux does not.
+const fold = (p) => (process.platform === "linux" ? p : p.toLowerCase());
+const norm = (p) => fold(path.resolve(p).replace(/\\/g, "/"));
 
 // Glue and kerns at the end of a printed line are tagged with the NEXT source line
 // (TeX has read ahead by the time it ends the paragraph), so characters and boxes are
@@ -26,7 +28,7 @@ const solidFirst = (recs) => { const s = recs.filter((r) => SOLID.has(r.type)); 
  */
 export function parseSynctex(text, texFile) {
   const want = norm(texFile);
-  const base = path.basename(texFile).toLowerCase();
+  const base = fold(path.basename(texFile));
   const inputs = new Map();
   let unit = 1, mag = 1000, xOff = 0, yOff = 0;
   const pages = new Map();
@@ -52,7 +54,7 @@ export function parseSynctex(text, texFile) {
     if (!m) continue;
     const [, type, tag, ln, h, v, W, H, D] = m;
     const file = inputs.get(tag) ?? "";
-    const ours = norm(file) === want || path.basename(file).toLowerCase() === base;
+    const ours = norm(file) === want || fold(path.basename(file)) === base;
     const rec = {
       type, line: ours ? Number(ln) : null,
       x: toPt(Number(h) + xOff), y: toPt(Number(v) + yOff),

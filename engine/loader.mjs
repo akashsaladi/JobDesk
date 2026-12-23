@@ -25,7 +25,7 @@ function find(base) {
 const DRAFT_STORE = "lib/cv-draft-store.mjs";
 const KEEP = new URL("./cv-draft-keep.mjs", import.meta.url).href;
 const realDraftStore = () => path.join(webSrc, ...DRAFT_STORE.split("/"));
-const isDraftStore = (file) => webSrc && path.resolve(file).toLowerCase() === realDraftStore().toLowerCase();
+const isDraftStore = (file) => webSrc && path.relative(realDraftStore(), path.resolve(file)) === "";
 
 export async function resolve(spec, ctx, next) {
   if (spec === "jobdesk-real:cv-draft-store") return { url: pathToFileURL(realDraftStore()).href, shortCircuit: true };
