@@ -8,15 +8,19 @@ import { isPhone } from "../os";
 /** A pop-up. "sheet" slides down from the toolbar (forms); "alert" sits in the middle (yes/no). */
 export function Dialog({ open, onClose, kind = "sheet", wide, children, label }: { open: boolean; onClose: () => void; kind?: "sheet" | "alert"; wide?: boolean; children: ReactNode; label: string }) {
   const box = useRef<HTMLDivElement>(null);
+  // Screens pass a new function each time they draw. Starting over for that would take the
+  // cursor out of the field someone is typing in.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
     // On a phone, focusing a field would bring the keyboard up over the dialog.
     const t = setTimeout(() => (isPhone ? box.current : box.current?.querySelector<HTMLElement>("input, textarea, select, button.primary, button"))?.focus(), 30);
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
     window.addEventListener("keydown", key);
     return () => { clearTimeout(t); window.removeEventListener("keydown", key); prev?.focus?.(); };
-  }, [open, onClose]);
+  }, [open]);
   return (
     <div className={`scrim${kind === "sheet" ? " sheet-mode" : ""}${open ? " on" : ""}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`dialog${wide ? " wide" : ""}`} ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label}>

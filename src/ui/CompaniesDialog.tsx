@@ -106,7 +106,7 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
     return <Dialog open={open} onClose={() => setDetail(null)} label={detail.name} wide>
       <button className="btn ghost" onClick={() => setDetail(null)}>← Companies</button>
       <h2 className="co-head">{detail.name}</h2>
-      <p className="small">{detail.ats} · {detail.url}</p>
+      <p className="small" style={{ overflowWrap: "anywhere" }}>{detail.ats} · {detail.url}</p>
       <div className="row" style={{ gap: 8 }}>
         <button className="btn primary" disabled={!!busy || !list} onClick={() => saved ? toggleCompany(saved) : follow(detail)}>
           {saved?.on ? "Unfollow" : "Follow"}
