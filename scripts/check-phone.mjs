@@ -188,7 +188,7 @@ try {
     await shot("connected");
     await click("Done");
   });
-  await step("a used code is refused", async () => {
+  await step("the computer stops taking new phones", async () => {
     assert.equal((await native("phones_status")).pairing, false);
   });
   await step("the phone shows a report and the resume", async () => {
