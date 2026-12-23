@@ -144,10 +144,73 @@ jobs:
           npm run engine:bundle
           node scripts/smoke-engine.mjs --latex
 
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            src-tauri/target
+          key: cargo-android-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/gen/android/**/*.kts') }}
+          restore-keys: cargo-android-
+      - name: Packages
+        run: npm ci --no-audit --no-fund
+      - name: Build
+        env:
+          KEYSTORE: ${{ secrets.JOBDESK_KEYSTORE_B64 }}
+          JOBDESK_KEYSTORE_PASSWORD: ${{ secrets.JOBDESK_KEYSTORE_PASSWORD }}
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          # Pull requests from other people don't get the key. Their APK stays unsigned.
+          if [ -n "$KEYSTORE" ]; then
+            export JOBDESK_KEYSTORE="$RUNNER_TEMP/jobdesk.keystore"
+            trap 'rm -f "$JOBDESK_KEYSTORE"' EXIT
+            printf '%s' "$KEYSTORE" | base64 -d > "$JOBDESK_KEYSTORE"
+          fi
+          npx tauri android build --apk --ci
+          ls -la src-tauri/gen/android/app/build/outputs/apk/universal/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-unchecked
+          path: src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
+      - name: Check the APK
+        env:
+          EMULATOR: "1"
+        run: |
+          sudo chmod 666 /dev/kvm
+          bash scripts/check-apk.sh src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: job-desk-android
+          path: out/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-android
+          path: screens/*
+          if-no-files-found: ignore
+
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [desktop, latex]
+    needs: [quick, desktop, latex, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
