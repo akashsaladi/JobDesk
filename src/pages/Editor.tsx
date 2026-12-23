@@ -495,7 +495,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
           {logOpen && <pre className="log" style={{ margin: 0, padding: "0 14px 10px" }}>{res.log.slice(-6000)}</pre>}
         </div>
       )}
-      <div className="ed-status">{status}<span>pdfLaTeX · same engine as Overleaf · no time limit</span><span className="row" style={{ gap: 6 }}><Icon name="doc" size="sm" />{name}.pdf</span></div>
+      <div className="ed-status">{status}<span>pdfLaTeX · same engine as Overleaf</span><span className="row" style={{ gap: 6 }}><Icon name="doc" size="sm" />{name}.pdf</span></div>
     </div>
   );
 }

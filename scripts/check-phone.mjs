@@ -148,6 +148,12 @@ try {
     assert.match(code, /^jobdesk:\/\/pair\?v=1&/);
     return code;
   };
+  // The LaTeX editor adds its styles while it runs. When the packaged app refuses them, its
+  // text can't be seen, and no test in an ordinary browser notices.
+  await step("the computer accepts the editor's styles", async () => {
+    const width = await js("const s = document.createElement('style'); s.textContent = '#style-check{width:7px}'; document.head.append(s); const d = document.createElement('div'); d.id = 'style-check'; document.body.append(d); const w = getComputedStyle(d).width; d.remove(); s.remove(); return w;");
+    if (width !== "7px") throw new Error(`an added style was refused (${width})`);
+  });
   await step("the computer shows a code a camera can read", async () => {
     await sleep(5000); // past the opening splash
     await click("Settings");
