@@ -50,9 +50,9 @@
 
 ## Overview
 
-Job Desk brings the [career-ops](https://github.com/santifer/career-ops) engine to the desktop. Each person gets a separate folder for their profile, saved postings, application tracker and documents. You review each application and submit it yourself.
+Job Desk brings the [career-ops](https://github.com/career-ops-hq/career-ops) engine to the desktop. Each person gets a separate folder for their profile, saved postings, application tracker and documents. You review each application and submit it yourself.
 
-- **Find jobs** by scanning company sites, syncing Haveloc or pasting a posting. Filter by source and posting date, or sort by closing time.
+- **Find jobs** by following companies, searching job sites, syncing Haveloc or pasting a posting. Company scans can also run on their own, from hourly to daily. Filter by source and posting date, or sort by closing time.
 - **Save a job** with **⋯ → Move to My jobs**. Choose **Check fit** for a score and a report. You can still use saved Haveloc postings for practice after the deadline.
 - **Prepare an application** with a tailored resume, a cover letter and a check of PDF readability and keyword coverage. For Haveloc, open the posting and upload the resume there.
 - **Edit and review files** in the built-in LaTeX editor and PDF reader. The resume shelf keeps drafts together, and My files opens documents from your data folder.
@@ -69,7 +69,7 @@ The computer does the scoring, the writing and the LaTeX. The phone needs a comp
 | Phones | Android 7 or newer |
 | Bundled runtime | Node.js and career-ops, in every desktop build |
 | Startup | Five-second splash while the app loads, with a static option under reduced motion |
-| Storage | One local folder per profile, and a copy on each phone you pair |
+| Storage | One local folder per profile. A paired phone keeps a copy of the jobs, reports and resumes of the profiles you open on it |
 | Checked on every build | The packaged engine and app on all six desktop builds, and a phone paired with the Linux app |
 
 ## How it works
@@ -81,10 +81,12 @@ flowchart LR
     C --> D["career-ops engine"]
     D --> E["Configured assistant"]
     D --> F["people/&lt;name&gt;/<br/>cv.md, tracker, reports, PDFs"]
-    P["Android app<br/>(same screens, offline copy)"] <-->|encrypted, same Wi-Fi| B
+    P["Android app<br/>(most of the same screens, offline copy)"] <-->|encrypted, same Wi-Fi| B
 ```
 
 The desktop window starts a separate engine process for each active profile. The engine reads the profile and tracker from disk. When you request a fit report or a draft, the configured assistant can send relevant profile and posting text to its provider.
+
+Scans read company career pages and job sites directly. If you tick **Include the CareerOps hiring map**, your search filters (such as job titles and country) and dates go to career-ops.org, but your resume doesn't. Automatic scans are off until you choose how often, and they only run while Job Desk is open.
 
 A paired phone talks straight to the computer over the local network. The QR code carries a one-time key, and the phone then gets its own key, which you can remove in Settings. If a job's status changed on both sides while they were apart, the phone asks which one to keep.
 
@@ -107,7 +109,7 @@ The desktop installers aren't signed with a paid certificate, so Windows and mac
 
 - **Windows:** in the SmartScreen window, choose **More info**, then **Run anyway**. The installer runs under your Windows account and downloads WebView2 if needed.
 - **macOS:** drag Job Desk to Applications and open it. When macOS blocks it, go to **System Settings > Privacy & Security** and choose **Open Anyway**.
-- **Linux:** run `sudo apt install ./<file>.deb` or `sudo dnf install ./<file>.rpm`. For the AppImage, run `chmod +x <file>.AppImage` and open it.
+- **Linux:** run `sudo apt install ./<file>.deb` or `sudo dnf install ./<file>.rpm` (`sudo zypper install` on openSUSE). For the AppImage, run `chmod +x <file>.AppImage` and open it.
 
 On first launch, choose your existing data folder or create a new one in `Documents/JobDesk`, then add your profile and resume. Sign in to a supported assistant for scoring and writing. LaTeX resumes also need MiKTeX (Windows), BasicTeX (macOS) or TeX Live (Linux), which the Setup screen can install.
 
@@ -119,11 +121,11 @@ To update, close Job Desk and install the newer version over it. Keep your exist
 2. On the computer, open **Settings**, turn on **Use Job Desk on your phone** and choose **Add a phone**.
 3. On the phone, choose **Scan the code** while both are on the same Wi-Fi.
 
-The two sync whenever they share a network and Job Desk is open on the computer. Changes you make elsewhere wait on the phone until then.
+The two sync whenever they share a network and Job Desk is open on the computer. A job status you change elsewhere waits on the phone until then. Other changes need the computer.
 
 ## Quick start (build from source)
 
-You need Node.js 22.12 or newer, stable Rust and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system. The commands are the same in PowerShell, macOS Terminal and a Linux shell.
+You need Node.js 22.19 or newer (the builds use 24), stable Rust and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system. The commands are the same in PowerShell, macOS Terminal and a Linux shell.
 
 ```bash
 git clone https://github.com/akashsaladi/JobDesk.git
@@ -142,9 +144,9 @@ npm run release
 
 The bundle script uses the committed engine in `career-ops/` and the local Node.js runtime. The installers appear in `src-tauri/target/release/bundle/`.
 
-For the Android app, install the Android SDK and NDK, set `ANDROID_HOME` and `NDK_HOME`, add the Rust Android targets and run `npx tauri android build --apk`. Without a signing key the APK comes out unsigned, and Android won't install it.
+For the Android app, install JDK 17, the Android SDK and the NDK, set `ANDROID_HOME` and `NDK_HOME`, add the Rust Android targets and run `npx tauri android build --apk`. Without a signing key the APK comes out unsigned, and Android won't install it.
 
-Pushing a version tag such as `v0.3.0` builds every package on GitHub and collects them in a draft release.
+Pushing a version tag such as `v0.3.0` builds every package on GitHub. The tag has to match the version in `src-tauri/tauri.conf.json`. When every check passes, the packages go into a draft release.
 
 ## Usage
 
@@ -206,7 +208,7 @@ JobDesk/
 ├── docs/ENGINE.md         ← how the engine is kept up to date
 ├── scripts/
 │   ├── bundle-engine.mjs  ← copies the engine and Node.js for a release
-│   ├── check-packages.sh  ← installs and tests each desktop package
+│   ├── check-packages.sh  ← opens and tests each desktop package
 │   ├── check-phone.mjs    ← pairs the APK with the desktop app and uses both
 │   └── engine-update.mjs  ← engine:status and engine:update
 └── design/                ← brand kit and early mockups
@@ -232,7 +234,7 @@ Everything is written into the person's own folder, `people/<name>/`, by career-
 | Document | Who it is for |
 |---|---|
 | [Engine maintenance](docs/ENGINE.md) | Updating and packaging the bundled engine |
-| [career-ops README](https://github.com/santifer/career-ops#readme) | How the engine scores jobs and writes resumes |
+| [career-ops README](https://github.com/career-ops-hq/career-ops#readme) | How the engine scores jobs and writes resumes |
 | [`design/brand-kit/JobDesk-Brand-Kit/README.md`](design/brand-kit/JobDesk-Brand-Kit/README.md) | Logos, colours and fonts |
 
 ---
@@ -241,12 +243,12 @@ Everything is written into the person's own folder, `people/<name>/`, by career-
 
 | Problem | Fix |
 |---|---|
-| "No AI assistant is installed" | Install Claude Code from the Setup screen, then sign in once |
+| "No AI assistant is installed" | Install Claude Code (Setup offers it on first launch), sign in once, then restart Job Desk |
 | LaTeX resume won't compile | Install MiKTeX, BasicTeX or TeX Live, restart Job Desk, then use "Rebuild from my resume" in the editor |
 | "Fact check failed" | A line isn't backed by your `cv.md`. Add the fact to `cv.md` if it's true, or let the app rebuild the resume |
 | Deleted a resume by mistake | Open the Recycle Bin or Trash and restore it |
 | A change made outside the app doesn't show | Press **Reload** on My jobs |
-| The phone can't reach the computer | Put both on the same Wi-Fi, keep Job Desk open and allow it through the firewall (port 47615, TCP and UDP) |
+| The phone can't reach the computer | Put both on the same Wi-Fi, keep Job Desk open and allow it through the firewall (port 47615, or the next free one up to 47624, TCP and UDP) |
 | It still can't, on college or guest Wi-Fi | Those networks often keep devices apart. Connect the computer to the phone's hotspot |
 | Android refuses to update the app | The new APK must come from the same releases page. An APK you built yourself has another key |
 
@@ -268,7 +270,7 @@ For a pull request, run `npm run build` and test the affected screen with `npm r
 
 ## Acknowledgements
 
-- [career-ops](https://github.com/santifer/career-ops) by Santiago Fernández de Valderrama (MIT): the engine Job Desk runs on
+- [career-ops](https://github.com/career-ops-hq/career-ops) by Santiago Fernández de Valderrama (MIT): the engine Job Desk runs on
 - [Tauri](https://tauri.app/), [React](https://react.dev/), [CodeMirror](https://codemirror.net/), [PDF.js](https://mozilla.github.io/pdf.js/) and [Mammoth](https://github.com/mwilliamson/mammoth.js) (for Word files), [snow](https://github.com/mcginty/snow) (the encrypted phone link)
 - Geist fonts by Vercel
 

@@ -62,7 +62,7 @@ When every file is done, finish with `git commit -m "career-ops: update to <sha>
 
 Edit the files in `career-ops/` and commit them here like any other change. It helps to keep engine changes in their own commits, with messages starting `career-ops:`, so they are easy to find later (`git log -- career-ops`) and easy to send upstream.
 
-To see a change in the app, run `npm run engine:bundle` again and restart `npm run app`.
+To see a change in the app, restart `npm run app`. It runs `career-ops/` directly once `npm run engine:deps` has been run. Without that it uses the last bundle, so run `npm run engine:bundle` first.
 
 To run engine scripts or tests straight from `career-ops/`, install its packages once with `npm run engine:deps`. They go into `career-ops/node_modules/`, which git ignores.
 

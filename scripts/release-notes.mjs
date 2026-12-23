@@ -35,8 +35,8 @@ ${rows.join("\n")}
 
 - **Windows:** the installer isn't signed. If SmartScreen appears, choose **More info**, then **Run anyway**.
 - **macOS:** the app isn't notarised by Apple. Drag it to Applications and open it once. When macOS blocks it, go to System Settings > Privacy & Security and choose **Open Anyway**.
-- **Linux:** for the AppImage, run \`chmod +x\` on the file, then open it. For the others, use \`sudo apt install ./file.deb\` or \`sudo dnf install ./file.rpm\`.
-- **Android:** open the APK on the phone and allow your browser or file app to install it. Then in Job Desk on your computer, open Settings > Phone and scan the code.
+- **Linux:** for the AppImage, run \`chmod +x\` on the file, then open it. For the others, use \`sudo apt install ./file.deb\` or \`sudo dnf install ./file.rpm\` (\`sudo zypper install\` on openSUSE).
+- **Android:** open the APK on the phone and allow your browser or file app to install it. Then in Job Desk on your computer, open Settings, turn on **Use Job Desk on your phone**, choose **Add a phone** and scan the code with the phone.
 
 Close Job Desk before you update it. Your data folder stays as it is.
 
