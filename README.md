@@ -44,7 +44,7 @@ Follow companies, search across job sites, paste a link or a LinkedIn alert, or 
 
 Job Desk asks which template to use each time, with your default already chosen. There are ten built in, two in LaTeX and eight web page designs. You can switch a resume to another template later without the AI writing it again.
 
-<img src="docs/images/template-dialog.webp" width="800" alt="Choosing a template for a new resume. One page is marked as the default, and each template shows a picture and its type">
+<img src="docs/images/template-dialog.webp" width="800" alt="Choosing a template for a new resume. Simple is marked as the default, and each template shows a picture and its type">
 
 ### See where every resume went
 
@@ -56,7 +56,7 @@ Each resume is on the shelf once, with the companies you sent it to and how many
 
 The PDF updates as you type, mistakes are marked on their line, and older versions are kept.
 
-<img src="docs/images/latex-editor.webp" width="800" alt="LaTeX code on the left and the finished one-page resume on the right">
+<img src="docs/images/latex-editor.webp" width="800" alt="LaTeX code on the left and the finished resume on the right">
 
 ### Apply and keep track
 
@@ -101,8 +101,23 @@ chmod +x <file>.AppImage && ./<file>.AppImage
 
 1. Open Job Desk and choose where to keep your files. It suggests `Documents/JobDesk`.
 2. Add your details and import your resume from a PDF, Word or LaTeX file.
-3. Sign in to an AI assistant. Setup installs Claude Code for you. Codex, Gemini CLI, GitHub Copilot CLI and others also work if you have them.
-4. For the **One page** and **Classic** templates, let Setup install LaTeX. It is free, about 150 MB on Windows, 210 MB on a Mac and up to 900 MB on Linux. The web page templates need Chrome, Edge, Brave or Chromium instead.
+3. Choose **Install** next to Claude Code, then **Sign in** with your own account. Codex, Gemini CLI, GitHub Copilot CLI and others also work if you have them.
+4. For the **Simple** and **Classic** templates, choose **Install** next to MiKTeX (BasicTeX on a Mac, TeX Live on Linux). It is free, about 150 MB on Windows, 210 MB on a Mac and up to 900 MB on Linux. The web page templates need Chrome, Edge, Brave or Chromium instead.
+
+The **?** at the top of the app opens **Help**, which has the same steps with buttons and shows which ones are done.
+
+<details>
+<summary>An install button doesn't work</summary>
+
+Open PowerShell on Windows, or Terminal on a Mac or Linux, and run the command yourself. Job Desk notices when it is done.
+
+| What | Windows | macOS | Linux |
+|---|---|---|---|
+| Claude Code | `irm https://claude.ai/install.ps1 \| iex` | `curl -fsSL https://claude.ai/install.sh \| bash` | `curl -fsSL https://claude.ai/install.sh \| bash` |
+| LaTeX | `winget install --id MiKTeX.MiKTeX -e --source winget` | `brew install --cask basictex` | `sudo apt install texlive-latex-extra texlive-fonts-extra` |
+
+Then run `claude` once to sign in.
+</details>
 
 To update, close Job Desk and install the newer version over it. Your files stay where they are.
 
@@ -128,7 +143,7 @@ Job Desk has no account, no server of its own and no usage tracking. This is wha
 |---|---|---|
 | Check a job, or have something written | Your resume, your profile and the job posting | Your AI assistant's provider |
 | Scan for jobs (automatic scans are off until you turn them on) | Ordinary page requests | Company career pages and job sites, and GitHub for lists of companies |
-| Tick **Include the CareerOps hiring map** | Job titles, country, job type and dates. Never your resume | career-ops.org |
+| Tick **Include the hiring map** | Job titles, country, job type and dates. Never your resume | career-ops.org |
 | Use **Apply with Job Desk** | The answers and resume you approved | The employer's form |
 | Pair a phone | Your jobs, reports and resumes, encrypted | Your own Wi-Fi only |
 
@@ -178,7 +193,7 @@ On a Mac, use `⌘` in place of `Ctrl`.
 
 | Problem | Fix |
 |---|---|
-| No AI assistant is found | Install one from Setup or Settings and sign in once, then restart Job Desk |
+| No AI assistant is found | Open **Help** (the **?** at the top) and do the first two steps |
 | A resume won't compile | Install LaTeX from **Settings**, then choose **Rebuild** in the editor. Or pick a web page template, which doesn't need LaTeX |
 | The fact check stops a resume | A line isn't backed by your profile. Add the fact there if it is true, or rebuild the resume |
 | You deleted a resume by mistake | Restore it from the Recycle Bin or Trash |
