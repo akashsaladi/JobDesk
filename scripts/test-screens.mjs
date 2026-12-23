@@ -21,7 +21,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const within = (ms, what, p) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(`${what} took more than ${ms / 1000} s`)), ms); })]).finally(() => clearTimeout(t)); };
 
 /* ===== The pretend engine. Runs inside the page, before the app does. ===== */
-function pretend({ due, dark, latex = true, resumes: own, alsoSent = [] } = {}) {
+/** `jobs`, `files`, `uses`, `without`: more jobs and resumes, or one less. `hold`: actions that wait
+ *  for t.release(). `broken`: actions that fail. `badLay`: a layout doesn't compile. `two`: Ben too. */
+function pretend({ due, dark, latex = true, resumes: own, alsoSent = [], jobs = [], files = [], uses = {}, without = [], hold = [], broken = [], badLay, two, noAi = false, badPage = false } = {}) {
   if (location.protocol !== "http:") return;
   const set = (k, v) => localStorage.setItem(`jd.${k}`, JSON.stringify(v));
   const job = (n) => ({ url: `https://example.com/${n}`, company: `Firm ${n}`, role: "Analyst", done: false });
@@ -29,7 +31,8 @@ function pretend({ due, dark, latex = true, resumes: own, alsoSent = [] } = {}) 
   t.job = job;
   localStorage.clear();
   if (dark != null) { set("appearance", dark ? "dark" : "light"); localStorage.setItem("jd.appearance.raw", dark ? "dark" : "light"); }
-  set("root", "/r"); set("person", "asha"); set("people", [{ id: "asha", name: "Asha Rao", ready: true }]);
+  const people = [{ id: "asha", name: "Asha Rao", ready: true }, ...(two ? [{ id: "ben", name: "Ben Example", ready: true }] : [])];
+  set("root", "/r"); set("person", "asha"); set("people", people);
   t.due = () => set("scanSchedule./r.asha", { hours: 1, next: 1 });
   if (due) t.due();
   // The schedule is looked at once a minute; here, five times a second.
@@ -58,9 +61,15 @@ function pretend({ due, dark, latex = true, resumes: own, alsoSent = [] } = {}) 
   } : {};
   // Set before the app reads its list, or it shows the statuses from before.
   for (const n of alsoSent) { t.apps.find((a) => a.n === n).status = "Applied"; t.uses[n] = { sent: { resume: ACME, at: 1 } }; }
+  for (const j of jobs) t.apps.push(row(...j));
+  for (const [name, type, o] of files) t.items = [file(name, type, o), ...t.items.filter((i) => i.name !== name)];
+  t.items = t.items.filter((i) => !without.includes(i.name));
+  for (const [n, u] of Object.entries(uses)) { t.uses[n] = u; if (u.sent) t.apps.find((a) => a.n === n).status = "Applied"; }
+  Object.assign(t, { hold, broken, held: [] });
+  t.release = () => { t.hold = []; t.held.splice(0).forEach((f) => f()); };
   const T = (id, name, type, about) => ({ id, name, type, about, own: false });
   t.templates = { default: "one-page", latex, templates: [
-    T("one-page", "One page", "LaTeX", "Everything on a single page, with thin lines between the sections."), T("classic", "Classic", "LaTeX", "The LaTeX look Job Desk had before."),
+    T("one-page", "Simple", "LaTeX", "Everything on a single page, with thin lines between the sections."), T("classic", "Classic", "LaTeX", "The LaTeX look Job Desk had before."),
     T("web-standard", "Standard", "Web page", "Clean and simple, with a short summary."), T("web-modern", "Modern", "Web page", "A coloured name and tinted skills."),
     T("web-compact", "Compact", "Web page", "Smaller text, for a long history."), T("web-executive", "Executive", "Web page", "Wide margins and a serif face."),
   ] };
@@ -84,6 +93,8 @@ function pretend({ due, dark, latex = true, resumes: own, alsoSent = [] } = {}) 
     say2({ type: "done" }); say({ id: m.id, status: 200, end: true });
   };
   const resumes = (m, a, ok) => {
+    if (t.broken.includes(a.action)) return say({ id: m.id, error: "The list could not be read." }), true;
+    if (t.hold.includes(a.action)) return t.held.push(() => resumes(m, a, ok)), true;
     const use = (n) => (t.uses[plain(n)] ??= {});
     if (a.action === "resumes") return ok({ items: t.items, jobs: t.uses }), true;
     if (a.action === "resume-templates") return ok(t.templates), true;
@@ -101,6 +112,7 @@ function pretend({ due, dark, latex = true, resumes: own, alsoSent = [] } = {}) 
     }
     if (a.action === "tailored" || (a.action === "write" && a.source.kind === "cv")) {
       say({ id: m.id, status: 200, event: { type: "status", label: "Building the page…" } });
+      if (badLay) return ok({ ok: false, name: t.items.some((i) => i.name === a.name && i.archived) ? `${a.name}_2` : a.name, pdf: null, ms: 900, log: "", errors: [{ msg: "Undefined control sequence." }], tex: "Half made" }), true;
       return ok(t.lay(a.name, a.template ?? t.templates.default, a.action === "tailored" ? a.report : null)), true;
     }
     if (a.action === "read") return ok({ name: a.name, content: t.items.find((i) => i.name === a.name)?.tex ? "\\documentclass{article}\n\\begin{document}\nAsha\n\\end{document}\n" : null, pdf: `${out}/${a.name}.pdf` }), true;
@@ -127,6 +139,8 @@ function pretend({ due, dark, latex = true, resumes: own, alsoSent = [] } = {}) 
     if (m.route === "run") { say({ id: m.id, status: 200, event: { type: "status", label: "Reading the job…" } }); return t.runs.push(m); }
     if (m.lib) return ok(m.fn === "readReport" && m.lib === "career-ops" ? { content: "x" } : m.lib === "report-header" ? { title: "Fit", fields: [], body: "## Summary\n\nA good match for the role." } : []);
     if (a && resumes(m, a, ok)) return;
+    if (noAi && m.route === "clis") return ok({ clis: [{ id: "claude", name: "Claude Code", installed: false }] });
+    if (badPage && m.route === "followups") return ok({ available: true });
     if (m.route === "clis") return ok({ clis: [{ id: "claude", name: "Claude Code", installed: true }, { id: "codex", name: "Codex", installed: true }, { id: "kimi", name: "Kimi", installed: true }] });
     if (m.route === "explore") return setTimeout(() => { say({ id: m.id, status: 200, event: { kind: "done", offers: [] } }); say({ id: m.id, status: 200, end: true }); }, 20);
     if (a?.action === "find-search") return ok({ filters: words, seededFrom: [] });
@@ -152,8 +166,9 @@ function pretend({ due, dark, latex = true, resumes: own, alsoSent = [] } = {}) 
     invoke: async (cmd, args) => {
       if (cmd === "plugin:event|listen") { if (args.event === "engine") heard = args.handler; return 1; }
       if (cmd === "engine_send") { const m = JSON.parse(args.line); t.calls.push(m); answer(m); return 1; }
-      if (cmd === "list_people") return [{ id: "asha", name: "Asha Rao", ready: true }];
+      if (cmd === "list_people") return people;
       if (cmd === "check_root") return true;
+      if (noAi && cmd === "find_tools") return { node: null, claude: t.hasAi ? "/bin/claude" : null, pdflatex: null, browser: null };
       if (cmd === "find_tools") return { claude: "/bin/claude", pdflatex: latex ? "/bin/pdflatex" : null };
       if (cmd === "ai_account") { t.asked = args.cli; return args.cli === "kimi" ? null : t.account; }
       if (cmd === "open_setup_terminal") { t.opened = args.kind; return null; }
@@ -321,6 +336,24 @@ const cases = {
     assert.equal(await asked(), before, "the directory was read again");
     assert.deepEqual(await p.js(() => { const l = document.querySelector("[role=dialog] .co-list"); return [l?.dataset.same, l?.scrollTop === window.t.at && window.t.at > 0]; }), ["yes", true]);
   },
+  "new: without an AI, Settings and Help say so and install it": async () => {
+    const p = await open(false, { noAi: true, start: "Settings" });
+    await p.says("Install Claude Code to check jobs");
+    await p.click("Install Claude Code");
+    assert.equal(await p.js(() => window.t.opened), "install-claude");
+    await p.js(() => { window.t.opened = null; document.querySelector('.toolbar [title="Help"]').click(); });
+    await p.says("1. Install an AI assistant");
+    await p.click("Install Claude Code");
+    assert.equal(await p.js(() => window.t.opened), "install-claude");
+    await p.js(() => { window.t.hasAi = true; });
+    await p.says("1. Install an AI assistant · Done");
+  },
+  "new: a screen that breaks doesn't empty the window": async () => {
+    const p = await open(false, { badPage: true, start: "Follow-ups" });
+    await p.says("This screen could not be shown");
+    await p.click("Go to Home");
+    await p.says("Check a new job");
+  },
   "account: Settings says who is signed in to the AI": async () => {
     const p = await open(false);
     await p.click("Settings");
@@ -347,9 +380,9 @@ const cases = {
     await p.job("Hooli");
     await p.click("Make tailored resume");
     await p.says("Make a resume for Hooli");
-    await p.says("Make resume with One page");
+    await p.says("Make resume with Simple");
     const tiles = await p.js(() => [...document.querySelectorAll(".tpl-card")].map((e) => [e.querySelector("b").textContent, ...[...e.querySelectorAll(".tpl-type")].map((x) => x.textContent), ...(e.querySelector("input").checked ? ["chosen"] : [])]));
-    assert.deepEqual(tiles[0], ["One page", "LaTeX", "Default", "chosen"]);
+    assert.deepEqual(tiles[0], ["Simple", "LaTeX", "Default", "chosen"]);
     assert.deepEqual(tiles[3], ["Modern", "Web page"]);
     assert.equal(tiles.length, 6);
     assert.deepEqual(await p.ran(), [], "nothing runs before the answer");
@@ -437,7 +470,7 @@ const cases = {
     await p.click("Change template");
     await p.choose("Classic");
     await p.click("Change to Classic");
-    await p.says("You applied with Acme");
+    await p.says("You applied with an earlier resume for this job, Asha_Rao_Acme_Backend_Engineer_Resume.pdf.");
     assert.equal((await p.calls("tailored"))[0].name, "Asha_Rao_Acme_Backend_Engineer_Resume_2");
     await p.click("Resume shelf");
     await p.says("Applied to Acme and Globex · used 2 times");
@@ -447,15 +480,83 @@ const cases = {
     const p = await open(false, { resumes: true });
     await p.job("Hooli");
     await p.click("Make tailored resume");
-    await p.click("Make resume with One page");
+    await p.click("Make resume with Simple");
     await p.until("the run", () => window.t.runs.length === 1);
     await p.js(() => window.t.endRun({ error: "The PDF ran over its pages.", kept: true }));
     await p.click("Tailored resume");
     await p.says("The words are written");
     await p.click("Lay it out without AI");
-    await p.says("One page · LaTeX");
+    await p.says("Simple · LaTeX");
     assert.equal((await p.calls("tailored"))[0].template, "one-page");
     assert.equal((await p.ran()).length, 1, "the AI was not asked twice");
+  },
+  "resume: Cancel stops it while the default is being saved": async () => {
+    const p = await open(false, { resumes: true, hold: ["resume-default"] });
+    await p.job("Hooli");
+    await p.click("Make tailored resume");
+    await p.choose("Modern");
+    await p.js(() => [...document.querySelectorAll("[role=dialog] label")].find((e) => e.textContent.includes("Make this my default")).click());
+    await p.click("Make resume with Modern");
+    await p.until("the default being saved", () => window.t.held.length === 1);
+    await p.click("Cancel");
+    await p.until("the dialog to close", () => !document.querySelector(".tpl"));
+    await p.js(() => window.t.release());
+    await sleep(400);
+    assert.deepEqual(await p.ran(), []);
+  },
+  "resume: work on one job leaves the page of another alone": async () => {
+    const p = await open(false, { resumes: true, hold: ["tailored"] });
+    await p.job("Acme");
+    await p.click("Tailored resume");
+    await p.click("Change template");
+    await p.choose("Classic");
+    await p.click("Change to Classic");
+    await p.until("the layout", () => window.t.held.length === 1);
+    await p.click("Globex");
+    await p.says("Platform Engineer");
+    await p.says("A good match for the role");
+    await p.js(() => window.t.release());
+    await p.says("_Resume_2.pdf is ready");
+    await sleep(300);
+    assert.equal(await p.has("A good match for the role"), true, "Globex still shows its report");
+  },
+  "resume: a finished note goes back to the person it is about": async () => {
+    const p = await open(false, { resumes: true, hold: ["tailored"], two: true });
+    await p.job("Initech");
+    await p.click("Tailored resume");
+    await p.click("Change template");
+    await p.choose("Classic");
+    await p.click("Change to Classic");
+    await p.until("the layout", () => window.t.held.length === 1);
+    await p.js(() => [...document.querySelectorAll(".pi")].find((e) => e.textContent.includes("Ben")).click());
+    await p.until("Ben", () => document.querySelector(".person .nm").textContent === "Ben Example");
+    await p.js(() => window.t.release());
+    await p.says("Asha_Rao_Initech_Data_Engineer_Resume.pdf is ready");
+    await p.click("Edit");
+    await p.until("Asha's resume in the editor", () => document.querySelector(".person .nm").textContent === "Asha Rao" && document.querySelector(".ed-bar b")?.textContent === "Data Engineer · Initech");
+  },
+  "resume: a job without one says how to send the main one": async () => {
+    const p = await open(false, { resumes: true });
+    await p.job("Hooli");
+    await p.click("Tailored resume");
+    await p.says("To send your main resume instead, press the button and choose Use one I have.");
+    const q = await open(false, { resumes: true, without: ["Asha Rao"] });
+    await q.job("Hooli");
+    await q.click("Tailored resume");
+    await q.says("No tailored resume yet");
+    assert.equal(await q.has("main resume"), false, "there is none to send");
+  },
+  "resume: a failed run says what the AI said, cut between two words": async () => {
+    const p = await open(false, { resumes: true });
+    await p.job("Hooli");
+    await p.click("Make tailored resume");
+    await p.click("Make resume with Simple");
+    await p.until("the run", () => window.t.runs.length === 1);
+    await p.js((long) => window.t.endRun({ error: `The AI did not return the resume. It said: ${long}` }), "You have reached your limit for today and can go on tomorrow ".repeat(8));
+    await p.says("It said: You have reached your limit");
+    const [text, fits] = await p.js(() => { const e = document.querySelector(".note.error .nd"); return [e.textContent, e.scrollWidth <= e.clientWidth]; });
+    assert.match(text, / (limit|today|tomorrow|reached|have|You|your|for|and|can|go|on)…$/);
+    assert.ok(text.length <= 241 && fits, text);
   },
   "resume: an old web page draft can be made again": async () => {
     const p = await open(false, { resumes: true });
@@ -463,7 +564,7 @@ const cases = {
     await p.click("Tailored resume");
     await p.says("early draft, made as a web page");
     await p.click("Make it again");
-    await p.click("Make resume with One page");
+    await p.click("Make resume with Simple");
     await p.until("the run", () => window.t.runs[0]?.body.name === "Asha_Rao_Umbrella_Data_Analyst_Resume");
     await p.js(() => window.t.endRun());
     await p.click("Resume shelf");
@@ -474,18 +575,18 @@ const cases = {
     const p = await open(false, { resumes: true, latex: false });
     await p.job("Hooli");
     await p.click("Make tailored resume");
-    await p.says("One page needs");
+    await p.says("Simple needs");
     const off = () => p.js(() => document.querySelector("[role=dialog] button[type=submit]").disabled);
     assert.equal(await off(), true);
     await p.click("Install ");
     await p.until("the install window", () => window.t.opened === "install-latex");
     await p.choose("Compact");
     assert.equal(await off(), false);
-    assert.equal(await p.has("One page needs"), false);
-    await p.choose("One page");
+    assert.equal(await p.has("Simple needs"), false);
+    await p.choose("Simple");
     assert.equal(await off(), true);
     await p.js(() => { window.t.templates = { ...window.t.templates, latex: true }; window.dispatchEvent(new Event("focus")); });
-    await p.click("Make resume with One page");
+    await p.click("Make resume with Simple");
     await p.until("the run", () => window.t.runs.length === 1);
   },
   "shelf: one card for a resume, with the companies it went to": async () => {
@@ -493,8 +594,8 @@ const cases = {
     await p.says("Applied to Acme and Globex · used 2 times");
     const cards = await p.js(() => [...document.querySelectorAll(".shelf .doc")].map((e) => e.innerText.replace(/\s+/g, " ")));
     assert.equal(cards.length, 4, cards.join("\n"));
-    assert.match(cards[0], /^Main resume Asha Rao\.pdf One page · LaTeX Applied to Stark · used once/);
-    assert.match(cards[1], /One page · LaTeX Applied to Acme and Globex · used 2 times/);
+    assert.match(cards[0], /^Main resume Asha Rao\.pdf Simple · LaTeX Applied to Stark · used once/);
+    assert.match(cards[1], /Simple · LaTeX Applied to Acme and Globex · used 2 times/);
     assert.match(cards[2], /Modern · Web page Made for Initech · not sent yet/);
     await p.says("Sent with a resume that has since been deleted: Wayne.");
     await p.click("Globex");
@@ -511,6 +612,63 @@ const cases = {
     await p.click("Resume shelf");
     await p.says("Made for Initech · not sent yet");
     assert.equal(await p.js(() => document.querySelectorAll(".shelf .doc").length), 4);
+  },
+  "shelf: jobs with one file name, and ones sent with an unknown resume, are kept apart": async () => {
+    const CPP = "Asha_Rao_Umbra_C_Developer_Resume";
+    const p = await open(false, { resumes: true, start: "Resume shelf", jobs: [["8", "Umbra", "C++ Developer", "Evaluated"], ["9", "Umbra", "C# Developer", "Applied"]],
+      files: [[CPP, "LaTeX", { mtime: 6, reports: ["8"] }]], uses: { 4: { sent: { resume: "", at: 1 } }, 5: { sent: { resume: "Asha_Rao_Umbrella_Data_Analyst_Resume (deleted)", at: 0 } } } });
+    await p.says("Made for Umbra · not sent yet");
+    assert.match((await p.card("Main resume"))[0], /Applied to Stark and Umbra · used 2 times/);
+    await p.says("Sent with a resume that has since been deleted: Umbrella and Wayne.");
+    assert.deepEqual(await p.card("Hooli"), [], "nobody knows what Hooli got");
+    await p.click("Umbra");
+    await p.says("C# Developer");
+    await p.click("Tailored resume");
+    await p.says("You applied with your main resume.");
+  },
+  "shelf: when the resumes can't be read it says so, and doesn't call them deleted": async () => {
+    const p = await open(false, { resumes: true, start: "Resume shelf", broken: ["resumes"] });
+    await p.says("The list could not be read.");
+    await sleep(200);
+    for (const wrong of ["Not made yet", "since been deleted", "0 main resume"]) assert.equal(await p.has(wrong), false, wrong);
+    await p.js(() => { window.t.broken = []; });
+    await p.click("Try again");
+    await p.says("Applied to Acme and Globex · used 2 times");
+  },
+  "shelf: the main resume is made once, and shows when it is ready": async () => {
+    const p = await open(false, { resumes: true, start: "Resume shelf", without: ["Asha Rao"], hold: ["write"] });
+    const make = async () => {
+      await p.until("the card to make it", () => { const e = document.querySelector(".doc.new"); e?.click(); return !!e; });
+      await p.click("Make resume with Simple");
+    };
+    await make();
+    await p.until("the AI at work", () => window.t.held.length === 1);
+    await make();
+    await p.says("This resume is being made already");
+    assert.equal((await p.calls("write")).length, 1, "the AI is asked once");
+    await p.click("Home");
+    await p.click("Resume shelf");
+    await p.says("Not made yet");
+    await p.js(() => window.t.release());
+    await p.until("the main card", () => [...document.querySelectorAll(".shelf .doc")].some((e) => /^Main resume/.test(e.innerText.trim()) && e.innerText.includes("Simple · LaTeX")));
+  },
+  "shelf: work from a job page, and Undo from an earlier visit, show right away": async () => {
+    const p = await open(false, { resumes: true });
+    await p.job("Hooli");
+    await p.click("Make tailored resume");
+    await p.click("Make resume with Simple");
+    await p.until("the run", () => window.t.runs.length === 1);
+    await p.click("Resume shelf");
+    await p.says("Applied to Acme and Globex · used 2 times");
+    await p.js(() => window.t.endRun());
+    await p.says("Made for Hooli · not sent yet");
+    await p.onCard("Applied to Acme", "Move to archive");
+    await p.says("Moved to the archive");
+    await p.click("Home");
+    await p.click("Resume shelf");
+    await p.until("the archive", () => !!document.querySelector(".shelf-away"));
+    await p.click("Undo");
+    await p.until("the archive to go", () => !document.querySelector(".shelf-away"));
   },
   "shelf: a long list of companies opens": async () => {
     const p = await open(false, { resumes: true, start: "Resume shelf", alsoSent: ["3", "4", "5"] });
@@ -544,7 +702,7 @@ const cases = {
     await p.job("Umbrella");
     await p.click("Tailored resume");
     await p.click("Make it again");
-    await p.click("Make resume with One page");
+    await p.click("Make resume with Simple");
     await p.until("the run", () => window.t.runs.length === 1);
     await p.js(() => window.t.endRun());
     await p.click("Resume shelf");
@@ -606,7 +764,7 @@ const cases = {
   },
   "settings: the default template can be changed": async () => {
     const p = await open(false, { resumes: true, start: "Settings" });
-    await p.says("One page (LaTeX)");
+    await p.says("Simple (LaTeX)");
     assert.equal(await p.has("Make the PDF automatically"), false);
     await p.until("the row's button", () => { const b = [...document.querySelectorAll(".setting")].find((e) => e.innerText.includes("Resume template"))?.querySelector("button"); b?.click(); return !!b; });
     await p.choose("Executive");
@@ -622,6 +780,31 @@ const cases = {
     await p.click("Rebuild");
     await p.until("the rebuild", () => window.t.calls.some((c) => c.latex?.action === "tailored"));
     assert.deepEqual(await p.calls("tailored"), [{ action: "tailored", report: "001", name: "Asha_Rao_Acme_Backend_Engineer_Resume", template: "classic" }]);
+  },
+  "editor: a Rebuild that fails leaves an archived resume as it is": async () => {
+    const INITECH = "Asha_Rao_Initech_Data_Engineer_Resume";
+    const p = await open(false, { resumes: true, badLay: true, start: "Resume shelf", files: [[INITECH, "LaTeX", { mtime: 7, reports: ["3"], archived: true }]] });
+    const rebuild = async () => {
+      await p.until("its code", () => document.querySelector(".cm-content")?.textContent.includes("Asha"));
+      await p.click("Rebuild");
+      await p.says("The LaTeX still has a problem");
+      await sleep(300);
+      assert.match(await p.js(() => document.querySelector(".cm-content")?.textContent ?? "no code"), /Asha/);
+      assert.deepEqual([...new Set((await p.calls("read")).map((c) => c.name))], [INITECH]);
+      await p.js(() => document.querySelectorAll(".note .x").forEach((b) => b.click()));
+      await p.until("the notes to go", () => !document.querySelector(".note"));
+    };
+    await p.onCard("Made for Initech", "LaTeX code");
+    await rebuild();
+    await p.job("Initech");
+    await p.click("Open LaTeX code");
+    await rebuild();
+  },
+  "phone: a resume without a PDF says what to do": async () => {
+    const p = await open(false, { resumes: true, phone: true, start: "Resumes", files: [["Asha Rao", "LaTeX", { mtime: 9, pdf: null }]] });
+    await p.says("Simple · LaTeX · not compiled yet");
+    await p.js(() => document.querySelector(".shelf .doc").click());
+    await p.says("Compile it in the editor on your computer first.");
   },
   "phone: the same shelf and dialog": async () => {
     const p = await open(false, { resumes: true, phone: true, start: "Resumes", latex: false });
@@ -658,7 +841,7 @@ async function pictures() {
     await p.js(() => document.querySelectorAll(".note .x").forEach((b) => b.click()));
     await p.job("Hooli");
     await p.click("Make tailored resume");
-    await p.says("Make resume with One page");
+    await p.says("Make resume with Simple");
     await p.shot(`${as}-dialog`);
     await p.choose("Modern");
     await p.shot(`${as}-dialog-other`);
@@ -676,12 +859,12 @@ async function pictures() {
     await p.click("Tailored resume");
     await p.until("the draft on the page", () => !!document.querySelector(".job-pdf canvas"));
     await p.shot(`${as}-old-draft`);
-    if (!phone) { await p.click("Settings"); await p.says("One page (LaTeX)"); await p.js(() => [...document.querySelectorAll(".card")].find((e) => e.innerText.startsWith("Resumes")).scrollIntoView({ block: "center" })); await p.shot(`${as}-settings`); }
+    if (!phone) { await p.click("Settings"); await p.says("Simple (LaTeX)"); await p.js(() => [...document.querySelectorAll(".card")].find((e) => e.innerText.startsWith("Resumes")).scrollIntoView({ block: "center" })); await p.shot(`${as}-settings`); }
     await p.close();
     const q = await open(false, { resumes: true, dark, phone, latex: false, start: phone ? "Jobs" : "My jobs" });
     await q.job("Hooli");
     await q.click("Make tailored resume");
-    await q.says("One page needs");
+    await q.says("Simple needs");
     await q.shot(`${as}-no-latex`);
     await q.close();
   }

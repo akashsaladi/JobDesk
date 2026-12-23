@@ -115,7 +115,7 @@ function cvText({ candidate: c, ...w }) {
     part("Projects", w.projects.map((p) => `- **${p.name}** -- ${p.tech}. ${p.description.replaceAll("**", "")} ${p.url}${p.demo ? ` ${p.demo}` : ""}`)),
     part("Skills", w.skills.map((k) => `- **${k.category}:** ${k.items}`)),
     part("Core Competencies", w.competencies.map((k) => `- ${k}`)),
-    // The One page and Classic templates take this from cv.md; the web page ones have no place for it.
+    // The Simple and Classic templates take this from cv.md; the web page ones have no place for it.
     part("Positions of Responsibility", [
       "- **President, Coding Club** (2025) -- Leads a team of 12 and runs a weekly practice evening for 80 students.",
       "- **Volunteer Teacher, Weekend School** (2024) -- Taught basic computing to 30 school children. https://example.com/weekend-school",

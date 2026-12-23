@@ -4,7 +4,7 @@
 //   node scripts/readme-shots.mjs            all of them
 //   node scripts/readme-shots.mjs hero       only the ones whose name has this text
 //   node scripts/readme-shots.mjs --list     their names
-// The resume in the editor is made with the One page template and pdfLaTeX, so that picture
+// The resume in the editor is made with the Simple template and pdfLaTeX, so that picture
 // needs LaTeX on this computer.
 import { execFile, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -172,7 +172,7 @@ const tailored = {
   awards: [{ title: "First place, Example City Open Data Day", year: "2023" }, { title: "Best final year project, Example Institute of Technology", year: "2024" }],
 };
 
-/** Her resume in the One page template, compiled here. */
+/** Her resume in the Simple template, compiled here. */
 async function makeResume(dir) {
   const { fromTailored, render } = await import(pathToFileURL(path.join(app, "engine", "one-page.mjs")).href);
   const tex = render(fromTailored(tailored, { profile, cv: "# Asha Rao\n" }));
@@ -250,7 +250,7 @@ const shots = {
   "find-jobs": { go: async (p) => { await p.click("Find jobs"); await p.says("Strong match"); } },
   "job-report": { go: async (p) => { await p.click("My jobs"); await openJob(p, "Bluefern Health"); await p.says("Role Summary"); } },
   "resume-shelf": { go: async (p) => { await p.click("Resume shelf"); await p.says("used 4 times"); } },
-  "template-dialog": { go: async (p) => { await p.click("My jobs"); await openJob(p, "Harborlane"); await p.click("Tailored resume"); await p.says("No tailored resume yet"); await p.click("Make tailored resume"); await p.says("Make resume with One page"); } },
+  "template-dialog": { go: async (p) => { await p.click("My jobs"); await openJob(p, "Harborlane"); await p.click("Tailored resume"); await p.says("No tailored resume yet"); await p.click("Make tailored resume"); await p.says("Make resume with Simple"); } },
   "latex-editor": {
     resume: true, go: async (p) => {
       await p.click("My jobs"); await openJob(p, "Bluefern Health"); await p.click("Open LaTeX code");
