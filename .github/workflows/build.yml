@@ -1,0 +1,139 @@
+# Builds and tests Job Desk for every system. Runs on each push to a branch, and on a
+# version tag (v1.2.3) it also puts every installer into a draft release.
+name: Build
+
+on:
+  push:
+    branches: [main, "feature/**"]
+    tags: ["v*"]
+    paths-ignore: ["**.md", "design/**"]
+  pull_request:
+    paths-ignore: ["**.md", "design/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+  NODE_VERSION: "24"
+
+jobs:
+  desktop:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest }
+          - { name: windows-arm64, os: windows-11-arm }
+          - { name: macos-arm64, os: macos-15 }
+          - { name: macos-x64, os: macos-15-intel }
+          - { name: linux-x64, os: ubuntu-22.04 }
+          - { name: linux-arm64, os: ubuntu-22.04-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the engine bundle records which upstream commit it came from
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable && rustc -V
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-${{ matrix.name }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-${{ matrix.name }}-
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf xdg-utils file xvfb xdotool imagemagick rpm
+      - name: Packages
+        run: npm ci --no-audit --no-fund
+      - name: Engine
+        run: npm run engine:bundle
+      - name: Test the engine
+        run: node scripts/smoke-engine.mjs --browser
+      - name: Test the native code
+        working-directory: src-tauri
+        run: cargo test --lib
+      - name: Build
+        run: npx tauri build
+      - name: Check the packages
+        run: bash scripts/check-packages.sh "${{ matrix.name }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: job-desk-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ matrix.name }}
+          path: screens/*
+          if-no-files-found: ignore
+
+  latex:
+    name: latex-${{ matrix.sh }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { sh: linux, os: ubuntu-24.04 }
+          - { sh: macos, os: macos-15 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install LaTeX the way Setup does
+        run: bash "src-tauri/src/setup/latex-${{ matrix.sh }}.sh"
+      - name: Compile a resume
+        run: |
+          export PATH="/Library/TeX/texbin:$PATH"
+          npm run engine:bundle
+          node scripts/smoke-engine.mjs --latex
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [desktop, latex]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: job-desk-*
+          path: all
+          merge-multiple: true
+      - name: Draft release with every installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [ "$version" = "$(node -p "require('./src-tauri/tauri.conf.json').version")" ] || { echo "The tag and the app version differ."; exit 1; }
+          (cd all && sha256sum * | tee SHA256SUMS.txt)
+          node scripts/release-notes.mjs "$version" all > notes.md
+          # A draft: nobody sees it until it is published by hand.
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Job Desk $version" --notes-file notes.md all/*

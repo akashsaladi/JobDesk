@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Opens each package that was just built, checks the engine inside it works and that the
+# app starts, then copies the packages to out/ under clear names.
+#   scripts/check-packages.sh <windows|macos|linux>-<x64|arm64>
+set -euo pipefail
+name="$1"; system="${name%-*}"; arch="${name#*-}"
+version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+bundle="src-tauri/target/release/bundle"
+work="$(mktemp -d)"
+mkdir -p out screens
+
+keep() { cp "$1" "out/JobDesk_${version}_$2"; echo "kept $2 ($(du -h "$1" | cut -f1))"; }
+
+# The app must still be running after 20 seconds, with its window drawn.
+stays_open() { sleep 20; kill -0 "$1" 2>/dev/null || { echo "Job Desk closed by itself"; exit 1; }; }
+
+case "$system" in
+  linux)
+    deb=("$bundle"/deb/*.deb); rpm=("$bundle"/rpm/*.rpm); image=("$bundle"/appimage/*.AppImage)
+    dpkg-deb -x "${deb[0]}" "$work/deb"
+    # Installed files belong to root, so the engine must work without writing next to itself.
+    chmod -R a-w "$work/deb/usr/lib/Job Desk"
+    node scripts/smoke-engine.mjs "$work/deb/usr/lib/Job Desk" --browser
+    rpm -qp --requires "${rpm[0]}"; rpm -qlp "${rpm[0]}" | grep -q "engine/bridge.mjs"
+    chmod +x "${image[0]}"; full="$(realpath "${image[0]}")"
+    (cd "$work" && "$full" --appimage-extract >/dev/null)
+    node scripts/smoke-engine.mjs "$work/squashfs-root/usr/lib/Job Desk"
+    export DISPLAY=:99
+    Xvfb :99 -screen 0 1400x900x24 >/dev/null 2>&1 & sleep 2
+    APPIMAGE_EXTRACT_AND_RUN=1 "$full" >"$work/app.log" 2>&1 & app=$!
+    stays_open "$app" || { cat "$work/app.log"; exit 1; }
+    import -window root "screens/$name.png"
+    kill "$app" || true
+    sudo apt-get install -y "$(realpath "${deb[0]}")"
+    job-desk >"$work/app.log" 2>&1 & app=$!
+    stays_open "$app" || { cat "$work/app.log"; exit 1; }
+    kill "$app" || true
+    keep "${image[0]}" "linux_$arch.AppImage"; keep "${deb[0]}" "linux_$arch.deb"; keep "${rpm[0]}" "linux_$arch.rpm"
+    ;;
+  macos)
+    dmg=("$bundle"/dmg/*.dmg)
+    hdiutil attach "${dmg[0]}" -nobrowse -readonly -mountpoint "$work/dmg" >/dev/null
+    cp -R "$work/dmg/Job Desk.app" "$work/"
+    hdiutil detach "$work/dmg" >/dev/null
+    app="$work/Job Desk.app"
+    codesign --verify --deep --strict --verbose=2 "$app"
+    file "$app/Contents/MacOS/job-desk" "$app/Contents/Resources/node/node"
+    chmod -R a-w "$app/Contents/Resources"
+    node scripts/smoke-engine.mjs "$app/Contents/Resources" --browser
+    codesign --verify --deep --strict "$app" # running it changed nothing inside
+    "$app/Contents/MacOS/job-desk" >"$work/app.log" 2>&1 & pid=$!
+    stays_open "$pid" || { cat "$work/app.log"; exit 1; }
+    screencapture -x "screens/$name.png" || true
+    kill "$pid" || true
+    keep "${dmg[0]}" "macos_$([ "$arch" = arm64 ] && echo apple-silicon || echo intel).dmg"
+    ;;
+  windows)
+    setup=("$bundle"/nsis/*-setup.exe)
+    powershell -NoProfile -Command "Start-Process -Wait -FilePath '$(cygpath -w "$(realpath "${setup[0]}")")' -ArgumentList '/S'"
+    dir="$(cygpath "$LOCALAPPDATA")/Job Desk"
+    ls "$dir"
+    node scripts/smoke-engine.mjs "$(cygpath -m "$dir")" --browser
+    "$dir/job-desk.exe" & pid=$!
+    stays_open "$pid"
+    powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object Drawing.Bitmap \$b.Width,\$b.Height; [Drawing.Graphics]::FromImage(\$i).CopyFromScreen(0,0,0,0,\$i.Size); \$i.Save('$(cygpath -w "$PWD/screens/$name.png")')" || true
+    kill "$pid" || true
+    keep "${setup[0]}" "windows_$arch-setup.exe"
+    ;;
+esac
+ls -la out
