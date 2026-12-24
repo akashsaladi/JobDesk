@@ -32,6 +32,17 @@ export function texCompletions(ctx: CompletionContext): CompletionResult | null 
   return { from: cmd.from, options: [...own, ...COMMANDS], validFor: /^\\[A-Za-z]*$/ };
 }
 
+/* ===== Which LaTeX compiles it ===== */
+export const COMPILERS = { pdflatex: "pdfLaTeX", xelatex: "XeLaTeX", lualatex: "LuaLaTeX" } as const;
+export type Compiler = keyof typeof COMPILERS;
+const PROGRAM = /^%\s*!TE?X\s+(?:TS-)?program\s*=\s*(\w+)[^\n]*\n?/im;
+export const compilerOf = (tex: string): Compiler => { const c = PROGRAM.exec(tex.slice(0, 600))?.[1].toLowerCase(); return c && c in COMPILERS ? (c as Compiler) : "pdflatex"; };
+/** Written at the top of the file, the way other LaTeX editors read it too. */
+export const setCompiler = (c: Compiler) => (v: EditorView) => {
+  const old = PROGRAM.exec(v.state.doc.sliceString(0, 600));
+  v.dispatch({ changes: { from: old?.index ?? 0, to: old ? old.index + old[0].length : 0, insert: c === "pdflatex" ? "" : `% !TEX program = ${c}\n` }, userEvent: "input" });
+};
+
 /* ===== Outline and count ===== */
 export type Heading = { title: string; level: number; line: number };
 const LEVEL: Record<string, number> = { part: 0, chapter: 0, section: 1, subsection: 2, subsubsection: 3 };
@@ -94,6 +105,23 @@ export const SIGNS: [string, string][] = [
   ["%", "\\%"], ["&", "\\&"], ["#", "\\#"], ["_", "\\_"], ["$", "\\$"], ["|", "\\textbar{}"], ["~", "\\textasciitilde{}"], ["•", "\\textbullet{}"], ["…", "\\ldots{}"], ["–", "--"],
   ["×", "$\\times$"], ["±", "$\\pm$"], ["≈", "$\\approx$"], ["≤", "$\\leq$"], ["≥", "$\\geq$"], ["→", "$\\rightarrow$"], ["°", "$^\\circ$"], ["µ", "$\\mu$"], ["α", "$\\alpha$"], ["β", "$\\beta$"], ["λ", "$\\lambda$"], ["π", "$\\pi$"], ["Σ", "$\\Sigma$"], ["∞", "$\\infty$"],
 ];
+
+/** Ready entries for a resume. They use the file's own commands when it has the template's. */
+export const ENTRIES: [string, string, string][] = [
+  ["Education", "\\textbf{Degree}, College\\hfill CGPA 8.5/10\\sep 2023 -- 2027\\par\n", "\\textbf{Degree}, College \\hfill 2023 -- 2027\n\n"],
+  ["Experience", "\\resumeProject{Your role}{Company\\sep City}{May 2026 -- Jul 2026}{}\n\\begin{details}\n  \\item What you did, and what came of it.\n\\end{details}\n", "\\textbf{Your role}, Company \\hfill May 2026 -- Jul 2026\n\\begin{itemize}\n  \\item What you did, and what came of it.\n\\end{itemize}\n\n"],
+  ["Project", "\\resumeProject{Project name}{Python, SQL}{2026}{}\n\\begin{details}\n  \\item What it does and who uses it.\n\\end{details}\n", "\\textbf{Project name} \\emph{(Python, SQL)} \\hfill 2026\n\\begin{itemize}\n  \\item What it does and who uses it.\n\\end{itemize}\n\n"],
+  ["Certificate", "\\credential{https://}{Certificate}{Who gave it}{2026}\n", "\\href{https://}{Certificate}, Who gave it \\hfill 2026\n\n"],
+  ["Achievement", "\\resumePOR{Award}{What it was for}{2026}\n", "\\textbf{Award}: What it was for \\hfill 2026\n\n"],
+];
+/** Put an entry on a line of its own, below the cursor's line. */
+export const addEntry = (i: number) => (v: EditorView) => {
+  const [, ours, any] = ENTRIES[i], ln = v.state.doc.lineAt(v.state.selection.main.head), doc = v.state.doc.toString();
+  const text = `${ln.text.trim() ? "\n" : ""}${/\\newcommand\{\\resumeProject\}\[4\]/.test(doc) && /\\newcommand\{\\sep\}/.test(doc) ? ours : any}`;
+  v.dispatch({ changes: { from: ln.to, insert: text }, selection: { anchor: ln.to + text.length }, scrollIntoView: true, userEvent: "input" });
+  v.focus();
+  return true;
+};
 
 /* ===== The word a double-click in the PDF led to, lit up for a moment ===== */
 export const lightUp = StateEffect.define<{ from: number; to: number } | null>();

@@ -176,7 +176,9 @@ export type TexResult = {
   /** Said to the person: a section with no place in the template, a page too many. */
   notes?: string[];
 };
-export type TexVersion = { id: string; time: number; bytes: number; lines: number };
+export type TexVersion = {
+  /** Given by the person. Such a version is kept for good. */
+  name?: string; id: string; time: number; bytes: number; lines: number };
 export type SyncSpot = { page: number; line: number; x: number; y: number; w: number; h: number };
 
 /** Resumes: list, read, lay out, compile, or have the AI write one (see engine/latex.mjs). */

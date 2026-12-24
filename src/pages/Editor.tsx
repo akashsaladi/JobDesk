@@ -13,6 +13,8 @@ import { openPdf } from "../ui/PdfReader";
 import { EditorView, basicSetup } from "codemirror";
 import { keymap } from "@codemirror/view";
 import { undo, redo } from "@codemirror/commands";
+import { MergeView } from "@codemirror/merge";
+import { EditorState } from "@codemirror/state";
 import { openSearchPanel } from "@codemirror/search";
 import { ChangeSet, Prec, type Text } from "@codemirror/state";
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
@@ -23,13 +25,14 @@ import { useApp, resumeName, reportNum } from "../state";
 import { latex, latexNow, type TexResult, type TexProblem, type TexVersion, type SyncSpot } from "../engine";
 import { cliId, task } from "../runs";
 import { madeForJob, ownResume, reportKey, resumeFor, type Resumes } from "../resumes";
-import { once, readResumes, readTemplates } from "../resume-work";
+import { addPicture, once, readResumes, readTemplates } from "../resume-work";
 import { Icon } from "../icons";
 import { notify, fail, info } from "../ui/notify";
 import { ProgressRing, useEstimatedProgress } from "../ui/ProgressRing";
 import { PdfView, type PdfMark } from "../ui/PdfView";
 import { findWord, type PageWord } from "../ui/tex-words";
-import { countWords, heading, insert, lightUp, link, list, lit, outlineOf, SIGNS, texCompletions, wrap, type Heading } from "../ui/tex-tools";
+import { RenameResume } from "../ui/NewResume";
+import { addEntry, COMPILERS, compilerOf, countWords, ENTRIES, heading, insert, lightUp, link, list, lit, outlineOf, setCompiler, SIGNS, texCompletions, type Compiler, wrap, type Heading } from "../ui/tex-tools";
 import { modKey } from "../os";
 import "../ui/tex-editor.css";
 
@@ -41,8 +44,8 @@ const AUTO_KEY = "jobdesk.autoCompile";
 const AUTO_DELAY_MS = 1500;
 // How the window is shared, how large the text is, and whether the outline is open.
 const LOOK_KEY = "jobdesk.latexLook";
-type Look = { view: "both" | "code" | "pdf"; split: number; size: number; outline: boolean };
-const readLook = (): Look => { try { return { view: "both", split: 50, size: 13, outline: false, ...JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}") }; } catch { return { view: "both", split: 50, size: 13, outline: false }; } };
+type Look = { view: "both" | "code" | "pdf"; split: number; size: number; outline: boolean; spell: boolean };
+const readLook = (): Look => { try { return { view: "both", split: 50, size: 13, outline: false, spell: false, ...JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}") }; } catch { return { view: "both", split: 50, size: 13, outline: false, spell: false }; } };
 
 const tex = StreamLanguage.define(stex);
 // Colours that can be read on a light and on a dark page (tex-editor.css).
@@ -145,11 +148,16 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   const setLook = (p: Partial<Look>) => setLookState((l) => { const n = { ...l, ...p }; localStorage.setItem(LOOK_KEY, JSON.stringify(n)); return n; });
   const [heads, setHeads] = useState<Heading[]>([]);
   const [words, setWords] = useState(0);
-  const [menu, setMenu] = useState<"" | "signs" | "keys">("");
+  const [compiler, setProgram] = useState<Compiler>("pdflatex");
+  const [comparing, setComparing] = useState(false);
+  const mergeBox = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<"" | "signs" | "keys" | "add">("");
+  const [naming, setNaming] = useState(false);
+  const pictures = useRef<HTMLInputElement>(null);
   const split = useRef<HTMLDivElement>(null);
   const scanTimer = useRef(0);
   const litTimer = useRef(0);
-  const scan = (doc: Text) => { setHeads(outlineOf(doc)); setWords(countWords(doc.toString())); };
+  const scan = (doc: Text) => { setHeads(outlineOf(doc)); const t = doc.toString(); setWords(countWords(t)); setProgram(compilerOf(t)); };
   // Whether the PDF on screen came with SyncTeX data. A failed compile leaves both as they were.
   const [linked, setLinked] = useState<boolean | null>(null);
   const [problemsOpen, setProblemsOpen] = useState(false);
@@ -396,7 +404,20 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
       setPicked({ id: ver.id, time: ver.time, content: r.content });
     } catch (e) { fail("Could not open that version", e); }
   };
+  const nameIt = async (id: string, label: string) => {
+    try { setVersions(await latexNow<TexVersion[]>(person, { action: "version-name", name, id, label })); } catch (e) { fail("Could not name that version", e); }
+  };
+  // The old version on the left, the text now on the right, with what changed marked.
+  useEffect(() => {
+    if (!comparing || !picked || !mergeBox.current) return;
+    const look = [EditorState.readOnly.of(true), EditorView.editable.of(false), tex, colours, theme, EditorView.lineWrapping];
+    const m = new MergeView({ parent: mergeBox.current, a: { doc: picked.content, extensions: look }, b: { doc: view.current?.state.doc ?? "", extensions: look }, highlightChanges: true, gutter: true, collapseUnchanged: { margin: 2, minSize: 6 } });
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setComparing(false); };
+    window.addEventListener("keydown", key);
+    return () => { m.destroy(); window.removeEventListener("keydown", key); };
+  }, [comparing, picked]);
   const restore = () => {
+    setComparing(false);
     const v = view.current;
     if (!v || !picked) return;
     // One edit, so Ctrl+Z brings back what was there.
@@ -414,6 +435,18 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
     window.addEventListener("keydown", key); window.addEventListener("mousedown", down);
     return () => { window.removeEventListener("keydown", key); window.removeEventListener("mousedown", down); };
   }, [menu]);
+  // The web view's own spell checker, in the computer's languages.
+  useEffect(() => { const el = view.current?.contentDOM; if (el) { el.spellcheck = look.spell; el.setAttribute("autocorrect", "off"); } }, [look.spell, content]);
+  const placePicture = async (f?: File) => {
+    const v = view.current;
+    if (!f || !v) return;
+    try {
+      const got = await addPicture(person, name, f), doc = v.state.doc.toString();
+      const has = /\\usepackage(\[[^\]]*\])?\{[^}]*graphicx/.test(doc), begin = doc.indexOf("\\begin{document}"), at = v.state.selection.main;
+      v.dispatch({ changes: [...(has || begin < 0 ? [] : [{ from: begin, insert: "\\usepackage{graphicx}\n" }]), { from: Math.max(at.from, begin < 0 ? 0 : begin + 16), to: Math.max(at.to, begin < 0 ? 0 : begin + 16), insert: `\n\\includegraphics[width=2.5cm]{${got}}\n` }], userEvent: "input" });
+      v.focus();
+    } catch (e) { fail("Could not add the picture", e); }
+  };
   const act = (f: (v: EditorView) => unknown) => () => { if (view.current) f(view.current); };
   const drag = (e: React.PointerEvent<HTMLDivElement>) => {
     const bar = e.currentTarget, box = split.current!.getBoundingClientRect(), left = split.current!.querySelector(".tx-outline")?.getBoundingClientRect().width ?? 0;
@@ -450,10 +483,13 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   const problems = res ? [...res.errors.map((p) => ({ ...p, sev: "error" as const })), ...(res.warnings ?? []).map((p) => ({ ...p, sev: "warning" as const }))] : [];
 
   return (
-    <div className="page full on">
+    <div className="page full on" style={{ position: "relative" }}>
       <div className="ed-bar">
         <button className="btn ghost" onClick={() => go({ name: "shelf" })}><Icon name="left" size="sm" />Shelf</button>
-        <b style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</b>
+        {/* What was typed is saved first: the new name is given to what is on disk. */}
+        {isMain || !item ? <b style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</b>
+          : <button className="ed-name" title="Rename" onClick={() => { if (dirty) compileRef.current({ auto: true }); setNaming(true); }}><span>{label}</span><Icon name="pen" size="sm" /></button>}
+        <RenameResume name={naming ? name : null} onClose={() => setNaming(false)} onDone={(to) => { setNaming(false); reread(); go({ name: "editor", file: to }); }} />
         <div style={{ flex: 1 }} />
         {content != null && canRebuild && <button className="btn ghost" onClick={() => rebuild()} aria-label="Rebuild"
           title={isMain ? "Make it again from your profile, in the same template. Edits made here are not kept." : "Lay the job's words out again in the same template, with no AI. Edits made here are not kept."}><Icon name="refresh" size="sm" /><span className="lbl">Rebuild</span></button>}
@@ -470,7 +506,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
                       {versions.map((ver) => (
                         <li key={ver.id}>
                           <button className={picked?.id === ver.id ? "on" : ""} onClick={() => pick(ver)}>
-                            <span>{when(ver.time)}</span><span className="small">{ver.lines} lines</span>
+                            <span>{ver.name ? <><b>{ver.name}</b><br /><span className="small">{when(ver.time)}</span></> : when(ver.time)}</span><span className="small">{ver.lines} lines</span>
                           </button>
                         </li>
                       ))}
@@ -481,6 +517,8 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
                     <span className="small">
                       {pickedDiff.added === 0 && pickedDiff.removed === 0 ? "Same as the text now." : <>Compared with now: <span style={{ color: "var(--ok)" }}>+{pickedDiff.added}</span> <span style={{ color: "var(--bad)" }}>−{pickedDiff.removed}</span> lines</>}
                     </span>
+                    <input className="input ed-vname" key={picked.id} aria-label="Name this version" placeholder="Name it" maxLength={60} defaultValue={versions?.find((x) => x.id === picked.id)?.name ?? ""} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={(e) => { if (e.target.value.trim() !== (versions?.find((x) => x.id === picked.id)?.name ?? "")) nameIt(picked.id, e.target.value); }} />
+                    <button className="btn" onClick={() => { setHistOpen(false); setComparing(true); }}>Compare</button>
                     <button className="btn primary" disabled={pickedDiff.added === 0 && pickedDiff.removed === 0} onClick={restore}>Restore</button>
                   </div>
                 )}
@@ -508,6 +546,11 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
           <button title={`Undo (${modKey} Z)`} aria-label="Undo" onClick={act(undo)}>↶</button>
           <button title={`Redo (${modKey} Y)`} aria-label="Redo" onClick={act(redo)}>↷</button>
           <i />
+          <div className="tx-pop-wrap">
+            <button title="Add an entry" aria-expanded={menu === "add"} onClick={() => setMenu(menu === "add" ? "" : "add")}><Icon name="plus" size="sm" />Add</button>
+            {menu === "add" && <div className="tx-pop tx-menu">{ENTRIES.map(([l], i) => <button key={l} onClick={() => { setMenu(""); act(addEntry(i))(); }}>{l}</button>)}<button onClick={() => { setMenu(""); pictures.current?.click(); }}>Picture…</button></div>}
+            <input ref={pictures} type="file" accept=".png,.jpg,.jpeg,.pdf" hidden onChange={(e) => { placePicture(e.target.files?.[0]); e.target.value = ""; }} />
+          </div>
           <button title="Heading" onClick={act(heading)}>Heading</button>
           <button title={`Bold (${modKey} B)`} aria-label="Bold" onClick={act(wrap("textbf"))}><b>B</b></button>
           <button title={`Italic (${modKey} I)`} aria-label="Italic" onClick={act(wrap("textit"))}><em>I</em></button>
@@ -521,6 +564,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
           </div>
           <button title={`Find and replace (${modKey} F)`} aria-label="Find and replace" onClick={act(openSearchPanel)}><Icon name="find" size="sm" /></button>
           <span style={{ flex: 1 }} />
+          <button className={look.spell ? "on" : ""} aria-pressed={look.spell} title="Check spelling" onClick={() => setLook({ spell: !look.spell })}>Spelling</button>
           <button title="Smaller text" aria-label="Smaller text" onClick={() => setLook({ size: Math.max(10, look.size - 1) })}>A−</button>
           <button title="Larger text" aria-label="Larger text" onClick={() => setLook({ size: Math.min(24, look.size + 1) })}>A+</button>
           <i />
@@ -534,6 +578,13 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
               </div>
             )}
           </div>
+        </div>
+      )}
+      {comparing && picked && (
+        <div className="ed-compare" role="dialog" aria-label="Compare versions">
+          <div className="ed-compare-head"><b>{versions?.find((x) => x.id === picked.id)?.name ?? when(picked.time)}</b><b>Now</b>
+            <span className="row" style={{ gap: 8 }}><button className="btn primary" onClick={restore}>Restore the old one</button><button className="btn" onClick={() => setComparing(false)}>Close</button></span></div>
+          <div ref={mergeBox} className="ed-compare-body" />
         </div>
       )}
       <div ref={split} className="ed" style={{ gridTemplateColumns: `${look.outline && content != null && look.view !== "pdf" ? "190px " : ""}${look.view === "both" ? `minmax(0, ${look.split}fr) 6px minmax(0, ${100 - look.split}fr)` : "minmax(0, 1fr)"}`, ["--ed-size" as string]: `${look.size}px` }}>
@@ -595,7 +646,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
           {logOpen && <pre className="log" style={{ margin: 0, padding: "0 14px 10px" }}>{res.log.slice(-6000)}</pre>}
         </div>
       )}
-      <div className="ed-status">{status}<span>pdfLaTeX</span>{content != null && <span>{words} words</span>}<span className="row" style={{ gap: 6 }}><Icon name="doc" size="sm" />{name}.pdf</span></div>
+      <div className="ed-status">{status}{content != null && <select className="tx-compiler" aria-label="LaTeX compiler" title="Which LaTeX makes the PDF. The built-in templates are made for pdfLaTeX. The first LuaLaTeX run can take a few minutes, while it looks through your fonts." value={compiler} onChange={(e) => act(setCompiler(e.target.value as Compiler))()}>{Object.entries(COMPILERS).map(([id, l]) => <option key={id} value={id}>{l}</option>)}</select>}{content != null && <span>{words} words</span>}<span className="row" style={{ gap: 6 }}><Icon name="doc" size="sm" />{name}.pdf</span></div>
     </div>
   );
 }

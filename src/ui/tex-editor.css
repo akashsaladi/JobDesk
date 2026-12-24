@@ -21,8 +21,16 @@
 .tx-split:hover, .tx-split:active { background: var(--brand); }
 .cm-found { border-radius: 3px; background: rgba(240,168,71,.45); box-shadow: 0 0 0 2px rgba(240,168,71,.45); animation: tx-found 1.8s ease-out forwards; }
 @keyframes tx-found { 60% { background: rgba(240,168,71,.45); box-shadow: 0 0 0 2px rgba(240,168,71,.45); } to { background: transparent; box-shadow: 0 0 0 2px transparent; } }
+.pdfv-glass { position: absolute; z-index: 2; pointer-events: none; }
 /* The old pages, with a soft hole that grows from the middle and shows the new ones. */
 @property --pdf-r { syntax: "<length>"; inherits: false; initial-value: -180px; }
 .pdfv-old { --hole: radial-gradient(circle at var(--pdf-x) var(--pdf-y), transparent var(--pdf-r), #000 calc(var(--pdf-r) + 180px)); position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; -webkit-mask-image: var(--hole); mask-image: var(--hole); will-change: mask-image, filter; }
 .ed { --tx-cmd: #0B6E8A; --tx-word: #8A3FA8; --tx-note: #8A6A3B; --tx-num: #A84F1C; }
 [data-theme="dark"] .ed { --tx-cmd: #7CC4D6; --tx-word: #D4A4F0; --tx-note: #A89A80; --tx-num: #F0C27A; }
+.tx-compiler { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: 5px; } .tx-compiler option { background: var(--surface); color: var(--text); }
+.ed-hist-foot { flex-wrap: wrap; } .ed-vname { flex: 1 1 100%; padding: 6px 9px; font-size: var(--t-small); }
+.ed-compare { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--surface); }
+.ed-compare-head { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--hair); }
+.ed-compare-body { flex: 1; min-height: 0; overflow: auto; --tx-cmd: #0B6E8A; --tx-word: #8A3FA8; --tx-note: #8A6A3B; --tx-num: #A84F1C; }
+[data-theme="dark"] .ed-compare-body { --tx-cmd: #7CC4D6; --tx-word: #D4A4F0; --tx-note: #A89A80; --tx-num: #F0C27A; }
+.ed-compare-body .cm-collapsedLines { background: var(--subtle); color: var(--muted); padding: 4px 10px; }

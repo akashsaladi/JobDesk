@@ -8,6 +8,7 @@ import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { Icon } from "../icons";
 import { onPinch } from "./pinch";
+import { glassReveal, snap } from "./glass-reveal";
 import { wordsOf, type PageWord } from "./tex-words";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -19,11 +20,12 @@ const STEPS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const GAP = 16;
 const MIN = 0.3, MAX = 4;
 
-/** The new pages come out of a blur, from the middle of what is on screen outwards, while the
- *  old ones melt away around them. So it is plain that a new PDF has arrived. */
-function reveal(el: HTMLElement, box: HTMLElement, old: HTMLElement) {
+/** So it is plain that a new PDF has arrived: it comes through liquid glass (glass-reveal.ts).
+ *  Where that can't be drawn, it comes out of a blur from the middle while the old one melts. */
+function reveal(el: HTMLElement, box: HTMLElement, old: HTMLElement, before: HTMLCanvasElement | null) {
   const now = box.querySelector<HTMLElement>(".pdfv-pages");
   if (!now || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  try { if (before && glassReveal(el, box, before, snap(el, now))) return; } catch { /* the blur, then */ }
   const x = `${el.scrollLeft + el.clientWidth / 2}px`, y = `${el.scrollTop + el.clientHeight / 2}px`;
   old.classList.add("pdfv-old");
   old.style.setProperty("--pdf-x", x); old.style.setProperty("--pdf-y", y);
@@ -187,6 +189,7 @@ export function PdfView({ src, stamp, mark, onPick, selectable }: {
       // The same file made again, not a zoom or another file.
       const fresh = !!old && shown.current?.src === src && shown.current.doc !== doc && Math.abs(ratio - 1) < 0.001;
       shown.current = { src, doc };
+      const before = fresh && !matchMedia("(prefers-reduced-motion: reduce)").matches ? snap(el, old) : null;
       pagesBox.current.replaceChildren(frag);
       pagesBox.current.style.transform = "";
       const target = a && frag.querySelector<HTMLElement>(`.pdfv-page[data-page="${a.page}"]`);
@@ -197,7 +200,7 @@ export function PdfView({ src, stamp, mark, onPick, selectable }: {
         top = pr.top - sr.top + el.scrollTop + a.py * s - a.ay;
       }
       el.scrollTop = top; el.scrollLeft = left;
-      if (fresh && !gesture.current) reveal(el, pagesBox.current, old);
+      if (fresh && !gesture.current) reveal(el, pagesBox.current, old, before);
       // Fingers still moving over pages that were just redrawn: carry on from the new size.
       const g = gesture.current;
       if (g) {
