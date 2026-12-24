@@ -36,8 +36,11 @@ const outDir = () => path.join(dataRoot(), "output");
 const texDir = () => path.join(outDir(), "latex");
 // pdfLaTeX's working files (aux, log, synctex) for one resume, kept between compiles
 // so the next compile usually needs one pass instead of two.
-const buildDir = (name) => path.join(texDir(), ".build", safeName(name));
-const historyDir = (name) => path.join(texDir(), ".history", safeName(name));
+export const buildDir = (name) => path.join(texDir(), ".build", safeName(name));
+export const historyDir = (name) => path.join(texDir(), ".history", safeName(name));
+
+/** Pictures a resume uses, so \\includegraphics finds them by name. */
+export const filesDir = (name) => path.join(texDir(), "files", safeName(name));
 
 /** A PDF/TeX base name: letters, digits, spaces, _ - . and nothing that leaves the folder. */
 export function safeName(name) {
@@ -132,15 +135,20 @@ async function factGate(content, name) {
   return said.length ? { ...check, reason: `The fact check could not confirm this: ${said.join("; ")}` } : check;
 }
 
+/** The compiler a file asks for in its first lines, as TeXstudio and Overleaf write it: % !TEX program = xelatex */
+const programOf = (text) => /^%\s*!TE?X\s+(?:TS-)?program\s*=\s*(pdflatex|xelatex|lualatex)\s*$/im.exec(text.slice(0, 600))?.[1].toLowerCase() ?? "pdflatex";
+const NAME = { pdflatex: "pdfLaTeX", xelatex: "XeLaTeX", lualatex: "LuaLaTeX" };
+
 function runPdflatex(eng, tex, dir) {
+  const pictures = filesDir(path.basename(tex, ".tex")), has = fs.existsSync(pictures);
   const args = [
     // A template can need a package this MiKTeX doesn't have yet: fetch it without asking.
-    ...(eng.miktex ? ["--max-print-line=1000", "--enable-installer"] : []),
+    ...(eng.miktex ? [...(/lualatex/i.test(eng.bin) ? [] : ["--max-print-line=1000"]), "--enable-installer", ...(has ? [`--include-directory=${pictures}`] : [])] : []),
     "-no-shell-escape", "-interaction=nonstopmode", "-synctex=1", `-output-directory=${dir}`, tex,
   ];
   return new Promise((resolve) => {
     execFile(eng.bin, args, {
-      cwd: dir, env: { ...process.env, max_print_line: "1000" }, windowsHide: true, timeout: 240_000, maxBuffer: 16 << 20,
+      cwd: dir, env: { ...process.env, max_print_line: "1000", ...(has && !eng.miktex ? { TEXINPUTS: `.${path.delimiter}${pictures}${path.delimiter}${process.env.TEXINPUTS ?? ""}` } : {}) }, windowsHide: true, timeout: 240_000, maxBuffer: 16 << 20,
     }, (err, stdout) => {
       let log = "";
       try { log = fs.readFileSync(path.join(dir, path.basename(tex, ".tex") + ".log"), "utf8"); } catch { log = String(stdout ?? ""); }
@@ -169,7 +177,7 @@ const blank = (name) => ({ name: safeName(name), pdf: null, ms: 0, log: "", erro
 
 /** Compiles and builds of one resume take turns: two at once would mix up each other's files. */
 const turns = new Map();
-function inTurn(name, fn) {
+export function inTurn(name, fn) {
   const key = safeName(name).toLowerCase();
   const run = (turns.get(key) ?? Promise.resolve()).then(fn);
   const settled = run.then(() => {}, () => {});
@@ -195,22 +203,26 @@ async function typeset(name, tex, dir) {
   // Facts first: a resume that claims something cv.md doesn't is never compiled.
   let check;
   try { check = await factGate(text, name); } catch (e) { check = { verdict: "block", reason: e instanceof Error ? e.message : String(e) }; }
+  // A resume the person writes themselves can say more than their profile does.
+  if (check.verdict === "block" && (await import("./resumes.mjs")).isOwn(name)) check = { verdict: "warn", reason: "Some of this isn't in your profile. That is fine for a resume you write yourself. Check it once before you send it." };
   if (check.verdict === "block") return problem(factMessage(check.reason), { factBlocked: true, log: String(check.reason ?? "") });
   const factWarning = check.verdict === "warn" ? String(check.reason ?? VAGUE) : null;
 
+  const program = programOf(text), bin = program === "pdflatex" ? eng.bin : onPath(program);
+  if (!bin) return problem(`${NAME[program]} isn't installed on this computer. Choose pdfLaTeX under the code, or install it.`);
   let run;
   for (let pass = 1; pass <= 3; pass++) {
-    run = await runPdflatex(eng, tex, dir);
+    run = await runPdflatex({ ...eng, bin }, tex, dir);
     if (run.timedOut || texErrors(run.log).length || !needsRerun(run.log)) break;
   }
   const log = run.log.slice(-12_000);
-  if (run.timedOut) return problem("pdfLaTeX took longer than 4 minutes and was stopped.", { log });
+  if (run.timedOut) return problem("LaTeX took longer than 4 minutes and was stopped.", { log });
   const errors = texErrors(run.log);
   // pdfLaTeX writes a PDF even after errors in nonstop mode; that one is never shown.
   if (errors.length || !fs.existsSync(built)) {
     // A run that stopped half way can leave a broken .aux behind; start the next one clean.
     fs.rmSync(path.join(dir, `${safeName(name)}.aux`), { force: true });
-    return { ok: false, log, errors: errors.length ? errors : [{ line: null, msg: "pdfLaTeX finished without making a PDF. See the log." }], warnings: texWarnings(run.log) };
+    return { ok: false, log, errors: errors.length ? errors : [{ line: null, msg: "LaTeX finished without making a PDF. See the log." }], warnings: texWarnings(run.log) };
   }
   return {
     ok: true, built, log, warnings: texWarnings(run.log), pages: texPages(run.log),
@@ -359,6 +371,7 @@ export function syncEdit(name, page, x, y) {
 /* ===== Versions saved by each compile ===== */
 
 export const versions = (name) => history.list(historyDir(name));
+export const labelVersion = (name, id, label) => history.label(historyDir(name), id, label);
 export const version = (name, id) => ({ id, content: history.read(historyDir(name), id) });
 
 /* ===== Code writes the LaTeX: career-ops' build-cv-latex.mjs ===== */
@@ -582,7 +595,7 @@ export async function ownSections(words, about = { profile: profile(), cv: cvTex
 const tidyHead = (tex) => tex.replace(/\\\\[ \t]*\\\\(?=\s*\\small)/, "\\\\").replace(/^[ \t]*\\href\{\}\{.*\r?\n/gm, "");
 
 /** JSON in the LaTeX builder's shape -> .tex text, through career-ops' build-cv-latex.mjs. */
-function buildTex(texPayload, certs, name, sections = []) {
+function buildTex(texPayload, certs, name, sections = [], sample = false) {
   // Awards are drawn here too, so a long title can wrap like everything else.
   texPayload = clean(texPayload);
   const awards = (texPayload.awards ?? []).filter((x) => str(x?.title));
@@ -591,15 +604,19 @@ function buildTex(texPayload, certs, name, sections = []) {
   certs = clean(certs);
   return new Promise((resolve, reject) => {
     fs.mkdirSync(texDir(), { recursive: true });
-    const json = path.join(texDir(), `.${safeName(name)}.build.json`);
-    const out = path.join(texDir(), `.${safeName(name)}.build.tex`);
+    // Sample words aren't in anyone's profile: a folder without one has nothing to check them against.
+    const root = sample ? fs.mkdtempSync(path.join(os.tmpdir(), "jobdesk-new-")) : dataRoot();
+    const at = sample ? root : texDir();
+    const json = path.join(at, `.${safeName(name)}.build.json`);
+    const out = path.join(at, `.${safeName(name)}.build.tex`);
     fs.writeFileSync(json, JSON.stringify(texPayload));
     execFile(process.execPath, [path.join(codeRoot(), "build-cv-latex.mjs"), json, out], {
-      cwd: dataRoot(), env: process.env, windowsHide: true, timeout: 60_000, maxBuffer: 8 << 20,
+      cwd: root, env: { ...process.env, CAREER_OPS_ROOT: root }, windowsHide: true, timeout: 60_000, maxBuffer: 8 << 20,
     }, (err, stdout, stderr) => {
       let tex = null;
       try { tex = fs.readFileSync(out, "utf8"); } catch { /* not written */ }
       fs.rmSync(json, { force: true }); fs.rmSync(out, { force: true });
+      if (sample) fs.rmSync(root, { recursive: true, force: true });
       if (err || !tex) return reject(new Error(`The LaTeX could not be built from the resume: ${(stderr || stdout || String(err?.message ?? "")).split("\n").find((l) => l.trim()) ?? "unknown error"}`));
       resolve(withFontMaps(addCertifications(addSections(tidyHead(tex), sections), certs)));
     });
@@ -619,6 +636,50 @@ export async function sheetFor(declared, country) {
 
 /** Past how many pages the profile wants no resume at all (cv.strict_pages). career-ops counts 2 when no limit is set. */
 const strictLimit = (prof) => (prof.cv?.strict_pages === true ? Number(prof.cv.max_pages) || 2 : Infinity);
+
+const SAMPLE = {
+  education: [{ degree: "Your degree", institution: "Your college", location: "CGPA 8.5/10", dates: "2023 - 2027" }],
+  experience: [{ company: "Company", role: "Your role", location: "City", dates: "May 2026 - Jul 2026", bullets: ["What you built or did, and what came of it.", "A result with a number in it."] }],
+  projects: [{ name: "Project name", context: "Python, SQL", dates: "2026", bullets: ["What it does and who uses it."] }],
+  skills: [{ category: "Languages", items: "Python, Java, SQL" }, { category: "Tools", items: "Git, Linux" }],
+  certifications: [{ title: "Certificate", org: "Who gave it", year: "2026" }],
+  awards: [{ title: "Award or rank", year: "2026" }],
+};
+const BLANK = String.raw`\documentclass[a4paper,11pt]{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+{\LARGE\bfseries NAME}
+
+\section*{Education}
+
+\section*{Experience}
+
+\section*{Projects}
+
+\section*{Skills}
+
+\end{document}
+`;
+/** What a new resume starts with: the person's own name and contact details, and words to replace. */
+export async function startText(start) {
+  const prof = profile();
+  if (start === "one-page") {
+    const one = await import("./one-page.mjs");
+    return one.render(one.fromMain(SAMPLE, { profile: prof, cv: "" }), { fit: 0, paper: `${await sheetFor()}paper` });
+  }
+  if (start === "classic") {
+    const { tex, certifications, sections } = mainToTex(SAMPLE, prof);
+    return buildTex({ ...tex, page_format: await sheetFor() }, certifications, "new", sections, true);
+  }
+  if (start !== "blank") throw new Error("Pick what the new resume starts with.");
+  return BLANK.replace("NAME", () => (str(prof.candidate?.full_name) || "Your Name").replace(/([&%$#_{}])/g, "\\$1"));
+}
 
 /**
  * A resume in a LaTeX template, from words that are already written. No AI. `from` says whose

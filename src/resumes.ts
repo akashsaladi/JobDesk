@@ -13,6 +13,8 @@ export type Resume = {
   type: ResumeType; template: string | null; mtime: number; same: string; reports: string[];
   /** Put away on the shelf. The file stays where it is, and jobs go on using it. */
   archived?: boolean;
+  /** Started by the person in the LaTeX editor, not made from their profile. */
+  own?: boolean;
 };
 /** `content`: the words are kept, so the resume can be laid out again without the AI.
  *  `sent.resume`: "" when nobody knows which one went out, "... (deleted)" when it is gone. */

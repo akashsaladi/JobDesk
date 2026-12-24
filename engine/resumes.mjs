@@ -139,7 +139,7 @@ function personNames() {
   const asFile = (n) => { try { return safeName(n); } catch { return ""; } };
   return [...new Set([full === "Jane Smith" ? "" : full, id].map(asFile).filter(Boolean))];
 }
-const isMain = (name) => personNames().some((p) => p.toLowerCase() === name.toLowerCase());
+export const isMain = (name) => personNames().some((p) => p.toLowerCase() === name.toLowerCase());
 
 const readRows = async () => (await core("web/src/lib/career-ops.ts")).readApplications();
 const reportOf = (row) => { const n = /\[(\d+)\]/.exec(row?.report ?? "")?.[1]; return n ? plain(n) : null; };
@@ -230,10 +230,11 @@ async function items(store) {
     return {
       name, pdf, tex, html, type, template: made?.type === type && typeof made.template === "string" ? made.template : null,
       mtime: Math.max(pdf ? mtime(pdf) : 0, tex ? mtime(tex) : 0),
-      get same() { return tex ? printOf("tex", tex) : html ? printOf("html", html) : printOf("pdf", pdf); },
+      get same() { return made?.own ? `own:${name}` : tex ? printOf("tex", tex) : html ? printOf("html", html) : printOf("pdf", pdf); },
       reports: [...reports].sort((a, b) => a - b),
       notFor: alike.some((r) => reports.has(r)) ? alike.filter((r) => !reports.has(r)) : [],
       archived: Object.hasOwn(store.archived, name) && !isMain(name),
+      ...(made?.own ? { own: true } : {}),
     };
   }).sort((a, b) => b.mtime - a.mtime);
 }
@@ -367,6 +368,55 @@ export async function copy({ report, from, name }) {
   writeWhole(texPath(to), fs.readFileSync(hit.tex));
   const warnings = await settle({ name: to, template, type: "LaTeX", report: job, isNew });
   return { name: to, pdf: pdfPath(to), tex: texPath(to), ...(warnings.length ? { warnings } : {}) };
+}
+
+/* ===== Ones a person writes themselves (own-resume.mjs) ===== */
+
+export const isOwn = (name) => !!load().store.made[name]?.own;
+
+/** A new one. A deleted resume of this name keeps its applications to itself, as in settle. */
+export function noteOwn(name, template) {
+  change((s) => {
+    s.made[name] = { template, type: "LaTeX", at: Date.now(), own: true };
+    delete s.archived[name];
+    for (const job of Object.values(s.jobs)) {
+      if (job.sent?.resume === name) job.sent = { ...job.sent, resume: `${name} ${GONE}` };
+      if (job.resume === name) delete job.resume;
+    }
+  });
+}
+
+/** After its files got a new name: every job that uses it or was sent with it follows. */
+export async function moved(from, to) {
+  // Jobs that only knew it by its file name need it written down now.
+  const { store } = sure(), byName = [];
+  const alike = (await jobsByName()).get(from) ?? [];
+  const [{ file, root, writeFileAtomic }, { withPipelineLock }] = await Promise.all([indexPlace(), core("pipeline-lock.mjs")]);
+  const rel = (p) => path.relative(root, p).split(path.sep).join("/");
+  const old = rel(pdfPath(from)), lines = linesOf(file);
+  const listed = lines.filter((l) => l.split("\t")[1] === old).map((l) => l.split("\t")[0]).filter((r) => /^\d+$/.test(r)).map(plain);
+  const theirs = new Set([...listed, ...Object.entries(store.jobs).filter(([, j]) => j.resume === from).map(([r]) => r)]);
+  for (const r of alike) if (!store.jobs[r]?.resume && (!theirs.size || theirs.has(r))) byName.push(r);
+  for (const r of listed) if (!store.jobs[r]?.resume) byName.push(r);
+  if (lines.some((l) => l.split("\t")[1] === old)) {
+    const web = (p) => p.replace(/\.pdf$/, ".html");
+    await withPipelineLock(file, () => writeFileAtomic(file, `${linesOf(file).map((l) => {
+      const c = l.split("\t");
+      if (c[1] !== old) return l;
+      c[1] = rel(pdfPath(to));
+      if (c[2] === web(old)) c[2] = web(c[1]);
+      return c.join("\t");
+    }).join("\n")}\n`));
+  }
+  change((s) => {
+    if (s.made[from]) { s.made[to] = s.made[from]; delete s.made[from]; }
+    if (s.archived[from]) { s.archived[to] = s.archived[from]; delete s.archived[from]; }
+    for (const r of byName) s.jobs[r] = { ...s.jobs[r], resume: to };
+    for (const job of Object.values(s.jobs)) {
+      if (job.resume === from) job.resume = to;
+      if (job.sent?.resume === from) job.sent = { ...job.sent, resume: to };
+    }
+  });
 }
 
 /* ===== The archive ===== */

@@ -55,8 +55,7 @@
 % right for people and for hiring software (an icon reads as its name), and keeps a title
 % and its first point on the same page. \atright is for a date after a long line: it stays
 % on the right when it has to move to the next line.
-\input{glyphtounicode}
-\pdfgentounicode=1
+\ifdefined\pdfgentounicode\input{glyphtounicode}\pdfgentounicode=1 \fi
 \ifdefined\pdfglyphtounicode
   \pdfglyphtounicode{github}{0047 0069 0074 0048 0075 0062}
   \pdfglyphtounicode{linkedin}{004C 0069 006E 006B 0065 0064 0049 006E}

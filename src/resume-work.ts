@@ -20,6 +20,19 @@ export const readResumes = (person: string) => ask<Resumes>(person, { action: "r
 /** Put resumes in the archive, or take them back out. */
 export const archiveResumes = (person: string, resumes: string[], archived: boolean) => ask<{ ok: true }>(person, { action: "resume-archive", resumes, archived });
 
+/* Resumes someone writes themselves. */
+export type StartFrom = "one-page" | "classic" | "blank" | "copy" | "code" | "file";
+export const createResume = (person: string, a: { name: string; start: string; from?: string; content?: string }) => ask<{ name: string }>(person, { action: "resume-new", ...a });
+export const renameResume = (person: string, from: string, to: string) => ask<{ name: string }>(person, { action: "resume-rename", from, to });
+/** Keeps a picture with a resume. Returns the name \\includegraphics finds it by. */
+export async function addPicture(person: string, name: string, file: File) {
+  if (file.size > 10 << 20) throw new Error("The picture has to be smaller than 10 MB.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return (await ask<{ file: string }>(person, { action: "resume-picture", name, file: file.name, data: btoa(text) })).file;
+}
+
 const known = new Map<string, Templates>();
 const keep = (person: string) => (t: Templates) => { known.set(person, t); return t; };
 export const readTemplates = (person: string) => ask<Templates>(person, { action: "resume-templates" }).then(keep(person));

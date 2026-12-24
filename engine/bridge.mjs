@@ -75,6 +75,7 @@ async function callLatex(msg) {
     else if (a.action === "sync-view") json = L.syncView(a.name, a.line);
     else if (a.action === "sync-edit") json = L.syncEdit(a.name, a.page, a.x, a.y);
     else if (a.action === "versions") json = L.versions(a.name);
+    else if (a.action === "version-name") json = L.labelVersion(a.name, a.id, a.label);
     else if (a.action === "version") json = L.version(a.name, a.id);
     else if (a.action === "files") json = await (await import("./files.mjs")).list(a);
     else if (a.action === "trash") json = await (await import("./trash.mjs")).trash(a);
@@ -86,6 +87,9 @@ async function callLatex(msg) {
     else if (a.action === "resume-default") json = await (await import("./resumes.mjs")).setDefault(a.template);
     else if (a.action === "resume-use") json = await (await import("./resumes.mjs")).use(a);
     else if (a.action === "resume-copy") json = await (await import("./resumes.mjs")).copy(a);
+    else if (a.action === "resume-new") json = await (await import("./own-resume.mjs")).create(a);
+    else if (a.action === "resume-rename") json = await (await import("./own-resume.mjs")).rename(a);
+    else if (a.action === "resume-picture") json = (await import("./own-resume.mjs")).picture(a);
     else if (a.action === "resume-archive") json = await (await import("./resumes.mjs")).archive(a);
     else if (a.action === "ai-check") json = await (await import("./agent.mjs")).check(a, ac.signal);
     else if (a.action === "new-person") json = await (await import("./setup.mjs")).newPerson(a);

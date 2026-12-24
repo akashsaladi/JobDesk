@@ -21,7 +21,7 @@ export function Companies({ jobs, end = "" }: { jobs: Application[]; end?: strin
 
 export function UsedFor({ g }: { g: Group<Application> }) {
   const { sent, waiting, was, main } = g;
-  if (!sent.length && !waiting.length) return <div className="s">{main ? "Not used for an application yet" : was.length ? <>Made for <Companies jobs={was} />, which {was.length > 1 ? "use" : "uses"} another resume now</> : "Not linked to a job"}</div>;
+  if (!sent.length && !waiting.length) return <div className="s">{main ? "Not used for an application yet" : g.item.own ? "Your own, not used for a job yet" : was.length ? <>Made for <Companies jobs={was} />, which {was.length > 1 ? "use" : "uses"} another resume now</> : "Not linked to a job"}</div>;
   return <>
     {sent.length > 0 && <div className="s">Applied to <Companies jobs={sent} end=" ·" /> used {times(sent.length)}</div>}
     {waiting.length > 0 && <div className="s">{sent.length ? "Also for" : main ? "Picked for" : "Made for"} <Companies jobs={waiting} end=" ·" /> not sent yet</div>}
@@ -29,9 +29,9 @@ export function UsedFor({ g }: { g: Group<Application> }) {
 }
 
 /** The same as plain text, for a list someone picks from. */
-export function usedText({ sent, waiting, was, main }: Group) {
+export function usedText({ sent, waiting, was, main, item }: Group) {
   const names = (list: typeof sent) => { const l = labelsOf(list); return l.length > 4 ? `${l.slice(0, 3).join(", ")} and ${l.length - 3} more` : listOf(l); };
   if (sent.length) return `Applied to ${names(sent)} · used ${times(sent.length)}`;
   if (waiting.length) return `${main ? "Picked" : "Made"} for ${names(waiting)} · not sent yet`;
-  return main ? "Not used for an application yet" : was.length ? `Made for ${names(was)} · not used` : "Not linked to a job";
+  return main ? "Not used for an application yet" : item.own ? "Your own, not used yet" : was.length ? `Made for ${names(was)} · not used` : "Not linked to a job";
 }

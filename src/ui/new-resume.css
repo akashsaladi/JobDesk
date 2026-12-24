@@ -1,0 +1,16 @@
+.dialog.nr-dialog { width: min(640px, 94vw); }
+.nr-label { display: block; margin: 14px 0 6px; font-weight: 600; font-size: var(--t-small); }
+.nr-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.nr-card { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 12px; border-radius: 12px; cursor: pointer; box-shadow: 0 0 0 1px var(--border); }
+.nr-card .ic { color: var(--brand); margin-bottom: 4px; }
+.nr-card:hover { background: var(--subtle); }
+.nr-card.on { box-shadow: 0 0 0 2px var(--brand); background: var(--brand-soft); }
+.nr-card:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 3px; }
+.nr-code { font-family: var(--mono); font-size: 12.5px; }
+.nr-err { color: var(--bad); margin: 10px 0 0; }
+.ed-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; padding: 4px 6px; border-radius: 7px; cursor: pointer; }
+.ed-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-name:hover { background: var(--subtle); } .ed-name .ic { color: var(--faint); }
+.tx-menu { left: 0; right: auto; width: 230px; }
+.tx-menu button { width: 100%; justify-content: flex-start; }
+.shelf-acts .link-btn.half { flex: 0 0 auto; }
