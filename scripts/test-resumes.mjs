@@ -875,6 +875,33 @@ async function mainFile() {
     await refused(e.latex("resume-main-file", { content: "\\section{Half}" }), /whole LaTeX file/);
     assert.equal(read(p.tex("Asha Rao")), TEX("My own layout"));
   });
+  await test("any resume becomes the main one, and what went out before keeps the old one", async () => {
+    const card = async (n) => (await e.latex("resumes")).items.find((x) => x.name === n);
+    await e.latex("resume-new", { name: "Full", start: "code", content: TEX("Two pages") });
+    assert.ok((await e.call("status", { n: "1", status: "Applied", expectStatus: "Evaluated" })).status < 400);
+    const r = await e.latex("resume-make-main", { name: "Full" });
+    assert.deepEqual(r, { name: "Asha Rao", old: "Asha Rao old main" });
+    assert.match(read(p.tex("Asha Rao")), /Two pages/);
+    assert.match(read(p.tex("Full")), /Two pages/);
+    assert.match(read(p.tex("Asha Rao old main")), /My own layout/);
+    assert.equal((await card("Asha Rao old main")).label, "Old main");
+    assert.equal((await e.latex("resumes")).jobs["1"].sent.resume, "Asha Rao old main");
+    // And back again: both files are on the shelf already, so no more cards are made.
+    assert.deepEqual(await e.latex("resume-make-main", { name: "Asha Rao old main" }), { name: "Asha Rao", old: null });
+    assert.match(read(p.tex("Asha Rao")), /My own layout/);
+    assert.deepEqual((await e.latex("resumes")).items.map((i) => i.name).sort(), ["Asha Rao", "Asha Rao old main", "Full"]);
+    await refused(e.latex("resume-make-main", { name: "Not there" }), /isn't there any more/);
+    assert.match((await e.latex("resume-words", { name: "Full" })).words, /Two pages/);
+  });
+  await test("a LaTeX main resume fills an empty profile, and never one that is there", async () => {
+    const cv = path.join(p.at, "cv.md"), body = TEX("Built a stock counter in Python that forty shops use every day");
+    assert.equal((await e.latex("resume-main-file", { content: body })).filled, false);
+    assert.equal(read(cv), CV);
+    fs.rmSync(cv);
+    assert.equal((await e.latex("resume-main-file", { content: body })).filled, true);
+    assert.match(read(cv), /stock counter in Python/);
+    assert.doesNotMatch(read(cv), /documentclass/);
+  });
   await e.stop();
 }
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";

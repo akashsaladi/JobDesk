@@ -394,6 +394,30 @@ export function noteOwn(name, template) {
 /** The main resume is a LaTeX file of the person's own. Its jobs stay with it. */
 export const noteOwnMain = (name) => change((s) => { s.made[name] = { template: null, type: "LaTeX", at: Date.now(), own: true }; });
 
+/**
+ * Before another resume takes the main one's place: applications that went out with the main
+ * one are put down to `old`, the name its file has from now on. Jobs not sent yet use the new one.
+ */
+export async function settleMain(name, old) {
+  const { store } = sure();
+  for (const row of await readRows()) {
+    const r = reportOf(row);
+    if (!r || !SENT.has(row.status) || store.jobs[r]?.sent) continue;
+    const now = await resumeOf(row, store);
+    if (now?.name === name) await noteOld(r);
+  }
+  change((s) => { for (const job of Object.values(s.jobs)) if (job.sent?.resume === name) job.sent = { ...job.sent, resume: old }; });
+}
+/** The main one is a copy of `from` now. `kept`: the old one has a card of its own, called `old`. */
+export const noteMain = (name, from, old, kept) => change((s) => {
+  if (kept) {
+    if (s.made[name]) s.made[old] = s.made[name];
+    s.labels[old] = "Old main";
+  }
+  if (s.made[from]) s.made[name] = { ...s.made[from], at: Date.now() };
+  else delete s.made[name];
+});
+
 /** After its files got a new name: every job that uses it or was sent with it follows. */
 export async function moved(from, to) {
   // Jobs that only knew it by its file name need it written down now.
