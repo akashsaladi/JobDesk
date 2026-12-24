@@ -32,8 +32,26 @@ pub fn ai_account(cli: String) -> Option<Account> {
             codex(&std::fs::read_to_string(dir.join("auth.json")).ok()?)
         }
         "gemini" => gemini(&std::fs::read_to_string(programs::home()?.join(".gemini").join("google_accounts.json")).ok()?),
+        "antigravity" => antigravity(&programs::home()?.join(".gemini").join("antigravity-cli")),
         _ => None,
     }
+}
+
+/// Antigravity has no command that says who is signed in. It does write the email in its log
+/// each time it runs, so this is who it was the last time.
+fn antigravity(dir: &std::path::Path) -> Option<Account> {
+    let mut logs: Vec<PathBuf> = std::fs::read_dir(dir.join("log")).ok()?.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "log")).collect();
+    // The names have the time in them, so the newest is last.
+    logs.sort();
+    logs.iter().rev().take(20).find_map(|p| logged_email(&String::from_utf8_lossy(&std::fs::read(p).ok()?)))
+        .map(|e| Account { signed_in: true, email: Some(e), note: Some("from the last time it ran".into()), ..Default::default() })
+}
+
+fn logged_email(log: &str) -> Option<String> {
+    log.lines().rev().find_map(|l| {
+        let e = l.split_once("applyAuthResult: email=")?.1.split([',', ' ']).next()?.trim();
+        (e.contains('@') && e.len() < 200).then(|| e.to_string())
+    })
 }
 
 /// What `claude auth status` prints. It also prints when nobody is signed in.
@@ -109,6 +127,24 @@ mod tests {
         assert_eq!(claude(r#"{"loggedIn":true,"authMethod":"api_key"}"#).unwrap().note.as_deref(), Some("An API key, not an account"));
         // An older Claude Code has no such command and prints something else.
         assert_eq!(claude("error: unknown command 'auth'"), None);
+    }
+
+    #[test]
+    fn antigravity_says_who_it_was_last() {
+        let line = |e: &str| format!("I1225 01:17:37.673581 1 server_oauth.go:390] applyAuthResult: email={e}, authMethod=consumer, quotaProject=\n");
+        assert_eq!(logged_email(&format!("{}other\n{}more\n", line("old@example.com"), line("asha@example.com"))).as_deref(), Some("asha@example.com"));
+        assert_eq!(logged_email(&line("")), None);
+        assert_eq!(logged_email("nothing here"), None);
+        let dir = std::env::temp_dir().join(format!("jobdesk-agy-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("log")).unwrap();
+        std::fs::write(dir.join("log").join("cli-20260101_000000.log"), line("old@example.com")).unwrap();
+        std::fs::write(dir.join("log").join("cli-20260301_000000.log"), line("asha@example.com")).unwrap();
+        // The newest run ended before it signed in: the one before it still knows.
+        std::fs::write(dir.join("log").join("cli-20260302_000000.log"), "started\n").unwrap();
+        let got = antigravity(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((got.email.as_deref(), got.note.as_deref()), (Some("asha@example.com"), Some("from the last time it ran")));
+        assert_eq!(antigravity(&dir), None);
     }
 
     #[test]

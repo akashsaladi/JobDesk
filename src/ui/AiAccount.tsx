@@ -31,9 +31,9 @@ export function AiAccount({ cli, name }: { cli: string; name: string }) {
     <div className="setting">
       <div><b>Signed in as</b>
         <span className="small" role="status" style={{ overflowWrap: "anywhere" }}>
-          {acc === undefined ? "Checking…" : acc === null ? `Job Desk can't see which account ${name} uses.`
+          {acc === undefined ? "Checking…" : acc === null ? (cli === "antigravity" ? "Antigravity doesn't say which account it uses until it has run once. To see it now, open Antigravity and look at the top of its window." : `${name} doesn't say which account it uses.`)
             : out ? `Not signed in. ${name} needs an account before it can check jobs.`
-            : [acc.email ?? acc.note ?? "Signed in, but it doesn't say with which email.", plan].filter(Boolean).join(" · ")}
+            : [acc.email ?? (acc.note ? "" : "Signed in, but it doesn't say with which email."), acc.note, plan].filter(Boolean).join(" · ")}
         </span></div>
       {out && cli === "claude" && <button className="btn" onClick={() => invoke("open_setup_terminal", { kind: "login-claude" }).catch((e) => fail("Could not open the sign-in window", e))}>Sign in</button>}
     </div>
