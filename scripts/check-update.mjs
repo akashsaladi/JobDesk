@@ -15,7 +15,8 @@ import { hasKey, sign } from "./signing.mjs";
 if (!hasKey()) { console.log("Skipped: signing needs the key, which pull requests from other people don't get."); process.exit(0); }
 const [system, arch] = process.argv[2].split("-");
 const version = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8")).version;
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "job desk update-"));
+// macOS reaches its temporary folder through a link, and an app opened through one refuses to update.
+const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "job desk update-")));
 const cpu = arch === "arm64" ? "aarch64" : "x86_64";
 const out = (end) => path.resolve("out", `JobDesk_${version}_${end}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
