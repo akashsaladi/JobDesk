@@ -498,7 +498,7 @@ const cases = {
     await pick("codex");
     await p.says("other@example.com");
     await pick("kimi");
-    await p.says("can't see which account");
+    await p.says("Kimi doesn't say which account it uses.");
     assert.equal(await p.has("other@example.com"), false, "the last assistant's account is gone");
   },
   "resume: making one asks for the template, and the run gets it with the name": async () => {
@@ -1048,7 +1048,7 @@ const cases = {
     await p.click("Add");
     await p.js(() => [...document.querySelectorAll(".pf-checks label")].find((l) => l.textContent === "Internships").querySelector("input").click());
     // Back and forth keeps what was written.
-    await p.click("Back");
+    await p.js(() => [...document.querySelectorAll("button")].find((x) => x.textContent === "Back").click());
     await p.until("the name", () => [...document.querySelectorAll("input")].some((i) => i.value === "Asha Rao"));
     await p.says("resume.tex");
     await p.click("Continue");
