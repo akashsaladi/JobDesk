@@ -23,13 +23,16 @@ const within = (ms, what, p) => { let t; return Promise.race([p, new Promise((_,
 /* ===== The pretend engine. Runs inside the page, before the app does. ===== */
 /** `jobs`, `files`, `uses`, `without`: more jobs and resumes, or one less. `hold`: actions that wait
  *  for t.release(). `broken`: actions that fail. `badLay`: a layout doesn't compile. `two`: Ben too. */
-function pretend({ due, dark, latex = true, resumes: own, alsoSent = [], jobs = [], files = [], uses = {}, without = [], hold = [], broken = [], badLay, two, noAi = false, badPage = false } = {}) {
+function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSent = [], jobs = [], files = [], uses = {}, without = [], hold = [], broken = [], badLay, two, noAi = false, badPage = false } = {}) {
   if (location.protocol !== "http:") return;
   const set = (k, v) => localStorage.setItem(`jd.${k}`, JSON.stringify(v));
   const job = (n) => ({ url: `https://example.com/${n}`, company: `Firm ${n}`, role: "Analyst", done: false });
   const t = (window.t = { calls: [], scans: [], inbox: [job(1)], account: { signedIn: true, email: "asha@example.com", plan: "max" } });
   t.job = job;
+  // `before`: what the app kept from the last time it was open.
   localStorage.clear();
+  for (const [k, v] of Object.entries(before ?? {})) set(k, v);
+  t.newest = newest;
   if (dark != null) { set("appearance", dark ? "dark" : "light"); localStorage.setItem("jd.appearance.raw", dark ? "dark" : "light"); }
   const people = [{ id: "asha", name: "Asha Rao", ready: true }, ...(two ? [{ id: "ben", name: "Ben Example", ready: true }] : [])];
   set("root", "/r"); set("person", "asha"); set("people", people);
@@ -170,7 +173,7 @@ function pretend({ due, dark, latex = true, resumes: own, alsoSent = [], jobs = 
     unregisterCallback: (id) => callbacks.delete(id),
     convertFileSrc: (p) => `/pretend.pdf?${encodeURIComponent(p)}`,
     invoke: async (cmd, args) => {
-      if (cmd === "plugin:event|listen") { if (args.event === "engine") heard = args.handler; return 1; }
+      if (cmd === "plugin:event|listen") { if (args.event === "engine") heard = args.handler; if (args.event === "update") t.progress = (done, total) => callbacks.get(args.handler)?.({ event: "update", id: 0, payload: { done, total } }); return 1; }
       if (cmd === "engine_send") { const m = JSON.parse(args.line); t.calls.push(m); answer(m); return 1; }
       if (cmd === "list_people") return people;
       if (cmd === "check_root") return true;
@@ -178,7 +181,13 @@ function pretend({ due, dark, latex = true, resumes: own, alsoSent = [], jobs = 
       if (cmd === "find_tools") return { claude: "/bin/claude", pdflatex: latex ? "/bin/pdflatex" : null };
       if (cmd === "ai_account") { t.asked = args.cli; return args.cli === "kimi" ? null : t.account; }
       if (cmd === "open_setup_terminal") { t.opened = args.kind; return null; }
-      if (cmd === "plugin:app|version") return "0.0.0";
+      if (cmd === "plugin:app|version") return t.version ?? "0.3.7";
+      // Updates: t.newest is what GitHub says, t.phoneWaits a phone that wants an answer.
+      if (cmd === "update_check") { t.looked = (t.looked ?? 0) + 1; if (t.newest === "off") throw new Error("no internet"); return t.newest ?? null; }
+      if (cmd === "update_busy") return !!t.phoneWaits;
+      if (cmd === "update_get") return new Promise((done, no) => { t.got = done; t.gotNot = no; });
+      if (cmd === "update_install") { t.installed = JSON.parse(localStorage.getItem("jd.updating")); if (t.cantInstall) throw new Error(t.cantInstall); return new Promise(() => {}); }
+      if (cmd === "plugin:opener|open_url") { t.link = args.url; return null; }
       // On a phone: paired, with its computer there.
       if (cmd === "phone_status") return { paired: true, connected: true, name: "Asha's PC", root: "/r", seen: 1 };
       if (cmd === "phone_connect") return true;
@@ -288,6 +297,92 @@ async function open(due, { start = "Find jobs", phone, ...o } = {}) {
 
 /* ===== What someone does ===== */
 const cases = {
+  "update: the note shows what's new, and Update now downloads, waits for the AI and installs": async () => {
+    const p = await open(false, { start: "My jobs", newest: { version: "0.3.8", notes: "## New\n\n- **Faster lists** on every page." }, resumes: true });
+    await p.says("Job Desk 0.3.8 is ready");
+    await sleep(5500);
+    assert.equal(await p.has("Job Desk 0.3.8 is ready"), true, "it stays until it is answered");
+    await p.click("What's new");
+    await p.says("Faster lists");
+    assert.equal(await p.has("You have 0.3.7"), true);
+    await p.click("Update now");
+    await p.says("Downloading");
+    await p.until("the download to start", () => !!window.t.got && !!window.t.progress);
+    await p.js(() => window.t.progress(40, 100));
+    await p.says("40%");
+    await p.js(() => { window.t.phoneWaits = true; window.t.got(); });
+    await p.says("something your phone asked for");
+    assert.equal(await p.js(() => window.t.installed), undefined, "nothing closes while work goes on");
+    await p.js(() => { window.t.phoneWaits = false; });
+    await p.says("Installing");
+    await p.until("the installer", () => window.t.installed?.to === "0.3.8" && window.t.installed.installing);
+    await p.key("Escape", 27);
+    assert.equal(await p.has("Installing"), true, "it can't be waved away half way");
+  },
+  "update: one closed during the download asks before it installs, and typed LaTeX is saved first": async () => {
+    const p = await open(false, { start: "Settings", newest: { version: "0.3.10", notes: "" }, resumes: true });
+    await p.click("Update to 0.3.10");
+    await p.click("Update now");
+    await p.until("the download to start", () => !!window.t.got);
+    await p.click("Keep working");
+    await p.click("Resume shelf");
+    await p.onCard("Asha Rao", "LaTeX code");
+    await p.until("the code", () => !!document.querySelector(".cm-content"));
+    await p.js(() => { localStorage.setItem("jobdesk.autoCompile", "0"); });
+    await p.js(() => window.t.got());
+    await p.says("Job Desk 0.3.10 is downloaded");
+    assert.equal(await p.js(() => window.t.installed), undefined, "the app stays open until it is asked to close");
+    await p.js(() => { const e = document.querySelector(".cm-content"); e.focus(); document.execCommand("insertText", false, "Typed just now"); });
+    await p.click("Install now");
+    await p.until("the installer", () => !!window.t.installed);
+    assert.ok((await p.calls("compile")).at(-1)?.content.includes("Typed just now"), "the new text was saved");
+  },
+  "update: a failed one says why and can be tried again": async () => {
+    const p = await open(false, { start: "Settings", newest: { version: "0.4.0", notes: "x" } });
+    await p.click("Update to 0.4.0");
+    await p.click("Update now");
+    await p.until("the download to start", () => !!window.t.got);
+    await p.js(() => { window.t.gotNot(new Error("The signature could not be checked.")); });
+    await p.says("The update stopped: The signature could not be checked.");
+    await p.js(() => { window.t.got = null; });
+    await p.click("Try again");
+    await p.until("a second download", () => !!window.t.got);
+    await p.js(() => { window.t.cantInstall = "Job Desk is open in another window. Close that one, then try again."; window.t.got(); });
+    await p.says("open in another window");
+    await p.click("Download page");
+    assert.match(await p.js(() => window.t.link), /JobDesk\/releases\/latest$/);
+  },
+  "update: the switch stops the asking, and the button still looks": async () => {
+    const p = await open(false, { start: "Settings", before: { updates: false }, newest: { version: "0.3.8", notes: "" } });
+    await sleep(4500);
+    assert.equal(await p.js(() => window.t.looked), undefined, "nobody asked GitHub");
+    await p.js(() => { window.t.newest = null; });
+    await p.click("Check for updates");
+    await p.says("You have the newest version");
+    await p.js(() => { window.t.newest = "off"; });
+    await p.click("Check for updates");
+    await p.says("Could not check for updates");
+    await p.js(() => { window.t.newest = { version: "0.3.8", notes: "" }; document.querySelector("[aria-label='Tell me about new versions']").click(); });
+    await p.says("Job Desk 0.3.8 is ready");
+    assert.equal(await p.js(() => localStorage.getItem("jd.updates")), "true");
+  },
+  "update: the same version isn't announced twice in a day, and the last update is reported": async () => {
+    const p = await open(false, { start: "Settings", before: { updateTold: { version: "0.3.8", at: Date.now() - 3600_000 }, updating: { to: "0.3.7", installing: true } }, newest: { version: "0.3.8", notes: "" } });
+    await p.says("Update to 0.3.8");
+    assert.equal(await p.has("Job Desk 0.3.8 is ready"), false);
+    await p.click("Update to 0.3.8");
+    await p.click("Later");
+    assert.equal(await p.js(() => localStorage.getItem("jd.updating")), "null");
+    const q = await open(false, { start: "Settings", before: { updating: { to: "0.3.8", installing: true } } });
+    await q.says("The update didn't finish");
+    await q.close();
+  },
+  "update: a phone gets the APK": async () => {
+    const p = await open(false, { start: "Jobs", phone: true, newest: { version: "0.3.8", notes: "- Something new" }, resumes: true });
+    await p.says("Job Desk 0.3.8 is ready");
+    await p.click("Download");
+    await p.until("the APK's link", () => window.t.link?.endsWith("/releases/download/v0.3.8/JobDesk_0.3.8_android.apk"));
+  },
   "scan: a scheduled scan shows on the page and can be stopped": async () => {
     const p = await open(true);
     await p.says("3 of 10 done");
