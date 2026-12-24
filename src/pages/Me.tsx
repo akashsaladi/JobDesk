@@ -11,6 +11,7 @@ import { Field, rules, useForm } from "../ui/form";
 import { AddEntryDialog } from "../ui/profile/AddEntry";
 import { ImportResumeDialog } from "../ui/profile/ImportResume";
 import { Preferences } from "../ui/profile/Preferences";
+import { needResume } from "../ui/ResumeFirst";
 import "../ui/profile/profile.css";
 
 export default function Me() {
@@ -26,10 +27,12 @@ export default function Me() {
   // A dialog saved cv.md: show the new text.
   const savedBy = (t: string, b: CvBase) => { setBase(b); setSaved(t); setText(t); };
 
+  const [given, setGiven] = useState(0);
+  useEffect(() => { const f = () => setGiven((n) => n + 1); window.addEventListener("jd-resume", f); return () => window.removeEventListener("jd-resume", f); }, []);
   useEffect(() => {
     setSaved(null);
     readCv(person).then((r) => { setBase(r.base); setSaved(r.content); setText(r.content); }).catch((e) => { setSaved(""); fail("Could not open your resume", e); });
-  }, [person]);
+  }, [person, given]);
 
   const form = useForm({ text }, {
     text: [rules.required("your resume"),
@@ -71,7 +74,7 @@ export default function Me() {
         <button role="tab" aria-selected={tab === "prefs"} className={`tab${tab === "prefs" ? " on" : ""}`} onClick={() => setTab("prefs")}>Job preferences</button>
       </div>
       {tab === "prefs" ? <Preferences person={person} /> : saved == null ? <Skeleton rows={8} /> : mode === "read"
-        ? <div className="card md">{saved.trim() ? <Markdown text={saved} /> : <p className="small">Your resume is empty. Choose Import from a file, or Edit and paste it in.</p>}</div>
+        ? <div className="card md">{saved.trim() ? <Markdown text={saved} /> : <div><p><b>Your resume is empty.</b> Scores and tailored resumes need it.</p><p className="small">Choose a PDF, Word or LaTeX file, or choose Edit and paste it in.</p><button className="btn primary pc-only" onClick={() => needResume(person)}><Icon name="upload" size="sm" />Add my resume</button></div>}</div>
         : <>
             <Field error={form.error("text")}>
               <textarea className="input" style={{ width: "100%", minHeight: 520, fontFamily: "var(--mono)", fontSize: 13, lineHeight: 1.6 }} value={text} onChange={(e) => setText(e.target.value)} spellCheck {...form.bind("text")} />

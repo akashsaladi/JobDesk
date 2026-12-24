@@ -7,6 +7,7 @@ import { colorsFor } from "../state";
 import { HomeUpkeep } from "./tracker/HomeUpkeep";
 import { CheckJob } from "../ui/CheckJob";
 import { StartCard } from "../ui/StartCard";
+import { needResume } from "../ui/ResumeFirst";
 
 export default function Home() {
   const { personName, person, data, fresh, go, refresh } = useApp();
@@ -19,7 +20,8 @@ export default function Home() {
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const recent = [...apps].reverse().slice(0, 6);
 
-  const check = (url: string, host: string) => {
+  const check = async (url: string, host: string) => {
+    if (await needResume(person)) return;
     startRun({
       person, kind: "evaluate", input: url, label: host,
       onDone: () => refresh(),

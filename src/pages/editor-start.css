@@ -1,0 +1,10 @@
+.es-new { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.es-way { display: flex; align-items: center; gap: 14px; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.es-way .badge { width: 40px; height: 40px; margin: 0; flex: none; }
+.es-way b, .es-way .small { display: block; }
+.es-way:focus-visible, .es-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.es-list { margin-bottom: 12px; }
+.item.es-row { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.item.es-row:hover { background: var(--subtle); }
+.es-name { flex: 1; min-width: 0; }
+.es-name .t, .es-name .s { display: block; overflow-wrap: anywhere; }

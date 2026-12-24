@@ -14,6 +14,8 @@ import { CompaniesDialog } from "../ui/CompaniesDialog";
 import { Field, rules, useForm } from "../ui/form";
 import { HavelocCard, fitInput, fitExtra, doneInInbox } from "../haveloc";
 import { isPhone, modKey } from "../os";
+import { suits, useFits } from "../my-field";
+import { needResume } from "../ui/ResumeFirst";
 
 export default function Find() {
   const { person, data, refresh, go } = useApp();
@@ -26,8 +28,11 @@ export default function Find() {
     return data.inbox.filter((j) => !j.done && (!s || `${j.company} ${j.role} ${j.location ?? ""}`.toLowerCase().includes(s)));
   }, [data.inbox, q]);
 
+  const fits = useFits(person);
+  const mine = useMemo(() => inbox.filter((j) => suits(j, fits) === "yes").length, [inbox, fits]);
+
   // A Haveloc job is checked against its saved posting: its page needs a sign-in.
-  const check = async (url: string, label: string) => startRun({
+  const check = async (url: string, label: string) => (await needResume(person)) ? undefined : startRun({
     person, kind: "evaluate", input: await fitInput(person, url), extra: fitExtra(url), label,
     onDone: async (r) => { await doneInInbox(person, url, r.reportN); refresh(); },
     actions: (r) => [{
@@ -60,7 +65,7 @@ export default function Find() {
       <FindScan onCheck={check} onManage={() => setManage(true)} listStamp={listStamp} />
 
       <div className="row between" style={{ margin: "6px 0 12px" }}>
-        <h2 style={{ margin: 0 }}>Inbox <span className="small">{inbox.length}</span></h2>
+        <h2 style={{ margin: 0 }}>Inbox <span className="small">{mine}</span></h2>
         <input className="input search-in" placeholder="Search company, role or place" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {inbox.length === 0

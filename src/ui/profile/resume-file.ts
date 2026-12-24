@@ -28,3 +28,13 @@ export async function readResume(person: string, path: string): Promise<ResumeTe
   if (words.trim().length < 40) throw new Error("That file has too little text to be a resume. If it's a scan, use the Word or LaTeX version, or paste the text.");
   return { name: f.name, kind: f.kind, text, words };
 }
+
+/** The name and email a resume starts with, to fill in a form the person then checks. */
+export function whoseResume(words: string) {
+  const lines = words.split("\n").map((l) => l.replace(/^[#*\s]+|[*\s]+$/g, "").trim()).filter(Boolean);
+  const name = lines.slice(0, 4).map((l) => l.split(/\s*[|•·]\s*/)[0].trim()).find((l) => /^[\p{L}.'’ -]{3,60}$/u.test(l) && l.split(/\s+/).length >= 2 && l.split(/\s+/).length <= 5 && !/\b(?:resume|curriculum|vitae|profile|summary|engineer|developer|student|objective)\b/i.test(l)) ?? "";
+  return {
+    name: name === name.toUpperCase() ? name.toLowerCase().replace(/(^|[\s.'’-])\p{L}/gu, (c) => c.toUpperCase()) : name,
+    email: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.exec(words)?.[0] ?? "",
+  };
+}

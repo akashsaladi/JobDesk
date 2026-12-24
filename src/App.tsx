@@ -16,6 +16,9 @@ import { PdfReaderHost, closePdf } from "./ui/PdfReader";
 import { HavelocAuto, useHavelocNeedsYou } from "./haveloc";
 import { ScheduledScans } from "./ui/FindScan";
 import { UpdateHost } from "./ui/UpdateDialog";
+import { ResumeFirst } from "./ui/ResumeFirst";
+import { EditorStart } from "./pages/EditorStart";
+import { suits, useFits } from "./my-field";
 import { REPO } from "./update";
 import Home from "./pages/Home";
 import Jobs from "./pages/Jobs";
@@ -129,6 +132,7 @@ export default function App() {
       <UpdateHost />
       <HavelocAuto />
       <ScheduledScans />
+      <ResumeFirst />
       {palette && <Palette onClose={() => setPalette(false)} go={(p) => { setPalette(false); go(p); }} />}
     </div>
   );
@@ -136,8 +140,9 @@ export default function App() {
 
 /** The phone's five tabs, along the bottom. */
 function Tabs() {
-  const { page, go, data } = useApp();
-  const inbox = data.inbox.filter((j) => !j.done).length;
+  const { page, go, data, person } = useApp();
+  const fits = useFits(person);
+  const inbox = data.inbox.filter((j) => !j.done && suits(j, fits) === "yes").length;
   const tabs: [Page["name"], string, string, Page["name"][]][] = [
     ["home", "home", "Home", []], ["find", "find", "Find", []], ["jobs", "list", "Jobs", ["job", "apply"]],
     ["shelf", "shelf", "Resumes", ["editor"]], ["tools", "grid", "More", ["followups", "prep", "insights", "me", "files", "settings"]],
@@ -162,7 +167,7 @@ function Screen({ page }: { page: Page }) {
     case "followups": return <Followups />;
     case "prep": return <Prep />;
     case "shelf": return <Shelf />;
-    case "editor": return <Editor file={page.file} n={page.n} />;
+    case "editor": return page.file || page.n ? <Editor file={page.file} n={page.n} /> : <EditorStart />;
     case "insights": return <Insights />;
     case "me": return <Me />;
     case "tools": return <Tools />;
@@ -176,6 +181,7 @@ function Screen({ page }: { page: Page }) {
 function Sidebar() {
   const { page, go, data, person } = useApp();
   const havelocNeedsYou = useHavelocNeedsYou(person);
+  const fits = useFits(person);
   const runs = useRuns();
   const active = runs.filter((r) => r.state === "running").length;
   const ready = data.applications.filter((a) => a.status === "Evaluated").length;
@@ -193,7 +199,7 @@ function Sidebar() {
       <PersonSwitch />
       <div className="group">Job search</div>
       <Nav to="home" icon="home" label="Home" count={active ? `${active} running` : undefined} tone="var(--brand)" />
-      <Nav to="find" icon="find" label="Find jobs" count={data.inbox.filter((j) => !j.done).length} />
+      <Nav to="find" icon="find" label="Find jobs" count={data.inbox.filter((j) => !j.done && suits(j, fits) === "yes").length} />
       <Nav to="jobs" icon="list" label="My jobs" count={data.applications.length} />
       <Nav to="followups" icon="bell" label="Follow-ups" />
       <Nav to="prep" icon="mic" label="Interview prep" />
