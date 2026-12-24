@@ -105,6 +105,8 @@ function pretend({ due, dark, latex = true, resumes: own, alsoSent = [], jobs = 
       t.items = t.items.map((i) => (a.resumes.includes(i.name) ? { ...i, archived: a.archived } : i));
       return ok({ ok: true }), true;
     }
+    if (a.action === "resume-new") { t.items = [file(a.name, "LaTeX", { pdf: null, own: true, template: null, mtime: 30, same: `own:${a.name}` }), ...t.items]; return ok({ name: a.name }), true; }
+    if (a.action === "resume-rename") { const i = t.items.find((x) => x.name === a.from); t.items = [{ ...file(a.to, i.type), own: i.own, template: i.template, reports: i.reports, pdf: i.pdf && `${out}/${a.to}.pdf`, mtime: i.mtime }, ...t.items.filter((x) => x !== i)]; for (const u of Object.values(t.uses)) { if (u.resume === a.from) u.resume = a.to; if (u.sent?.resume === a.from) u.sent.resume = a.to; } return ok({ name: a.to }), true; }
     if (a.action === "resume-copy") {
       const from = t.items.find((i) => i.name === a.from), copy = { ...file(a.name, "LaTeX"), template: from.template, same: from.same, reports: [plain(a.report)], mtime: 20 };
       t.items = [copy, ...t.items]; use(a.report).resume = a.name;
@@ -139,6 +141,8 @@ function pretend({ due, dark, latex = true, resumes: own, alsoSent = [], jobs = 
     if (m.route === "run") { say({ id: m.id, status: 200, event: { type: "status", label: "Reading the job…" } }); return t.runs.push(m); }
     if (m.lib) return ok(m.fn === "readReport" && m.lib === "career-ops" ? { content: "x" } : m.lib === "report-header" ? { title: "Fit", fields: [], body: "## Summary\n\nA good match for the role." } : []);
     if (a && resumes(m, a, ok)) return;
+    if (a?.action === "versions") return ok([{ id: "20260301-101010-000", time: 1772340000000, bytes: 9, lines: 4, name: "Before Acme" }]);
+    if (a?.action === "version") return ok({ id: a.id, content: "\\documentclass{article}\n\\begin{document}\nAsha before\n\\end{document}\n" });
     if (a?.action === "ai-check") return ok({ ok: true, said: "READY" });
     if (a?.action === "compile") return ok({ ok: true, name: a.name, pdf: `${out}/${a.name}.pdf`, ms: 900, log: "", errors: [], warnings: [], pages: 1, synctex: true });
     if (noAi && m.route === "clis") return ok({ clis: [{ id: "claude", name: "Claude Code", installed: false }] });
@@ -266,9 +270,9 @@ async function open(due, { start = "Find jobs", phone, ...o } = {}) {
     /** A template or a resume in the dialog, by the words on it. */
     choose: (text) => until(`"${text}" to choose`, (x) => { const l = [...document.querySelectorAll("[role=dialog] label")].find((e) => e.querySelector("input[type=radio]:not(:disabled)") && e.innerText.includes(x)); l?.click(); return !!l; }, text),
     /** A button on a card of the shelf, by words on that card. */
-    onCard: (text, button) => until(`"${button}" on the card with "${text}"`, (x, b) => { const e = [...document.querySelectorAll(".shelf .doc")].find((d) => d.innerText.includes(x)); const hit = [...(e?.querySelectorAll("button") ?? [])].find((q) => q.textContent.trim() === b); hit?.click(); return !!hit; }, text, button),
+    onCard: (text, button) => until(`"${button}" on the card with "${text}"`, (x, b) => { const e = [...document.querySelectorAll(".shelf .doc:not(.new)")].find((d) => d.innerText.includes(x)); const hit = [...(e?.querySelectorAll("button") ?? [])].find((q) => q.textContent.trim() === b); hit?.click(); return !!hit; }, text, button),
     /** What a card on the shelf says, by a word in it. */
-    card: (text) => js((x) => [...document.querySelectorAll(".shelf .doc")].filter((e) => e.innerText.includes(x)).map((e) => e.innerText.replace(/\s+/g, " ").trim()), text),
+    card: (text) => js((x) => [...document.querySelectorAll(".shelf .doc:not(.new)")].filter((e) => e.innerText.includes(x)).map((e) => e.innerText.replace(/\s+/g, " ").trim()), text),
     calls: (action) => js((x) => window.t.calls.filter((c) => c.latex?.action === x).map((c) => c.latex), action),
     ran: () => js(() => window.t.calls.filter((c) => c.route === "run").map((c) => c.body)),
     key: async (key, code) => { for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, ...(key === "Enter" && type === "keyDown" ? { text: "\r" } : {}) }); },
@@ -538,7 +542,7 @@ const cases = {
     await p.js(() => window.t.release());
     await p.says("Asha_Rao_Initech_Data_Engineer_Resume.pdf is ready");
     await p.click("Edit");
-    await p.until("Asha's resume in the editor", () => document.querySelector(".person .nm").textContent === "Asha Rao" && document.querySelector(".ed-bar b")?.textContent === "Data Engineer · Initech");
+    await p.until("Asha's resume in the editor", () => document.querySelector(".person .nm").textContent === "Asha Rao" && document.querySelector(".ed-bar :is(b, .ed-name)")?.textContent === "Data Engineer · Initech");
   },
   "resume: a job without one says how to send the main one": async () => {
     const p = await open(false, { resumes: true });
@@ -597,7 +601,7 @@ const cases = {
   "shelf: one card for a resume, with the companies it went to": async () => {
     const p = await open(false, { resumes: true, start: "Resume shelf" });
     await p.says("Applied to Acme and Globex · used 2 times");
-    const cards = await p.js(() => [...document.querySelectorAll(".shelf .doc")].map((e) => e.innerText.replace(/\s+/g, " ")));
+    const cards = await p.js(() => [...document.querySelectorAll(".shelf .doc:not(.new)")].map((e) => e.innerText.replace(/\s+/g, " ")));
     assert.equal(cards.length, 4, cards.join("\n"));
     assert.match(cards[0], /^Main resume Asha Rao\.pdf Simple · LaTeX Applied to Stark · used once/);
     assert.match(cards[1], /Simple · LaTeX Applied to Acme and Globex · used 2 times/);
@@ -611,12 +615,12 @@ const cases = {
     await p.js(() => { window.t.items.find((i) => i.name.includes("Initech")).same = "Asha_Rao_Acme_Backend_Engineer_Resume"; });
     await p.click("Resume shelf");
     await p.says("Also for Initech · not sent yet");
-    assert.equal(await p.js(() => document.querySelectorAll(".shelf .doc").length), 3);
+    assert.equal(await p.js(() => document.querySelectorAll(".shelf .doc:not(.new)").length), 3);
     await p.js(() => { window.t.items.find((i) => i.name.includes("Initech")).same = "changed"; });
     await p.click("Home");
     await p.click("Resume shelf");
     await p.says("Made for Initech · not sent yet");
-    assert.equal(await p.js(() => document.querySelectorAll(".shelf .doc").length), 4);
+    assert.equal(await p.js(() => document.querySelectorAll(".shelf .doc:not(.new)").length), 4);
   },
   "shelf: jobs with one file name, and ones sent with an unknown resume, are kept apart": async () => {
     const CPP = "Asha_Rao_Umbra_C_Developer_Resume";
@@ -655,7 +659,7 @@ const cases = {
     await p.click("Resume shelf");
     await p.says("Not made yet");
     await p.js(() => window.t.release());
-    await p.until("the main card", () => [...document.querySelectorAll(".shelf .doc")].some((e) => /^Main resume/.test(e.innerText.trim()) && e.innerText.includes("Simple · LaTeX")));
+    await p.until("the main card", () => [...document.querySelectorAll(".shelf .doc:not(.new)")].some((e) => /^Main resume/.test(e.innerText.trim()) && e.innerText.includes("Simple · LaTeX")));
   },
   "shelf: work from a job page, and Undo from an earlier visit, show right away": async () => {
     const p = await open(false, { resumes: true });
@@ -727,7 +731,7 @@ const cases = {
     assert.equal(heading, "Archive 1");
     assert.equal(cards.length, 1);
     assert.match(cards[0], /Applied to Acme and Globex · used 2 times/);
-    assert.equal(await p.js(() => document.querySelectorAll(".shelf .doc").length), 4, "it left the others");
+    assert.equal(await p.js(() => document.querySelectorAll(".shelf .doc:not(.new)").length), 4, "it left the others");
     assert.deepEqual(await p.calls("resume-archive"), [{ action: "resume-archive", resumes: [ACME], archived: true }]);
     // The job goes on using it, and no other job is offered it.
     await p.job("Acme");
@@ -790,12 +794,49 @@ const cases = {
     const p = await open(false, { resumes: true, start: "Resume shelf" });
     await p.click("LaTeX code");
     await p.until("the PDF", () => !!document.querySelector(".pdfv-page canvas"));
-    await p.js(() => { const a = Element.prototype.animate; window.t.moved = 0; Element.prototype.animate = function (...x) { if (String(this.className).includes("pdfv-old")) window.t.moved++; return a.apply(this, x); }; });
+    await p.js(() => { window.t.moved = 0; new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (/pdfv-(glass|old)/.test(n.className ?? "")) window.t.moved++; }).observe(document.querySelector(".pdfv-scroll"), { childList: true, subtree: true }); });
     await p.js(() => document.querySelector('.tx-bar [aria-label="Bold"]').click());
     await p.until("bold", () => document.querySelector(".cm-content").textContent.includes("\\textbf{}"));
     await p.click("Compile");
-    await p.until("the reveal", () => window.t.moved === 1);
-    await p.until("the old pages gone", () => !document.querySelector(".pdfv-old"));
+    await p.until("the reveal", () => window.t.moved > 0);
+    await p.until("the old pages gone", () => !document.querySelector(".pdfv-old, .pdfv-glass"));
+  },
+  "editor: an old version can be compared and named, and another compiler picked": async () => {
+    const p = await open(false, { resumes: true, start: "Resume shelf" });
+    await p.click("LaTeX code");
+    await p.until("its code", () => document.querySelector(".cm-content")?.textContent.includes("Asha"));
+    await p.js(() => document.querySelector('[aria-label="History"]').click());
+    await p.until("a version", () => { const b = document.querySelector(".ed-hist-list button"); b?.click(); return !!b; });
+    await p.click("Compare");
+    await p.until("both sides", () => document.querySelectorAll(".ed-compare .cm-editor").length === 2 && !!document.querySelector(".ed-compare .cm-changedLine"));
+    await p.click("Close");
+    await p.js(() => { const e = document.querySelector(".tx-compiler"); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(e, "xelatex"); e.dispatchEvent(new Event("change", { bubbles: true })); });
+    await p.until("the line at the top", () => document.querySelector(".cm-line").textContent === "% !TEX program = xelatex");
+  },
+  "own: a resume can be started, named and renamed": async () => {
+    const p = await open(false, { resumes: true, start: "Resume shelf" });
+    await p.click("New resume");
+    await p.click("Create and open");
+    await p.says("Give it a name.");
+    const type = (v) => p.js((v) => { const e = document.querySelector("[role=dialog] input.input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, v); e.dispatchEvent(new Event("input", { bubbles: true })); }, v);
+    await type("asha rao");
+    await p.click("Create and open");
+    await p.says("A resume with that name is there already.");
+    await type("Research resume");
+    await p.click("Create and open");
+    await p.until("its code", () => document.querySelector(".cm-content")?.textContent.includes("Asha"));
+    const [n] = await p.calls("resume-new");
+    assert.deepEqual([n.name, n.start], ["Research resume", "one-page"]);
+    await p.click("Research resume");
+    await type("Lab resume");
+    await p.js(() => [...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent === "Rename").click());
+    await p.until("the new name", () => document.querySelector(".ed-name")?.innerText.trim() === "Lab resume");
+    await p.click("Shelf");
+    await p.says("Your own, not used for a job yet");
+    await p.says("1 of your own");
+    // Duplicate starts with a copy of that one.
+    await p.js(() => [...document.querySelectorAll(".shelf .doc:not(.new)")].find((e) => e.innerText.includes("Lab resume")).querySelectorAll("button").forEach((b) => b.textContent === "Duplicate" && b.click()));
+    await p.until("the copy's name", () => document.querySelector("#nr-name")?.value === "Lab resume copy");
   },
   "editor: a Rebuild that fails leaves an archived resume as it is": async () => {
     const INITECH = "Asha_Rao_Initech_Data_Engineer_Resume";
@@ -819,7 +860,7 @@ const cases = {
   "phone: a resume without a PDF says what to do": async () => {
     const p = await open(false, { resumes: true, phone: true, start: "Resumes", files: [["Asha Rao", "LaTeX", { mtime: 9, pdf: null }]] });
     await p.says("Simple · LaTeX · not compiled yet");
-    await p.js(() => document.querySelector(".shelf .doc").click());
+    await p.js(() => document.querySelector(".shelf .doc:not(.new)").click());
     await p.says("Compile it in the editor on your computer first.");
   },
   "phone: the same shelf and dialog": async () => {

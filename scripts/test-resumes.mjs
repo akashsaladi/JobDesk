@@ -715,6 +715,91 @@ async function latex() {
   await e.stop();
 }
 
+/** Resumes a person writes themselves: start, rename. */
+async function own() {
+  const p = person("own");
+  const e = start(p);
+  const item = async (n) => (await e.latex("resumes")).items.find((i) => i.name === n);
+  await test("a new resume starts from a template, a blank page, code or another one", async () => {
+    for (const [name, from] of [["My research CV", "one-page"], ["Second", "classic"], ["Empty", "blank"]]) {
+      assert.deepEqual(await e.latex("resume-new", { name, start: from }), { name });
+      const t = read(p.tex(name));
+      assert.match(t, /Asha Rao/); assert.match(t, /\\begin\{document\}[\s\S]*\\end\{document\}/);
+    }
+    assert.match(read(p.tex("My research CV")), /Project name/);
+    await e.latex("resume-new", { name: "Pasted", start: "code", content: TEX("Something new") });
+    await e.latex("resume-new", { name: "Copied", start: "copy", from: "Pasted" });
+    assert.equal(read(p.tex("Copied")), read(p.tex("Pasted")));
+    // The same words, but two cards: they are two resumes to the person.
+    assert.notEqual((await item("Copied")).same, (await item("Pasted")).same);
+    assert.equal((await item("Copied")).own, true);
+  });
+  await test("a name that is taken, the main one and half a file are refused", async () => {
+    const before = read(p.tex("Pasted"));
+    await assert.rejects(e.latex("resume-new", { name: "pasted", start: "blank" }), /there already/);
+    await assert.rejects(e.latex("resume-new", { name: "Asha Rao", start: "blank" }), /main resume/);
+    await assert.rejects(e.latex("resume-new", { name: "Half", start: "code", content: "hello" }), /whole LaTeX file/);
+    await assert.rejects(e.latex("resume-rename", { from: "Copied", to: "Pasted" }), /there already/);
+    assert.equal(read(p.tex("Pasted")), before);
+    assert.ok(!fs.existsSync(p.tex("Half")));
+  });
+  await test("a new name goes everywhere, and jobs follow", async () => {
+    const a = nameOf(1);
+    put(p.tex(a), TEX("For job 1")); put(p.out(`${a}.pdf`), "%PDF-1.4 one");
+    await e.latex("resume-use", { report: "1", resume: a });
+    await e.status(1, "Applied");
+    await e.latex("resume-archive", { resumes: [a] });
+    assert.deepEqual(await e.latex("resume-rename", { from: a, to: "Acme final" }), { name: "Acme final" });
+    const { items, jobs } = await e.latex("resumes");
+    const i = items.find((x) => x.name === "Acme final");
+    assert.ok(i.pdf && i.tex && i.archived);
+    assert.deepEqual(i.reports, ["1"]);
+    assert.deepEqual([jobs["1"].resume, jobs["1"].sent.resume], ["Acme final", "Acme final"]);
+    assert.ok(!items.some((x) => x.name === a));
+    assert.match(read(p.f("data", "pdf-index.tsv")), /output\/Acme final\.pdf/);
+  });
+  await test("only the letters' size changes", async () => {
+    await e.latex("resume-rename", { from: "Copied", to: "COPIED" });
+    assert.ok(await item("COPIED"));
+  });
+  await test("a picture is kept with its resume", async () => {
+    const r = await e.latex("resume-picture", { name: "Pasted", file: "../My photo!.PNG", data: PNG });
+    assert.deepEqual(r, { file: "My-photo.png" });
+    await assert.rejects(e.latex("resume-picture", { name: "Pasted", file: "x.exe", data: PNG }), /PNG, JPG or PDF/);
+    await e.latex("resume-rename", { from: "Pasted", to: "With photo" });
+    assert.ok(fs.existsSync(p.out("latex", "files", "With photo", "My-photo.png")));
+  });
+  await e.stop();
+}
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/** The same with real pdfLaTeX. */
+async function ownMade() {
+  const p = person("ownmade");
+  const e = start(p, "real");
+  await test("what a new resume starts with compiles, and so do things the profile doesn't have", async () => {
+    for (const s of ["blank", "one-page", "classic"]) {
+      await e.latex("resume-new", { name: `New ${s}`, start: s });
+      const r = await e.latex("compile", { name: `New ${s}` });
+      assert.ok(r.ok, `${s}: ${JSON.stringify(r.errors)}`);
+    }
+    await e.latex("resume-new", { name: "Mine", start: "code", content: "\\documentclass{article}\\usepackage{graphicx}\\begin{document}Built with Kubernetes and Terraform.\\includegraphics{dot.png}\\end{document}" });
+    await e.latex("resume-picture", { name: "Mine", file: "dot.png", data: PNG });
+    const r = await e.latex("compile", { name: "Mine" });
+    assert.ok(r.ok, JSON.stringify(r.errors));
+    for (const c of ["xelatex", "lualatex"]) {
+      const x = await e.latex("compile", { name: "New blank", content: `% !TEX program = ${c}\n${read(p.tex("New blank")).replace(/^% !TEX.*\n/, "")}` });
+      assert.ok(x.ok, `${c}: ${JSON.stringify(x.errors)} ${x.log.slice(-300)}`);
+      assert.match(x.log, c === "xelatex" ? /XeTeX/ : /LuaHBTeX|LuaTeX/);
+    }
+    const [v] = await e.latex("versions", { name: "New blank" });
+    assert.equal((await e.latex("version-name", { name: "New blank", id: v.id, label: " Sent to  Acme " }))[0].name, "Sent to Acme");
+    await e.latex("resume-rename", { from: "Mine", to: "Mine again" });
+    assert.ok((await e.latex("compile", { name: "Mine again" })).ok);
+  });
+  await e.stop();
+}
+
 async function mainResume() {
   const p = person("main");
   const e = start(p, "real");
@@ -816,10 +901,10 @@ async function browser() {
 }
 
 try {
-  if (part("--latex")) { if (part("--latex", "job")) await latex(); if (part("--latex", "main")) await mainResume(); }
+  if (part("--latex")) { if (part("--latex", "job")) await latex(); if (part("--latex", "main")) await mainResume(); if (part("--latex", "own")) await ownMade(); }
   else if (part("--browser")) await browser();
   else {
-    const parts = { lists, archive: archived, stopped, safe, checked };
+    const parts = { lists, archive: archived, stopped, safe, checked, own };
     for (const name of process.argv.find((a) => a.startsWith("--part="))?.slice(7).split(",") ?? Object.keys(parts)) {
       if (!parts[name]) throw new Error(`There is no part "${name}". There are ${Object.keys(parts).join(", ")}.`);
       await parts[name]();
