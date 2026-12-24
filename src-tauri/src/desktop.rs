@@ -445,9 +445,16 @@ pub fn find_tools(app: AppHandle) -> Tools {
 }
 
 pub fn run() {
+    // Opened by hand in the middle of an update: the installer opens Job Desk when it is done.
+    if update::going_on() {
+        return;
+    }
     let mut context = tauri::generate_context!();
     update::from_test_server(&mut context);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(not(windows))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -458,7 +465,7 @@ pub fn run() {
             update::now_if_testing(app.handle());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, check_root, guess_root, find_tools, default_home, create_home, list_people, create_person, engine_info, terminal::open_setup_terminal, account::ai_account,
+        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, check_root, guess_root, find_tools, default_home, create_home, list_people, create_person, engine_info, notice::notice_show, terminal::open_setup_terminal, account::ai_account,
             phones::phones_status, phones::phones_turn, phones::phones_pair, phones::phones_pair_stop, phones::phones_remove,
             update::update_check, update::update_busy, update::update_get, update::update_install,
             haveloc::haveloc_open, haveloc::haveloc_read, haveloc::haveloc_window, haveloc::haveloc_forget])

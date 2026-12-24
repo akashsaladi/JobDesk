@@ -10,6 +10,8 @@ mod account;
 mod desktop;
 #[cfg(desktop)]
 mod haveloc;
+#[cfg(desktop)]
+mod notice;
 #[cfg(mobile)]
 mod phone;
 #[cfg(desktop)]
