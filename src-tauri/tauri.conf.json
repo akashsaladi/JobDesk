@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Job Desk",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "identifier": "io.github.akashsaladi.jobdesk",
   "build": {
     "frontendDist": "../dist",
@@ -106,7 +106,12 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "installer/sidebar.bmp",
+        "headerImage": "installer/header.bmp",
+        "installerHooks": "installer/details.nsh"
       }
     }
   }

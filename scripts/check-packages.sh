@@ -90,6 +90,8 @@ case "$system" in
     dir="$(cygpath "$LOCALAPPDATA")/Job Desk"
     ls "$dir"
     same setup "$(powershell -NoProfile -Command "(Get-Item '$(cygpath -w "$dir/job-desk.exe")').VersionInfo.ProductVersion" | tr -d '\r')"
+    # The setup file carries the logo of the app it installs and the maker's name, not the ones of the tool that packs it.
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-setup-file.ps1 "$(cygpath -w "$(realpath "${setup[0]}")")" "$(cygpath -w "$dir/job-desk.exe")"
     node scripts/smoke-engine.mjs "$(cygpath -m "$dir")" --browser
     "$dir/job-desk.exe" & pid=$!
     stays_open "$pid"
