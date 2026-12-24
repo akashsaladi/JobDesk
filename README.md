@@ -54,7 +54,7 @@ Each resume is on the shelf once, with the companies you sent it to and how many
 
 ### A LaTeX editor, with the PDF beside it
 
-The PDF updates when you pause, and a sweep down the page shows that the new one is in. Double-click a word in the PDF to put the cursor on that word in the code. There are buttons for bold, links, lists and symbols, suggestions as you type a command, an outline of the sections, a word count, and older versions to go back to.
+The PDF updates when you pause, and the new one comes out of a soft blur so you can see it has arrived. Double-click a word in the PDF to put the cursor on that word in the code. There are buttons for bold, links, lists and symbols, suggestions as you type a command, an outline of the sections, a word count, and older versions to go back to.
 
 <img src="docs/images/latex-editor.webp" width="800" alt="LaTeX code on the left and the finished resume on the right">
 

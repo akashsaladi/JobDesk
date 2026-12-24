@@ -19,20 +19,20 @@ const STEPS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const GAP = 16;
 const MIN = 0.3, MAX = 4;
 
-/** Slide the old pages away from the top down, with a soft line at the edge, so it is plain
- *  that a new PDF has arrived. Only what is on screen moves. */
+/** The new pages come out of a blur, from the middle of what is on screen outwards, while the
+ *  old ones melt away around them. So it is plain that a new PDF has arrived. */
 function reveal(el: HTMLElement, box: HTMLElement, old: HTMLElement) {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const top = el.scrollTop, height = el.clientHeight;
+  const now = box.querySelector<HTMLElement>(".pdfv-pages");
+  if (!now || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const x = `${el.scrollLeft + el.clientWidth / 2}px`, y = `${el.scrollTop + el.clientHeight / 2}px`;
   old.classList.add("pdfv-old");
-  const edge = document.createElement("div");
-  edge.className = "pdfv-edge";
-  edge.style.left = `${el.scrollLeft}px`; edge.style.width = `${el.clientWidth}px`;
-  box.append(old, edge);
-  const how = { duration: 750, easing: "cubic-bezier(.65, 0, .35, 1)", fill: "forwards" as const };
-  old.animate([{ clipPath: `inset(${top}px 0 0 0)` }, { clipPath: `inset(${top + height}px 0 0 0)` }], how);
-  const done = edge.animate([{ transform: `translateY(${top - 90}px)`, opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.85 }, { transform: `translateY(${top + height - 90}px)`, opacity: 0 }], how);
-  done.onfinish = done.oncancel = () => { old.remove(); edge.remove(); };
+  old.style.setProperty("--pdf-x", x); old.style.setProperty("--pdf-y", y);
+  now.style.transformOrigin = `${x} ${y}`;
+  box.append(old);
+  const far = Math.hypot(el.clientWidth, el.clientHeight) / 2 + 40;
+  now.animate([{ filter: "blur(18px)", transform: "scale(.985)" }, { filter: "blur(9px)", offset: 0.35 }, { filter: "blur(0)", transform: "none" }], { duration: 1400, easing: "cubic-bezier(.22, .8, .3, 1)" });
+  const done = old.animate([{ "--pdf-r": "-180px", filter: "blur(0)" }, { "--pdf-r": `${far}px`, filter: "blur(10px)" }] as unknown as Keyframe[], { duration: 1200, easing: "cubic-bezier(.45, 0, .25, 1)", fill: "forwards" });
+  done.onfinish = done.oncancel = () => old.remove();
 }
 
 /** The word at a spot on a page (PDF points from the top left), with its line's other words. */

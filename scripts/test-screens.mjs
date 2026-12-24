@@ -790,7 +790,7 @@ const cases = {
     const p = await open(false, { resumes: true, start: "Resume shelf" });
     await p.click("LaTeX code");
     await p.until("the PDF", () => !!document.querySelector(".pdfv-page canvas"));
-    await p.js(() => { const a = Element.prototype.animate; window.t.moved = 0; Element.prototype.animate = function (...x) { if (String(this.className).includes("pdfv-edge")) window.t.moved++; return a.apply(this, x); }; });
+    await p.js(() => { const a = Element.prototype.animate; window.t.moved = 0; Element.prototype.animate = function (...x) { if (String(this.className).includes("pdfv-old")) window.t.moved++; return a.apply(this, x); }; });
     await p.js(() => document.querySelector('.tx-bar [aria-label="Bold"]').click());
     await p.until("bold", () => document.querySelector(".cm-content").textContent.includes("\\textbf{}"));
     await p.click("Compile");

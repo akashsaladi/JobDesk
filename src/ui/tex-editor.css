@@ -1,4 +1,4 @@
-/* The LaTeX editor's own tools, the split, and the new PDF sliding in. */
+/* The LaTeX editor's own tools, the split, and the new PDF coming out of a blur. */
 .tx-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 4px 10px; border-bottom: 1px solid var(--hair); background: var(--surface); flex-shrink: 0; }
 .tx-bar > i { width: 1px; height: 18px; margin: 0 5px; background: var(--hair); }
 .tx-bar button { min-width: 28px; height: 28px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: var(--t-small); cursor: pointer; white-space: nowrap; }
@@ -21,5 +21,8 @@
 .tx-split:hover, .tx-split:active { background: var(--brand); }
 .cm-found { border-radius: 3px; background: rgba(240,168,71,.45); box-shadow: 0 0 0 2px rgba(240,168,71,.45); animation: tx-found 1.8s ease-out forwards; }
 @keyframes tx-found { 60% { background: rgba(240,168,71,.45); box-shadow: 0 0 0 2px rgba(240,168,71,.45); } to { background: transparent; box-shadow: 0 0 0 2px transparent; } }
-.pdfv-old { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; will-change: clip-path; }
-.pdfv-edge { position: absolute; top: 0; z-index: 3; height: 90px; pointer-events: none; border-bottom: 2px solid var(--brand); background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--brand) 22%, transparent)); will-change: transform; }
+/* The old pages, with a soft hole that grows from the middle and shows the new ones. */
+@property --pdf-r { syntax: "<length>"; inherits: false; initial-value: -180px; }
+.pdfv-old { --hole: radial-gradient(circle at var(--pdf-x) var(--pdf-y), transparent var(--pdf-r), #000 calc(var(--pdf-r) + 180px)); position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; -webkit-mask-image: var(--hole); mask-image: var(--hole); will-change: mask-image, filter; }
+.ed { --tx-cmd: #0B6E8A; --tx-word: #8A3FA8; --tx-note: #8A6A3B; --tx-num: #A84F1C; }
+[data-theme="dark"] .ed { --tx-cmd: #7CC4D6; --tx-word: #D4A4F0; --tx-note: #A89A80; --tx-num: #F0C27A; }

@@ -15,7 +15,8 @@ import { keymap } from "@codemirror/view";
 import { undo, redo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
 import { ChangeSet, Prec, type Text } from "@codemirror/state";
-import { StreamLanguage } from "@codemirror/language";
+import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { setDiagnostics, lintGutter, type Diagnostic } from "@codemirror/lint";
 import { useApp, resumeName, reportNum } from "../state";
@@ -44,6 +45,14 @@ type Look = { view: "both" | "code" | "pdf"; split: number; size: number; outlin
 const readLook = (): Look => { try { return { view: "both", split: 50, size: 13, outline: false, ...JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}") }; } catch { return { view: "both", split: 50, size: 13, outline: false }; } };
 
 const tex = StreamLanguage.define(stex);
+// Colours that can be read on a light and on a dark page (tex-editor.css).
+const colours = syntaxHighlighting(HighlightStyle.define([
+  { tag: [tags.tagName, tags.keyword, tags.macroName], color: "var(--tx-cmd)" },
+  { tag: [tags.atom, tags.string, tags.labelName, tags.bool, tags.standard(tags.name), tags.special(tags.name)], color: "var(--tx-word)" },
+  { tag: [tags.number, tags.literal], color: "var(--tx-num)" },
+  { tag: tags.comment, color: "var(--tx-note)", fontStyle: "italic" },
+  { tag: tags.invalid, color: "var(--bad)" },
+]));
 const theme = EditorView.theme({
   "&": { height: "100%", fontSize: "var(--ed-size, 13px)", background: "var(--surface)", color: "var(--text)" },
   ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.7" },
@@ -286,7 +295,7 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
       doc: content,
       parent: host.current,
       extensions: [
-        basicSetup, tex, tex.data.of({ autocomplete: texCompletions }), theme, lit, EditorView.lineWrapping, lintGutter(),
+        basicSetup, tex, tex.data.of({ autocomplete: texCompletions }), colours, theme, lit, EditorView.lineWrapping, lintGutter(),
         Prec.high(keymap.of([
           { key: "Mod-s", preventDefault: true, run: () => { compileRef.current({ auto: false }); return true; } },
           { key: "Mod-j", preventDefault: true, run: () => { showInPdfRef.current(); return true; } },
