@@ -15,6 +15,8 @@ import { PhoneBar } from "./pages/Phone";
 import { PdfReaderHost, closePdf } from "./ui/PdfReader";
 import { HavelocAuto, useHavelocNeedsYou } from "./haveloc";
 import { ScheduledScans } from "./ui/FindScan";
+import { UpdateHost } from "./ui/UpdateDialog";
+import { REPO } from "./update";
 import Home from "./pages/Home";
 import Jobs from "./pages/Jobs";
 import Job from "./pages/Job";
@@ -33,8 +35,6 @@ const Tools = lazy(() => import("./pages/Tools"));
 const Files = lazy(() => import("./pages/Files"));
 const Apply = lazy(() => import("./pages/Apply"));
 const Help = lazy(() => import("./pages/Help"));
-
-export const REPO = "https://github.com/akashsaladi/JobDesk";
 
 const TITLES: Record<string, string> = {
   home: "Home", find: "Find jobs", jobs: "My jobs", job: "Job", apply: "Apply", followups: "Follow-ups", prep: "Interview prep",
@@ -95,6 +95,7 @@ export default function App() {
         </section>
         <Drawer open={drawer} onClose={closeDrawer} />
         <Notifications />
+        <UpdateHost />
         {palette && <Palette onClose={() => setPalette(false)} go={(p) => { setPalette(false); go(p); }} />}
       </div>
     );
@@ -125,6 +126,7 @@ export default function App() {
       </section>
       <Drawer open={drawer} onClose={closeDrawer} />
       <Notifications />
+      <UpdateHost />
       <HavelocAuto />
       <ScheduledScans />
       {palette && <Palette onClose={() => setPalette(false)} go={(p) => { setPalette(false); go(p); }} />}

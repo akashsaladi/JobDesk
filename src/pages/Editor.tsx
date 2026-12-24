@@ -34,6 +34,7 @@ import { findWord, type PageWord } from "../ui/tex-words";
 import { RenameResume } from "../ui/NewResume";
 import { addEntry, COMPILERS, compilerOf, countWords, ENTRIES, heading, insert, lightUp, link, list, lit, outlineOf, setCompiler, SIGNS, texCompletions, type Compiler, wrap, type Heading } from "../ui/tex-tools";
 import { modKey } from "../os";
+import { beforeUpdate } from "../update";
 import "../ui/tex-editor.css";
 
 // How long the last compile took, so the progress ring's estimate fits this computer.
@@ -190,6 +191,13 @@ export default function Editor({ file, n }: { file?: string; n?: string }) {
   }, [person, name]);
 
   useEffect(() => () => { clearTimeout(timer.current); clearTimeout(scanTimer.current); }, []);
+
+  // An update closes the app. Text typed since the last compile is saved with one more.
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useEffect(() => beforeUpdate(async () => {
+    if (dirtyRef.current && view.current) await latexNow(person, { action: "compile", name, content: view.current.state.doc.toString(), auto: true });
+  }), [person, name]);
 
   /** Mark a result's errors and warnings on their lines. */
   function showProblems(r: TexResult) {

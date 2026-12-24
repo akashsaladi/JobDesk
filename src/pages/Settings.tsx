@@ -6,12 +6,14 @@ import { Icon } from "../icons";
 import { call } from "../engine";
 import { useApp, store } from "../state";
 import { isPhone, latexApp } from "../os";
-import { Appearance, REPO } from "../App";
+import { Appearance } from "../App";
 import { notify, fail } from "../ui/notify";
 import { HavelocAdvanced } from "../haveloc";
 import { PhoneCard } from "../ui/PhoneCard";
 import { ByHand, openSetup, useTools } from "../ui/Installs";
 import { AiAccount } from "../ui/AiAccount";
+import { UpdateButton, UpdateSwitch } from "../ui/UpdateDialog";
+import { REPO } from "../update";
 import { TemplateDialog } from "../ui/TemplateDialog";
 import { readTemplates, saveDefault } from "../resume-work";
 import type { Templates } from "../resumes";
@@ -108,10 +110,11 @@ function ComputerSettings() {
               <button className="btn star" onClick={() => openUrl(REPO)}><Icon name="star" size="sm" />Star on GitHub</button>
               <button className="btn" onClick={() => openUrl(REPO)}><Icon name="github" size="sm" />Source code</button>
               <button className="btn" onClick={() => openUrl(REPO + "/issues/new")}><Icon name="flag" size="sm" />Report a problem</button>
-              <button className="btn" onClick={() => openUrl(REPO + "/releases")}><Icon name="download" size="sm" />Check for updates</button>
+              <UpdateButton />
             </div>
           </div>
         </div>
+        <div style={{ marginTop: 16, borderTop: "1px solid var(--hair)", paddingTop: 14 }}><UpdateSwitch /></div>
       </div>
     </div>
   );

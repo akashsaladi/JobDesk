@@ -1,0 +1,9 @@
+.upd h3 + p { margin-bottom: 14px; }
+.upd-notes { max-height: min(300px, 40vh); overflow-y: auto; padding: 12px 14px; border-radius: 12px; background: var(--subtle); margin-bottom: 14px; }
+.upd-notes .md > :first-child { margin-top: 0; }
+.upd-notes .md > :last-child { margin-bottom: 0; }
+.upd-notes h2, .upd-notes h3 { font-size: var(--t-body, 14px); margin: 14px 0 4px; }
+.upd-go { font-size: var(--t-small); color: var(--muted); }
+.upd-go .bar { margin-bottom: 8px; }
+.upd-go .bar b { transition: width .3s ease-out; }
+.upd-bad { color: var(--bad) !important; }

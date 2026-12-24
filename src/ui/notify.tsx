@@ -9,7 +9,7 @@ import { hidePaths } from "../os";
 
 export type NoteType = "ok" | "error" | "info" | "work";
 export type NoteAction = { label: string; primary?: boolean; run?: () => void };
-export type Note = { id: number; type: NoteType; title: string; desc?: string; code?: string; actions?: NoteAction[]; dur?: number; pct?: number; leaving?: boolean };
+export type Note = { id: number; type: NoteType; title: string; desc?: string; code?: string; actions?: NoteAction[]; dur?: number; pct?: number; leaving?: boolean; /** Stays until it is closed or answered. */ stay?: boolean };
 export type Past = { id: number; type: "ok" | "error" | "info"; title: string; desc?: string; at: Date; actions?: NoteAction[]; unread: boolean };
 
 let notes: Note[] = [];
@@ -66,7 +66,7 @@ export function forget(id: number) { past = past.filter((p) => p.id !== id); emi
 export const useNotes = () => useSyncExternalStore(subscribe, () => snapshot);
 
 function NoteCard({ n }: { n: Note }) {
-  const timed = n.type === "ok" || n.type === "info";
+  const timed = !n.stay && (n.type === "ok" || n.type === "info");
   return (
     <div className={`note ${n.type}${n.leaving ? " out" : ""}`} role={n.type === "error" ? "alert" : "status"}>
       <div className="nic"><Icon name={ICON[n.type]} /></div>

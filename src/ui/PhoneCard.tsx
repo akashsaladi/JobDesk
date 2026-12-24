@@ -9,7 +9,7 @@ import { Icon } from "../icons";
 import { os } from "../os";
 import { Dialog } from "./bits";
 import { ago, fail, ok } from "./notify";
-import { REPO } from "../App";
+import { REPO } from "../update";
 
 type Phone = { id: string; name: string; seen: number; connected: boolean };
 type Status = { on: boolean; error: string | null; name: string; phones: Phone[]; pairing: boolean };

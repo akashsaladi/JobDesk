@@ -91,6 +91,13 @@ export function startRun(o: {
   return id;
 }
 
+const tasks = new Set<string>();
+/** What the AI or the engine is busy with, in words, or null. An update waits for it. */
+export const working = () => {
+  const r = runs.find((x) => x.state === "running");
+  return r ? `${VERB[r.kind]} ${r.label}` : [...tasks][0] ?? null;
+};
+
 /** Resolves once a run has fully ended (done, failed or stopped). */
 export function runEnded(id: number) {
   return new Promise<Run | undefined>((resolve) => {
@@ -128,6 +135,7 @@ export function task<T>(o: {
   again?: () => void;
 }): Promise<T | null> {
   const note = notify({ type: "work", title: o.title, desc: "Starting…", pct: 3 });
+  tasks.add(o.title);
   const t0 = Date.now();
   let pct = 3, cancel: (() => void) | null = null, stopped = false;
   const tick = setInterval(() => {
@@ -147,5 +155,5 @@ export function task<T>(o: {
       else notify({ type: "error", title: o.failTitle, desc: plain(e instanceof Error ? e.message : String(e)), actions: o.retry === false ? undefined : [{ label: "Try again", primary: true, run: () => { if (o.again) o.again(); else task(o); } }] });
       return null;
     })
-    .finally(() => { clearInterval(tick); note.close(); });
+    .finally(() => { clearInterval(tick); note.close(); tasks.delete(o.title); });
 }

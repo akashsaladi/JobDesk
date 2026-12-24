@@ -9,7 +9,9 @@ import { store, useApp } from "../state";
 import { connect, forgetComputer, pair, settle, startPhone, usePhone, type Waiting } from "../phone";
 import { Dialog, statusLabel } from "../ui/bits";
 import { ago, fail, plainError } from "../ui/notify";
-import { Appearance, REPO } from "../App";
+import { Appearance } from "../App";
+import { UpdateButton, UpdateSwitch } from "../ui/UpdateDialog";
+import { REPO } from "../update";
 
 /** Shows the app once this phone is paired, and the pairing screen until then. */
 export function PhoneGate({ children }: { children: ReactNode }) {
@@ -204,10 +206,11 @@ export function PhoneSettings() {
         <b>Job Desk {ver}</b>
         <div className="small">An app by Akash Saladi. Open source under the MIT licence. Built on an open source engine (MIT licence).</div>
         <div className="row" style={{ marginTop: 12, flexWrap: "wrap", gap: 8 }}>
-          <button className="btn" onClick={() => openUrl(REPO + "/releases")}><Icon name="download" size="sm" />Check for updates</button>
+          <UpdateButton />
           <button className="btn" onClick={() => openUrl(REPO + "/issues/new")}><Icon name="flag" size="sm" />Report a problem</button>
           <button className="btn" onClick={() => openUrl(REPO)}><Icon name="github" size="sm" />Source code</button>
         </div>
+        <div style={{ marginTop: 16, borderTop: "1px solid var(--hair)", paddingTop: 14 }}><UpdateSwitch /></div>
       </div>
 
       <Dialog open={ask} onClose={() => setAsk(false)} kind="alert" label="Forget this computer">
