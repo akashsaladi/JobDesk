@@ -118,8 +118,10 @@ jobs:
           rm -rf src-tauri/target/release/bundle # the cache can hold an older version's installers
           npx tauri build
       - name: Check the packages
+        timeout-minutes: 15
         run: bash scripts/check-packages.sh "${{ matrix.name }}"
       - name: Update an installed copy
+        timeout-minutes: 15
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

@@ -62,6 +62,14 @@ const running = () => (system === "windows" ? spawnSync("tasklist", ["/FI", "IMA
   : system === "macos" ? spawnSync("pgrep", ["-x", "job-desk"], { encoding: "utf8" }).stdout.split("\n")
   : fs.readdirSync("/proc").filter((p) => { try { return /^\d+$/.test(p) && /\/job-desk( \(deleted\))?$/.test(fs.readlinkSync(`/proc/${p}/exe`)); } catch { return false; } })).filter(Boolean).map(Number);
 const stop = () => { for (const pid of running()) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } };
+/** After the app is ended by force, the browser inside it holds its folder a little longer,
+ *  and an app opened in that moment can't draw its window. */
+const settled = async () => {
+  for (let i = 0; system === "windows" && i < 60; i++) {
+    if (!/msedgewebview2/i.test(spawnSync("tasklist", ["/FI", "IMAGENAME eq msedgewebview2.exe", "/NH"], { encoding: "utf8" }).stdout)) return;
+    await sleep(500);
+  }
+};
 
 async function update(kind, { broken }) {
   const bytes = Buffer.from(fs.readFileSync(kind.pack));
@@ -80,6 +88,7 @@ async function update(kind, { broken }) {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   kind.age();
   if (kind.isNew()) throw new Error("The installed copy could not be made to look old.");
+  await settled();
   let said = "";
   const app = spawn(kind.app, [], { env: { ...process.env, JOBDESK_UPDATE_URL: `http://127.0.0.1:${server.address().port}/latest.json`, JOBDESK_UPDATE_NOW: "1" }, stdio: ["ignore", "pipe", "pipe"] });
   for (const s of [app.stdout, app.stderr]) s.on("data", (d) => { said += d; });
