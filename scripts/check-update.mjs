@@ -61,12 +61,14 @@ const KINDS = {
 const running = () => (system === "windows" ? spawnSync("tasklist", ["/FI", "IMAGENAME eq job-desk.exe", "/FO", "CSV", "/NH"], { encoding: "utf8" }).stdout.split("\n").map((l) => l.split('","')[1])
   : system === "macos" ? spawnSync("pgrep", ["-x", "job-desk"], { encoding: "utf8" }).stdout.split("\n")
   : fs.readdirSync("/proc").filter((p) => { try { return /^\d+$/.test(p) && /\/job-desk( \(deleted\))?$/.test(fs.readlinkSync(`/proc/${p}/exe`)); } catch { return false; } })).filter(Boolean).map(Number);
-/** Ends the app by force. On Windows the browser inside it can stay behind and hold its folder,
- *  and the next start then fails. This is only for between tests: an update never gets this help. */
-const stop = () => {
+/** Ends the app by force. On Windows the browser inside it needs a moment to notice, and an app
+ *  opened before that can't draw its window. This is only for between tests: a real update,
+ *  which closes the app and opens it again by itself, gets no such wait. */
+const stop = async () => {
   for (const pid of running()) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
-  // Other programs use the same browser, so only on a build computer.
-  if (system === "windows" && process.env.CI) spawnSync("taskkill", ["/F", "/T", "/IM", "msedgewebview2.exe"], { stdio: "ignore" });
+  await sleep(1500);
+  const browser = () => /msedgewebview2/i.test(spawnSync("tasklist", ["/FI", "IMAGENAME eq msedgewebview2.exe", "/NH"], { encoding: "utf8" }).stdout);
+  for (let i = 0; system === "windows" && i < 90 && browser(); i++) await sleep(1000);
 };
 const browsers = () => (system !== "windows" ? "" : spawnSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object { \"$($_.ProcessId) from $($_.ParentProcessId), $($_.CreationDate): $($_.CommandLine.Substring(0, [Math]::Min(300, $_.CommandLine.Length)))\" }"], { encoding: "utf8" }).stdout);
 
@@ -112,15 +114,13 @@ async function update(kind, { broken }) {
     kind.after?.();
     console.log(`ok    ${kind.key}: updated itself and opened again`);
   } finally {
-    stop();
+    await stop();
     server.close();
-    await sleep(1500);
   }
 }
 
 try {
-  stop(); // what check-packages.sh left
-  await sleep(2000);
+  await stop(); // what check-packages.sh left
   for (const kind of KINDS[system]()) {
     await update(kind, { broken: true });
     await update(kind, { broken: false });

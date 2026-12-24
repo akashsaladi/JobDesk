@@ -94,7 +94,11 @@ case "$system" in
     "$dir/job-desk.exe" & pid=$!
     stays_open "$pid"
     powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object Drawing.Bitmap \$b.Width,\$b.Height; [Drawing.Graphics]::FromImage(\$i).CopyFromScreen(0,0,0,0,\$i.Size); \$i.Save('$(cygpath -w "$PWD/screens/$name.png")')" || true
-    kill "$pid" || true
+    # Closed the way a person would. Git Bash's kill ends parts of the browser inside the app
+    # first, and what is left of it holds the app's folder for a minute.
+    taskkill //IM job-desk.exe
+    for _ in $(seq 20); do tasklist //FI "IMAGENAME eq job-desk.exe" | grep -q job-desk || { closed=1; break; }; sleep 1; done
+    [ "${closed:-}" ] || { echo "Job Desk didn't close"; exit 1; }
     keep "${setup[0]}" "windows_$arch-setup.exe"
     ;;
 esac
