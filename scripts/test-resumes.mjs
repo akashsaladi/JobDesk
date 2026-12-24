@@ -789,6 +789,8 @@ async function ownMade() {
     assert.ok(r.ok, JSON.stringify(r.errors));
     for (const c of ["xelatex", "lualatex"]) {
       const x = await e.latex("compile", { name: "New blank", content: `% !TEX program = ${c}\n${read(p.tex("New blank")).replace(/^% !TEX.*\n/, "")}` });
+      // Not every LaTeX brings these two. Then the app has to say which one is missing.
+      if (!x.ok && /isn't installed on this computer/.test(x.errors[0]?.msg)) { assert.match(x.errors[0].msg, c === "xelatex" ? /^XeLaTeX/ : /^LuaLaTeX/); console.log(`      ${c} is not on this computer`); continue; }
       assert.ok(x.ok, `${c}: ${JSON.stringify(x.errors)} ${x.log.slice(-300)}`);
       assert.match(x.log, c === "xelatex" ? /XeTeX/ : /LuaHBTeX|LuaTeX/);
     }

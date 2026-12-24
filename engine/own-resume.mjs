@@ -13,9 +13,11 @@ import { patient, writeWhole } from "./cv-draft-keep.mjs";
 import { exists, isMain, moved, noteOwn } from "./resumes.mjs";
 
 const lower = (s) => s.toLowerCase();
+/** On Linux "Lab" and "lab" can both exist. Elsewhere they are one file, so they count as one name everywhere. */
+const taken = (name) => [pdfPath(name), texPath(name)].some((f) => { try { return fs.readdirSync(path.dirname(f)).some((x) => lower(x) === lower(path.basename(f))); } catch { return false; } });
 function free(name) {
   if (isMain(name)) throw new Error("That is the name of your main resume. Pick another name.");
-  if (exists(name)) throw new Error("A resume with that name is there already. Pick another name.");
+  if (taken(name)) throw new Error("A resume with that name is there already. Pick another name.");
   return name;
 }
 

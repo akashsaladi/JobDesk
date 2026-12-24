@@ -216,13 +216,13 @@ async function typeset(name, tex, dir) {
     if (run.timedOut || texErrors(run.log).length || !needsRerun(run.log)) break;
   }
   const log = run.log.slice(-12_000);
-  if (run.timedOut) return problem("LaTeX took longer than 4 minutes and was stopped.", { log });
+  if (run.timedOut) return problem(`${NAME[program]} took longer than 4 minutes and was stopped.`, { log });
   const errors = texErrors(run.log);
   // pdfLaTeX writes a PDF even after errors in nonstop mode; that one is never shown.
   if (errors.length || !fs.existsSync(built)) {
     // A run that stopped half way can leave a broken .aux behind; start the next one clean.
     fs.rmSync(path.join(dir, `${safeName(name)}.aux`), { force: true });
-    return { ok: false, log, errors: errors.length ? errors : [{ line: null, msg: "LaTeX finished without making a PDF. See the log." }], warnings: texWarnings(run.log) };
+    return { ok: false, log, errors: errors.length ? errors : [{ line: null, msg: `${NAME[program]} finished without making a PDF. See the log.` }], warnings: texWarnings(run.log) };
   }
   return {
     ok: true, built, log, warnings: texWarnings(run.log), pages: texPages(run.log),
