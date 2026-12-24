@@ -185,6 +185,8 @@ function start(p, tex = "none") {
     latex: async (action, args = {}) => (await ask({ latex: { action, ...args } })).json,
     /** A tailoring run: its last event, all of them, and an answer that came instead. */
     run: async (body, onEvent) => { const r = await ask({ route: "run", method: "POST", body: { kind: "pdf", cliId: "qwen", ...body }, query: {}, params: {} }, onEvent); return { ...r, last: r.events.findLast((e) => e.type === "done" || e.type === "error"), said: r.events.map((e) => e.text ?? e.label ?? "").join("\n") }; },
+    /** One of career-ops' routes, asked the way the app asks it. */
+    call: async (route, body, method = body ? "POST" : "GET") => { const r = await ask({ route, method, body, query: {}, params: {} }); return { status: r.status, json: r.json }; },
     status: async (n, status, more = {}) => { const r = await ask({ route: "status", method: "POST", body: { n: String(n), status, ...more }, query: {}, params: {} }); assert.ok(r.status < 400, `status ${n} ${status}: ${JSON.stringify(r.json)}`); return r.json; },
     stop: () => new Promise((r) => { if (child.exitCode !== null) return r(); child.on("exit", r); child.stdin.end(); setTimeout(() => child.kill(), 5000).unref(); }),
   };
@@ -758,6 +760,27 @@ async function own() {
     assert.ok(!items.some((x) => x.name === a));
     assert.match(read(p.f("data", "pdf-index.tsv")), /output\/Acme final\.pdf/);
   });
+  await test("a card keeps a label of the person's own, under a new name too", async () => {
+    const name = (n) => item(n).then((i) => i?.label);
+    assert.equal(await name("Second"), undefined);
+    assert.deepEqual(await e.latex("resume-label", { resumes: ["Second", "Empty"], label: "  Research \n lab " }), { ok: true });
+    assert.deepEqual([await name("Second"), await name("Empty")], ["Research lab", "Research lab"]);
+    await e.latex("resume-rename", { from: "Second", to: "Third" });
+    assert.equal(await name("Third"), "Research lab");
+    assert.deepEqual(p.store().labels, { Empty: "Research lab", Third: "Research lab" });
+    // An empty one brings the shelf's own word back.
+    await e.latex("resume-label", { resumes: ["Third"], label: " " });
+    assert.equal(await name("Third"), undefined);
+    await refused(e.latex("resume-label", { resumes: ["Empty"], label: "x".repeat(25) }), /24 letters/);
+    await refused(e.latex("resume-label", { resumes: ["Asha Rao"], label: "Best" }), /main resume|isn't there/);
+    await refused(e.latex("resume-label", { resumes: ["Nobody"], label: "Best" }), /isn't there/);
+    await refused(e.latex("resume-label", { label: "Best" }), /No resume/);
+    assert.equal(await name("Empty"), "Research lab", "a refused one changes nothing");
+    // A new resume with the name of one that is gone starts without its label.
+    fs.rmSync(p.tex("Empty"));
+    await e.latex("resume-new", { name: "Empty", start: "blank" });
+    assert.equal(await name("Empty"), undefined);
+  });
   await test("only the letters' size changes", async () => {
     await e.latex("resume-rename", { from: "Copied", to: "COPIED" });
     assert.ok(await item("COPIED"));
@@ -768,6 +791,89 @@ async function own() {
     await assert.rejects(e.latex("resume-picture", { name: "Pasted", file: "x.exe", data: PNG }), /PNG, JPG or PDF/);
     await e.latex("resume-rename", { from: "Pasted", to: "With photo" });
     assert.ok(fs.existsSync(p.out("latex", "files", "With photo", "My-photo.png")));
+  });
+  await e.stop();
+}
+/** Someone new: from the first setup to a saved resume, and every other save the app makes. The
+ *  bodies are the ones the app sends (src/), so a change in the engine shows up here first. */
+async function saves() {
+  const at = path.join(root, "saves", "people", "asha");
+  fs.mkdirSync(at, { recursive: true });
+  const cvAt = path.join(at, "cv.md"), e = start({ at });
+  const who = { name: "Asha Rao", email: "asha.rao@example.com", city: "Pune", country: "India", salary: "", currency: "INR", timezone: "Asia/Kolkata" };
+  const open = async () => (await e.call("cv")).json;
+  const save = (content, was) => e.call("cv", { content, backup: true, expected: { hash: was.hash ?? "", exists: was.exists !== false } });
+  await test("a new person: the jobs they picked become what a search looks for", async () => {
+    await e.latex("new-person", { ...who, cv: "", roles: ["Data Analyst", "Beekeeper"], titleWords: ["Data Analyst", "Data Analytics", "Beekeeper"], jobTypes: ["internship"] });
+    const { done: p } = { done: await e.latex("profile", { op: "prefs" }) };
+    assert.deepEqual([p.roles, p.titleWords, p.jobTypes], [["Data Analyst", "Beekeeper"], ["Data Analyst", "Data Analytics", "Beekeeper"], ["internship"]]);
+    // Changed later: the search follows.
+    const r = await e.latex("profile", { op: "save-prefs", prefs: { roles: ["Data Analyst", "Tester"], titleWords: ["Data Analyst", "Data Analytics", "Tester"] } });
+    assert.deepEqual([r.prefs.roles, r.prefs.titleWords], [["Data Analyst", "Tester"], ["Data Analyst", "Data Analytics", "Tester"]]);
+  });
+  await test("a resume is saved the first time, changed, and never written over unseen", async () => {
+    let was = await open();
+    assert.deepEqual([was.content, was.exists], ["", false]);
+    assert.equal((await save(CV, was)).status, 200);
+    assert.equal(read(cvAt), CV);
+    was = await open();
+    const r = await save(`${CV}\n- One more line\n`, was);
+    assert.equal(r.status, 200);
+    // The answer names the new version, so a second save needs no new look.
+    assert.equal((await save(`${CV}\n- Two more lines\n`, r.json)).status, 200);
+    put(cvAt, "# Changed in another program\n");
+    const no = await save("# Mine\n", r.json);
+    assert.equal(no.status, 409);
+    assert.match(no.json.error, /changed somewhere else/, "the app shows its own words for this one");
+    assert.equal(read(cvAt), "# Changed in another program\n");
+  });
+  await test("an added project is saved with the version its preview names", async () => {
+    put(cvAt, CV);
+    const p = await e.latex("profile", { op: "entry", entry: { kind: "project", name: "Bus finder", points: "Finds the next bus with fewer changes." } });
+    assert.equal(p.hash, (await open()).hash);
+    assert.equal((await save(p.after, p)).status, 200);
+    assert.match(read(cvAt), /Bus finder/);
+  });
+  await test("the other saves are taken as the app sends them", async () => {
+    put(path.join(at, "data", "applications.md"), read(person("saves-like").f("data", "applications.md")));
+    const url = "https://example.com/jobs/1";
+    for (const [route, body] of [
+      ["status", { n: "2", status: "Applied", expectStatus: "Evaluated" }],
+      ["status", { n: "2", status: "Evaluated", expectStatus: "Applied", undo: true }],
+      ["portals", { roles: ["Data Analyst"], location: ["India"] }],
+      ["explore/add", { offers: [{ url, title: "Data Analyst", company: "Example", location: "Pune" }] }],
+      ["inbox/skip", { url }],
+      ["inbox/skip", { url, done: false }],
+      ["followups/log", { appNum: "2", company: JOBS[1][0], role: JOBS[1][1], channel: "email", contact: "", notes: "Asked for news" }],
+    ]) {
+      const r = await e.call(route, body);
+      assert.ok(r.status < 400, `${route} ${JSON.stringify(body)}: ${r.status} ${JSON.stringify(r.json)}`);
+    }
+  });
+  await test("a LaTeX resume gives its words, without the commands", async () => {
+    const file = path.join(root, "saves", "mine.tex");
+    put(file, `\\documentclass{article}\n\\newcommand{\\sep}{\\enspace\\textbar\\enspace}\n\\newcommand{\\uni}{Example University}\n\\newcommand{\\entry}[3]{\\textbf{#1} #2 #3}\n\\begin{document}\n% not this\n{\\LARGE\\bfseries Asha Rao\\par}\\vspace{2pt}\nPune\\sep\\uni\\sep\\href{https://example.com/asha}{My page}\n\\section{Projects}\n\\entry{Bus finder}{Python \\& SQL}{2025}\n\\begin{itemize}[leftmargin=1em]\n  \\item Saves 40\\% of the \\textbf{waiting} time.\n\\end{itemize}\n\\end{document}\n`);
+    const r = await e.latex("profile", { op: "file", path: file });
+    assert.equal(r.kind, "latex");
+    assert.match(r.text, /documentclass/, "the AI gets the file as it is");
+    assert.equal(r.words.replace(/\n{2,}/g, "\n\n"), "Asha Rao\n\nPune | Example University | My page (https://example.com/asha)\n\n## Projects\n\nBus finder | Python & SQL | 2025\n- Saves 40% of the waiting time.");
+  });
+  await e.stop();
+}
+
+/** The main resume from a LaTeX file of the person's own. */
+async function mainFile() {
+  const p = person("mainfile"), e = start(p, "none");
+  await test("the main resume becomes a LaTeX file they have, and the old one stays in its history", async () => {
+    put(p.tex("Asha Rao"), TEX("The old one"));
+    await e.latex("resume-main-file", { content: `\uFEFF${TEX("My own layout").replace(/\n/g, "\r\n")}` });
+    assert.equal(read(p.tex("Asha Rao")), TEX("My own layout"));
+    const i = (await e.latex("resumes")).items.find((x) => x.name === "Asha Rao");
+    assert.deepEqual([i.type, i.template, i.own], ["LaTeX", null, true]);
+    const versions = await e.latex("versions", { name: "Asha Rao" });
+    assert.match((await e.latex("version", { name: "Asha Rao", id: versions.at(-1).id })).content, /The old one/);
+    await refused(e.latex("resume-main-file", { content: "\\section{Half}" }), /whole LaTeX file/);
+    assert.equal(read(p.tex("Asha Rao")), TEX("My own layout"));
   });
   await e.stop();
 }
@@ -906,7 +1012,7 @@ try {
   if (part("--latex")) { if (part("--latex", "job")) await latex(); if (part("--latex", "main")) await mainResume(); if (part("--latex", "own")) await ownMade(); }
   else if (part("--browser")) await browser();
   else {
-    const parts = { lists, archive: archived, stopped, safe, checked, own };
+    const parts = { lists, archive: archived, stopped, safe, checked, own, saves, mainfile: mainFile };
     for (const name of process.argv.find((a) => a.startsWith("--part="))?.slice(7).split(",") ?? Object.keys(parts)) {
       if (!parts[name]) throw new Error(`There is no part "${name}". There are ${Object.keys(parts).join(", ")}.`);
       await parts[name]();
