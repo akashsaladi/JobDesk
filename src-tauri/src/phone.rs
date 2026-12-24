@@ -111,6 +111,18 @@ async fn phone_leave(device: State<'_, Device>) -> Result<(), String> {
     on_device(&device, "leave", json!({})).await
 }
 
+const NEWEST: &str = "https://github.com/akashsaladi/JobDesk/releases/latest/download/latest.json";
+
+/// The newest published version and what changed in it. The window compares it with this
+/// one. Android installs apps itself, so there is nothing to download here.
+#[tauri::command]
+async fn update_check(device: State<'_, Device>) -> Result<Value, String> {
+    let d = device.0.clone();
+    let page = tauri::async_runtime::spawn_blocking(move || d.run_mobile_plugin::<Value>("page", json!({ "url": NEWEST }))).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+    let list: Value = serde_json::from_str(page["text"].as_str().unwrap_or_default()).map_err(|_| "The list of versions could not be read.")?;
+    Ok(json!({ "version": list["version"], "notes": list["notes"] }))
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -125,7 +137,7 @@ pub fn run() {
             app.manage(client);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, list_people, find_tools, phone_status, phone_pair, phone_connect, phone_forget, phone_waiting, phone_waiting_keep, phone_file, phone_give, phone_bars, phone_leave])
+        .invoke_handler(tauri::generate_handler![engine_send, engine_stop, list_people, find_tools, phone_status, phone_pair, phone_connect, phone_forget, phone_waiting, phone_waiting_keep, phone_file, phone_give, phone_bars, phone_leave, update_check])
         .run(tauri::generate_context!())
         .expect("Job Desk could not start");
 }

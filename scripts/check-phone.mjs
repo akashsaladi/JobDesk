@@ -204,6 +204,11 @@ try {
     await see(/Resume for Acme/);
     await look("5-resume");
   });
+  await step("the phone can ask GitHub for the newest version", async () => {
+    // Until a release with the list of versions is published, GitHub answers 404.
+    const said = await phoneJs("window.__TAURI_INTERNALS__.invoke('update_check').catch((e) => String(e))");
+    assert.ok(/^\d+\.\d+\.\d+$/.test(said?.version ?? "") || /404/.test(said), JSON.stringify(said));
+  });
   await step("a status changed on the phone reaches the computer", async () => {
     await applied();
     await until("Applied in the tracker", () => statusOf("Acme") === "Applied");

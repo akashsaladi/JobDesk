@@ -17,14 +17,22 @@ import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.concurrent.thread
 
 @InvokeArg
 class FileArgs {
   lateinit var path: String
   lateinit var name: String
+}
+
+@InvokeArg
+class PageArgs {
+  lateinit var url: String
 }
 
 @InvokeArg
@@ -37,6 +45,24 @@ class BarsArgs {
 class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   private fun mime(name: String) =
     MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+
+  /** Reads a small public page, such as the newest version of Job Desk. */
+  @Command
+  fun page(invoke: Invoke) = thread {
+    try {
+      val from = URL(invoke.parseArgs(PageArgs::class.java).url).openConnection() as HttpURLConnection
+      from.connectTimeout = 20_000
+      from.readTimeout = 20_000
+      try {
+        if (from.responseCode != 200) throw Exception("GitHub answered ${from.responseCode}.")
+        invoke.resolve(JSObject().put("text", from.inputStream.bufferedReader().use { it.readText() }))
+      } finally {
+        from.disconnect()
+      }
+    } catch (e: Exception) {
+      invoke.reject(e.message ?: "GitHub could not be reached.")
+    }
+  }
 
   /** Opens Android's share sheet: mail, chats, Drive, print. */
   @Command
