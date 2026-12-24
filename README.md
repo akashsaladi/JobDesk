@@ -54,7 +54,7 @@ Each resume is on the shelf once, with the companies you sent it to and how many
 
 ### Write your own resume too
 
-Press **New resume** on the shelf to start from a template, a blank page, a copy of one you have, or LaTeX code from Overleaf or anywhere else. Name it, rename it or duplicate it, and use it for any job.
+Press **New resume** on the shelf to start from a template, a blank page, a copy of one you have, or LaTeX code from Overleaf or anywhere else. Name it, rename it or duplicate it, give it your own label, and use it for any job. To use a LaTeX file you have as your main resume, choose **Use my LaTeX file** on its card.
 
 ### A LaTeX editor, with the PDF beside it
 
@@ -104,7 +104,7 @@ chmod +x <file>.AppImage && ./<file>.AppImage
 ### Get started
 
 1. Open Job Desk and choose where to keep your files. It suggests `Documents/JobDesk`.
-2. Add your details and import your resume from a PDF, Word or LaTeX file.
+2. Add your details, choose your resume (PDF, Word or LaTeX) and pick the jobs you want.
 3. [Choose an AI assistant](#choose-an-ai-assistant), then press **Install**, **Sign in** and **Test it**.
 4. For the **Simple** and **Classic** templates, choose **Install** next to MiKTeX (BasicTeX on a Mac, TeX Live on Linux). It is free, about 150 MB on Windows, 210 MB on a Mac and up to 900 MB on Linux. The web page templates need Chrome, Edge, Brave or Chromium instead.
 
