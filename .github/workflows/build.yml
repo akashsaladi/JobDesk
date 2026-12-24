@@ -132,7 +132,9 @@ jobs:
           else
             node scripts/check-update.mjs "${{ matrix.name }}"
           fi
+      # Kept when the update failed too, to look into it. A release needs every check to pass.
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: job-desk-${{ matrix.name }}
           path: out/*
