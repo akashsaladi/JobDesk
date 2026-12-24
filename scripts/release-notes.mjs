@@ -12,8 +12,8 @@ const mb = (f) => `${Math.round(fs.statSync(path.join(dir, f)).size / 1048576)} 
 const KINDS = [
   [/windows_x64/, "Windows 10 and 11 (most PCs)"],
   [/windows_arm64/, "Windows 11 on ARM"],
-  [/macos_apple-silicon/, "Mac with an Apple chip (M1 or newer)"],
-  [/macos_intel/, "Mac with an Intel chip"],
+  [/macos_apple-silicon\.dmg/, "Mac with an Apple chip (M1 or newer)"],
+  [/macos_intel\.dmg/, "Mac with an Intel chip"],
   [/linux_x64\.AppImage/, "Linux, any distribution"],
   [/linux_x64\.deb/, "Ubuntu, Debian, Mint"],
   [/linux_x64\.rpm/, "Fedora, openSUSE"],
