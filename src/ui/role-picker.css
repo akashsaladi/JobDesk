@@ -1,0 +1,15 @@
+.roles { display: flex; flex-direction: column; gap: 10px; }
+.roles-on { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 0; padding: 0; }
+.roles-on li { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 3px 3px 3px 11px; border-radius: 99px; font-size: var(--t-small); font-weight: 600; color: var(--brand); background: var(--brand-soft); overflow-wrap: anywhere; }
+.roles-on button { display: grid; place-items: center; width: 24px; height: 24px; flex: none; padding: 0; border: 0; border-radius: 50%; color: inherit; background: none; cursor: pointer; }
+.roles-on button:hover { background: color-mix(in srgb, var(--brand) 16%, transparent); }
+.roles-add { display: flex; flex-wrap: wrap; gap: 8px; } .roles-add .input { flex: 1 1 220px; min-width: 0; }
+.roles-list { display: flex; flex-direction: column; gap: 14px; padding: 4px 0; }
+.roles-group { display: block; margin-bottom: 6px; font-size: var(--t-small); font-weight: 600; color: var(--muted); }
+.roles-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.role { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 4px 12px; border: 0; border-radius: 99px; font: inherit; font-size: var(--t-small); color: var(--text); background: var(--surface); box-shadow: 0 0 0 1px var(--border); cursor: pointer; }
+.role:hover:not(:disabled) { background: var(--subtle); }
+.role.on { color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 1.5px var(--brand); font-weight: 600; }
+.role:disabled { opacity: .45; cursor: default; }
+.role:focus-visible, .roles-on button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.roles-note { margin: 0; }

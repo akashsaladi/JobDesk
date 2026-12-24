@@ -2,9 +2,10 @@
 // and Node.js) comes inside the installer, so setup is only about the person:
 //   1. Where to keep your data   (found automatically, or Documents\JobDesk)
 //   2. Who you are               (name and resume; skipped if people already exist)
-//   3. Choose the AI             (Claude Code, Antigravity or Codex: install, sign in, test)
-//   4. LaTeX, optional           (MiKTeX, BasicTeX or TeX Live, for Overleaf-style resumes)
-//   5. How it works              (the four steps, in short)
+//   3. Jobs you want             (picked from a list, or written; searches look for these)
+//   4. Choose the AI             (Claude Code, Antigravity or Codex: install, sign in, test)
+//   5. LaTeX, optional           (MiKTeX, BasicTeX or TeX Live, for Overleaf-style resumes)
+//   6. How it works              (the four steps, in short)
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -19,9 +20,15 @@ import { AiChoice } from "../ui/AiChoice";
 import "../ui/ai-choice.css";
 import { ByHand, openSetup, useTools } from "../ui/Installs";
 import { Field, FormNote, rules, useForm } from "../ui/form";
+import { RolePicker } from "../ui/RolePicker";
+import { MOST_ROLES, wordsFor } from "../roles";
+import { pickResume, readResume } from "../ui/profile/resume-file";
+import { readCv, type CvBase } from "../ui/profile/api";
+import { ImportResumeDialog } from "../ui/profile/ImportResume";
+import "../ui/profile/profile.css";
 
-type Step = "where" | "you" | "ai" | "latex" | "tour";
-const STEPS: [Step, string][] = [["where", "Your folder"], ["you", "About you"], ["ai", "Choose the AI"], ["latex", "LaTeX"], ["tour", "How it works"]];
+type Step = "where" | "you" | "jobs" | "ai" | "latex" | "tour";
+const STEPS: [Step, string][] = [["where", "Your folder"], ["you", "About you"], ["jobs", "Jobs"], ["ai", "Your AI"], ["latex", "LaTeX"], ["tour", "How it works"]];
 
 const slug = (name: string) => name.normalize("NFKD").replace(/[^\w\s-]/g, "").trim().split(/\s+/)[0]?.toLowerCase().replace(/[^a-z0-9_-]/g, "") || "me";
 
@@ -39,6 +46,7 @@ export default function Setup() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false); // the assistant answered the test
+  const [given, setGiven] = useState<Given | null>(null); // the resume they gave, as it was
 
   useEffect(() => {
     (async () => {
@@ -117,11 +125,12 @@ export default function Setup() {
           </Card>
         )}
 
-        {step === "you" && <About home={home} onDone={(id) => { setNewId(id); setStep("ai"); }} />}
+        {(step === "you" || step === "jobs") && <About home={home} page={step} onPage={setStep} onDone={(id, resume) => { setNewId(id); setGiven(resume); setStep("ai"); }} />}
 
         {step === "ai" && (
           <Card title="Choose the AI that does the work" text="Job Desk uses an AI assistant on this computer to read job postings, score them and write resumes. It runs on your own account with its maker. Pick one. You can change it later in Settings.">
             <AiChoice person={newId ?? people.find((p) => p.id === person)?.id ?? people[0]?.id ?? person} tools={tools} onReady={setReady} />
+            {ready && newId && given && <Tidy person={newId} given={given} />}
             <div className="row" style={{ gap: 8, marginTop: 16 }}>
               <button className={`btn pill big${ready ? " primary" : ""}`} onClick={() => setStep("latex")}>{ready ? "Continue" : "Skip for now"}<span className="arr"><Icon name="arrow" size="sm" /></span></button>
               <button className="btn ghost" onClick={recheck}><Icon name="refresh" size="sm" />Check again</button>
@@ -180,60 +189,118 @@ const GUESS: [RegExp, string, string][] = [
 ];
 const [, COUNTRY, CURRENCY] = GUESS.find(([r]) => r.test(TZ)) ?? [null, "", ""];
 
-function About({ home, onDone }: { home: string; onDone: (id: string) => void }) {
-  const [f, setF] = useState({ name: "", email: "", city: "", country: COUNTRY, roles: "", salary: "", currency: CURRENCY, cv: "" });
+const TYPES: [string, string][] = [["internship", "Internships"], ["full_time", "Full-time jobs"], ["part_time", "Part-time"], ["contract", "Contract"]];
+/** The resume someone gave, for the AI to put in order once there is one. */
+type Given = { name: string; text: string };
+
+/** Two pages of one form: who they are, then the jobs they want. */
+function About({ home, page, onPage, onDone }: { home: string; page: "you" | "jobs"; onPage: (p: "you" | "jobs") => void; onDone: (id: string, resume: Given | null) => void }) {
+  const [f, setF] = useState({ name: "", email: "", city: "", country: COUNTRY, salary: "", currency: CURRENCY, cv: "" });
+  const [roles, setRoles] = useState<string[]>([]);
+  const [types, setTypes] = useState<string[]>([]);
+  const [file, setFile] = useState("");
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const form = useForm(f, {
+  // The folder made for them. A second try, after a problem, goes on in the same one.
+  const [made, setMade] = useState("");
+  const you = useForm(f, {
     name: [rules.required("your full name"), rules.name(), rules.max(80)],
     email: [rules.required("your email"), rules.email(), rules.max(120)],
     city: [rules.max(60)],
     country: [rules.required("your country"), rules.min(2, "Write the country's name."), rules.max(60)],
-    roles: [rules.required("at least one job title"), rules.list("job titles"), rules.max(300)],
-    salary: [rules.salary(), rules.max(60)],
-    currency: [rules.currency()],
     cv: [rules.min(150, "This looks too short to be a resume. Paste the whole thing, or leave it empty and add it later."), rules.max(60000)],
   });
+  const jobs = useForm({ roles: roles.join(", "), salary: f.salary, currency: f.currency }, {
+    roles: [(v) => !v && "Pick at least one job, or write your own.", rules.list("jobs", MOST_ROLES)],
+    salary: [rules.salary(), rules.max(60)],
+    currency: [rules.currency()],
+  });
+  const choose = async () => { setErr(""); const p = await pickResume(); if (p) setFile(p); };
   const create = async () => {
     setBusy(true); setErr("");
     try {
       const clean = { ...f, name: f.name.trim(), email: f.email.trim(), currency: f.currency.trim().toUpperCase() };
-      const taken = new Set((await invoke<Person[]>("list_people", { root: home })).map((p) => p.id));
-      let id = slug(clean.name); for (let i = 2; taken.has(id); i++) id = `${slug(clean.name)}-${i}`;
-      await invoke("create_person", { root: home, id });
-      await latexNow(id, { action: "new-person", ...clean, timezone: TZ });
-      onDone(id);
+      let id = made;
+      if (!id) {
+        const taken = new Set((await invoke<Person[]>("list_people", { root: home })).map((p) => p.id));
+        id = slug(clean.name); for (let i = 2; taken.has(id); i++) id = `${slug(clean.name)}-${i}`;
+        await invoke("create_person", { root: home, id });
+        setMade(id);
+      }
+      const resume = file ? await readResume(id, file) : null;
+      const cv = resume ? resume.words : clean.cv;
+      await latexNow(id, { action: "new-person", ...clean, cv, roles, titleWords: wordsFor(roles), jobTypes: types, timezone: TZ });
+      onDone(id, resume?.kind === "markdown" ? null : resume ? { name: resume.name, text: resume.text } : cv.trim() ? { name: "the text you pasted", text: cv } : null);
     } catch (e) { setErr(plainError(e) ?? "Could not create your profile."); }
     finally { setBusy(false); }
   };
-  return (
+  if (page === "you") return (
     <Card title="About you" text="JobDesk only ever uses what you write here. It may reword your resume for a job, but never adds to it.">
-      <form className="stack" style={{ gap: 12 }} noValidate onSubmit={(e) => { e.preventDefault(); form.submit(create)(); }}>
+      <form className="stack" style={{ gap: 12 }} noValidate onSubmit={(e) => { e.preventDefault(); you.submit(() => onPage("jobs"))(); }}>
         <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
-          <Field label="Full name" required error={form.error("name")}><input className="input" autoComplete="name" placeholder="As it goes on your resume" value={f.name} onChange={set("name")} {...form.bind("name")} /></Field>
-          <Field label="Email" required error={form.error("email")}><input className="input" type="email" autoComplete="email" placeholder="name@example.com" value={f.email} onChange={set("email")} {...form.bind("email")} /></Field>
+          <Field label="Full name" required error={you.error("name")}><input className="input" autoComplete="name" placeholder="As it goes on your resume" value={f.name} onChange={set("name")} {...you.bind("name")} /></Field>
+          <Field label="Email" required error={you.error("email")}><input className="input" type="email" autoComplete="email" placeholder="name@example.com" value={f.email} onChange={set("email")} {...you.bind("email")} /></Field>
         </div>
         <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
-          <Field label="City" error={form.error("city")}><input className="input" autoComplete="address-level2" value={f.city} onChange={set("city")} {...form.bind("city")} /></Field>
-          <Field label="Country" required error={form.error("country")}><input className="input" autoComplete="country-name" value={f.country} onChange={set("country")} {...form.bind("country")} /></Field>
+          <Field label="City" error={you.error("city")}><input className="input" autoComplete="address-level2" value={f.city} onChange={set("city")} {...you.bind("city")} /></Field>
+          <Field label="Country" required error={you.error("country")}><input className="input" autoComplete="country-name" value={f.country} onChange={set("country")} {...you.bind("country")} /></Field>
         </div>
-        <Field label="Jobs you want" required error={form.error("roles")} hint="Separate them with commas, for example: Data Analyst, Business Analyst">
-          <input className="input" value={f.roles} onChange={set("roles")} {...form.bind("roles")} /></Field>
-        <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
-          <Field label="Salary you want" error={form.error("salary")} hint="Optional, for example 6-8 LPA"><input className="input" value={f.salary} onChange={set("salary")} {...form.bind("salary")} /></Field>
-          <Field label="Currency" error={form.error("currency")} style={{ maxWidth: 140 }}><input className="input" maxLength={3} value={f.currency} onChange={set("currency")} {...form.bind("currency")} /></Field>
-        </div>
-        <Field label="Your resume" error={form.error("cv")} hint="Optional. Paste it from Word, a PDF or LinkedIn, or add it later in My profile.">
-          <textarea className="input" rows={8} value={f.cv} onChange={set("cv")} {...form.bind("cv")} /></Field>
-        {err && <div className="small" role="alert" style={{ color: "var(--bad)" }}>{err}</div>}
+        <Field label="Your resume" error={you.error("cv")} hint={file ? "Job Desk reads it on this computer when you create your profile." : "Optional. Choose a PDF, Word or LaTeX file, or paste the text. You can also add it later in My profile."}>
+          <div className="row" style={{ gap: 10, marginBottom: file ? 0 : 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn" onClick={choose}><Icon name="upload" size="sm" />{file ? "Choose another file" : "Choose a file"}</button>
+            {file && <><span className="small" style={{ overflowWrap: "anywhere" }}>{file.split(/[\\/]/).pop()}</span><button type="button" className="link-btn" onClick={() => setFile("")}>Remove</button></>}
+          </div>
+          {!file && <textarea className="input" rows={7} placeholder="Or paste your resume here" value={f.cv} onChange={set("cv")} {...you.bind("cv")} />}
+        </Field>
         <div className="row" style={{ gap: 10 }}>
-          <button type="submit" className="btn primary pill big" disabled={busy}>{busy ? "Setting up… under a minute" : "Create my profile"}<span className="arr"><Icon name="arrow" size="sm" /></span></button>
-          <FormNote form={form} />
-          {!form.tried && <span className="small"><span style={{ color: "var(--bad)" }}>*</span> needed</span>}
+          <button type="submit" className="btn primary pill big">Continue<span className="arr"><Icon name="arrow" size="sm" /></span></button>
+          <FormNote form={you} />
+          {!you.tried && <span className="small"><span style={{ color: "var(--bad)" }}>*</span> needed</span>}
         </div>
       </form>
     </Card>
+  );
+  return (
+    <Card title="What jobs are you looking for?" text="Pick from the list, or write your own. Searches look for these, and you can change them any time in My profile.">
+      <form className="stack" style={{ gap: 14 }} noValidate onSubmit={(e) => { e.preventDefault(); jobs.submit(create)(); }}>
+        <Field error={jobs.error("roles")}><RolePicker open value={roles} onChange={setRoles} /></Field>
+        <div>
+          <span className="fld-label">Type of work</span>
+          <div className="pf-checks">{TYPES.map(([k, l]) => <label key={k}><input type="checkbox" checked={types.includes(k)} onChange={() => setTypes(types.includes(k) ? types.filter((x) => x !== k) : [...types, k])} />{l}</label>)}</div>
+          <span className="fld-hint">Tick none to see every kind.</span>
+        </div>
+        <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
+          <Field label="Salary you want" error={jobs.error("salary")} hint="Optional, for example 6-8 LPA"><input className="input" value={f.salary} onChange={set("salary")} {...jobs.bind("salary")} /></Field>
+          <Field label="Currency" error={jobs.error("currency")} style={{ maxWidth: 140 }}><input className="input" maxLength={3} value={f.currency} onChange={set("currency")} {...jobs.bind("currency")} /></Field>
+        </div>
+        {err && <div className="small" role="alert" style={{ color: "var(--bad)" }}>{err}</div>}
+        <div className="row" style={{ gap: 10 }}>
+          <button type="submit" className="btn primary pill big" disabled={busy}>{busy ? "Setting up… under a minute" : "Create my profile"}<span className="arr"><Icon name="arrow" size="sm" /></span></button>
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => onPage("you")}>Back</button>
+          <FormNote form={jobs} />
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+/** The resume they gave is saved as it was. The AI can now put it in order, and they see what changes first. */
+function Tidy({ person, given }: { person: string; given: Given }) {
+  const [now, setNow] = useState<{ cv: string; base: CvBase } | null>(null);
+  const [done, setDone] = useState(false);
+  const [err, setErr] = useState("");
+  const start = () => { setErr(""); readCv(person).then((r) => setNow({ cv: r.content, base: r.base }), (e) => setErr(plainError(e) ?? "Your resume could not be opened.")); };
+  return (
+    <div className="card" style={{ marginTop: 14, background: "var(--subtle)" }}>
+      <div className="setting">
+        <div><b>{done ? "Your resume is in order" : "Let the AI put your resume in order"}</b>
+          <span className="small">{done ? "You can change it any time in My profile." : `${given.name[0].toUpperCase()}${given.name.slice(1)} is saved as it is. Sorted into sections, scores and tailored resumes come out better. It takes about a minute, adds nothing, and you check it first.`}</span></div>
+        {!done && <button className="btn" onClick={start}><Icon name="zap" size="sm" />Put it in order</button>}
+      </div>
+      {err && <p className="small" role="alert" style={{ color: "var(--bad)" }}>{err}</p>}
+      <ImportResumeDialog open={!!now} onClose={() => setNow(null)} person={person} cv={now?.cv ?? ""} base={now?.base ?? { exists: true, hash: "" }} given={given} onSaved={() => setDone(true)} />
+    </div>
   );
 }
 

@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Field, FormNote, rules, useForm } from "../form";
 import { notify, fail, plainError } from "../notify";
 import { Skeleton } from "../bits";
+import { RolePicker } from "../RolePicker";
+import { wordsAfter } from "../../roles";
 import { readPrefs, savePrefs, type Prefs } from "./api";
 
 const WORKPLACE: [string, string][] = [["remote", "Remote"], ["hybrid", "Hybrid"], ["onsite", "On-site"]];
@@ -58,7 +60,7 @@ export function Preferences({ person }: { person: string }) {
   const money = /^\d+(\.\d+)?$/;
   const form = useForm(v as unknown as Record<keyof Form, string>, {
     roles: [rules.required("at least one kind of job"), rules.list("kinds of job", 12), rules.max(600)],
-    titleWords: [rules.list("title words", 40), rules.max(1500)],
+    titleWords: [rules.list("title words", 80), rules.max(2000)],
     places: [rules.list("places", 40), rules.max(1500)],
     currency: [rules.currency()],
     payMin: [rules.pattern(money, lakhs ? "Write the amount in lakh, like 6 or 4.5." : "Write a number, without commas or symbols.")],
@@ -67,6 +69,8 @@ export function Preferences({ person }: { person: string }) {
     notice: [rules.pattern(/^\d{1,3}$/, "Write a number of days, like 0, 30 or 60.")],
     flexibility: [rules.max(200)],
   });
+  // What to look for in job titles follows the jobs. Words the person added themselves stay.
+  const setRoles = (roles: string[]) => setF((x) => (x ? { ...x, roles: listText(roles), titleWords: listText(wordsAfter(toList(x.titleWords), toList(x.roles), roles)) } : x));
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setF((x) => (x ? { ...x, [k]: e.target.value } : x));
   const amount = (s: string) => { const n = num(s); return n == null || !Number.isFinite(n) ? null : lakhs ? n * 1e5 : n; };
   const said = (s: string) => {
@@ -134,10 +138,10 @@ export function Preferences({ person }: { person: string }) {
 
       <form className="card stack" style={{ gap: 14 }} noValidate onSubmit={(e) => { e.preventDefault(); form.submit(save)(); }}>
         <h2 style={{ margin: 0 }}>What you're looking for</h2>
-        <Field label="Kinds of job you want" required error={form.error("roles")} hint="Separate them with commas. Fit checks compare every job with these, for example: Data Analyst Intern, Software Engineer New Grad">
-          <input className="input" value={f.roles} onChange={set("roles")} {...form.bind("roles")} /></Field>
+        <Field label="Jobs you want" required error={form.error("roles")} hint="Searches look for these, and fit checks compare every job with them. Change them any time.">
+          <RolePicker value={toList(f.roles)} onChange={setRoles} /></Field>
         <Field label="Words to look for in job titles" error={form.error("titleWords")}
-          hint={<>Searches only keep jobs whose title has one of these. <button type="button" className="link-btn" onClick={() => setF({ ...f, titleWords: f.roles })}>Use my kinds of job</button></>}>
+          hint={<>These follow the jobs above. A search only keeps a job whose title has one of them, and you can add your own. <button type="button" className="link-btn" onClick={() => setF({ ...f, titleWords: listText(wordsAfter([], [], toList(f.roles))) })}>Start again from my jobs</button></>}>
           <input className="input" value={f.titleWords} onChange={set("titleWords")} {...form.bind("titleWords")} /></Field>
 
         <div className="pf-cols">

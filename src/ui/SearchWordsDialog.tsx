@@ -3,6 +3,7 @@
 // target roles). "Save for next time" writes them back through career-ops' own
 // portals route, which also makes the scan of their companies use them.
 import { useEffect, useState } from "react";
+import { useApp } from "../state";
 import { Dialog } from "./bits";
 import { Field, FormNote, rules, useForm } from "./form";
 import { call } from "../engine";
@@ -13,6 +14,7 @@ export function SearchWordsDialog({ open, onClose, person, value, onSearch, onSa
   companyScan?: boolean; open: boolean; onClose: () => void; person: string; value: SearchWords | null;
   onSearch: (w: SearchWords) => void; onSaved: () => void;
 }) {
+  const { go: open_ } = useApp();
   const [v, setV] = useState({ titles: "", places: "" });
   const [save, setSave] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -20,7 +22,7 @@ export function SearchWordsDialog({ open, onClose, person, value, onSearch, onSa
     if (open && value) setV({ titles: value.positive.join(", "), places: value.allow.join(", ") });
   }, [open, value]);
   const form = useForm(v, {
-    titles: [rules.required("at least one job title"), rules.list("job titles", 24), rules.max(2000)],
+    titles: [rules.required("at least one job title"), rules.list("job titles", 80), rules.max(2000)],
     places: [rules.list("places", 40), rules.max(2000)],
   });
   const go = async () => {
@@ -43,7 +45,7 @@ export function SearchWordsDialog({ open, onClose, person, value, onSearch, onSa
       <h2>What to look for</h2>
       <p className="small">A job is shown when its title contains one of these words, and its place matches one of yours.</p>
       <div className="stack" style={{ gap: 12, marginTop: 12 }}>
-        <Field label="Job titles" required error={form.error("titles")} hint="Separate them with commas, for example: Software Engineer Intern, Data Analyst, New Grad">
+        <Field label="Job titles" required error={form.error("titles")} hint={<>Separate them with commas. <button type="button" className="link-btn" onClick={() => { onClose(); open_({ name: "me", tab: "prefs" }); }}>Pick jobs from a list</button></>}>
           <textarea className="input" rows={3} value={v.titles} onChange={(e) => setV({ ...v, titles: e.target.value })} {...form.bind("titles")} />
         </Field>
         <Field label="Places" error={form.error("places")} hint="Cities or countries, for example: India, Bengaluru, Remote. Leave it empty for anywhere.">
