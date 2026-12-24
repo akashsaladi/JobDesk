@@ -234,7 +234,7 @@ On a Mac, use `⌘` in place of `Ctrl`.
 | **Apply with Job Desk** can't open a form | It needs Chrome or Edge, and can't do Workday or pages behind a sign-in. Use **Apply on their site** |
 </details>
 
-Still stuck? [Open an issue](https://github.com/akashsaladi/JobDesk/issues).
+Still stuck? [Report a problem](https://github.com/akashsaladi/JobDesk/issues/new?template=bug.yml). You need a free GitHub account, and everyone can read what you post.
 
 ## Build from source
 

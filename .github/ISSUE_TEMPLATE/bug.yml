@@ -1,0 +1,60 @@
+name: Something doesn't work
+description: Tell us about a problem in Job Desk
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. Short answers are fine.
+
+        **Everyone can read this page.** Leave out phone numbers, email addresses, resumes and the companies you applied to, and cover them in screenshots.
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: Copy the message Job Desk showed, if there was one. You can drag a screenshot into this box.
+      placeholder: I pressed Make tailored resume and it said...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do just before it?
+      placeholder: |
+        1. Opened a job
+        2. Pressed Make tailored resume
+        3. Picked the Simple template
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened?
+  - type: input
+    id: version
+    attributes:
+      label: Job Desk version
+      description: You can see it in Settings, under About.
+      placeholder: 0.3.7
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your computer or phone
+      placeholder: Windows 11, macOS 15, Ubuntu 24.04 or Android 14
+    validations:
+      required: true
+  - type: input
+    id: assistant
+    attributes:
+      label: AI assistant
+      description: Only if the problem is with scores, resumes or letters.
+      placeholder: Claude Code, Antigravity or Codex
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: I took personal details out of the text and the screenshots.
+          required: true
