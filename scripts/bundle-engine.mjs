@@ -16,6 +16,7 @@
 //
 // Output (git-ignored): src-tauri/engine-core/ and src-tauri/node/
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -104,6 +105,19 @@ const lic = path.join(path.dirname(process.execPath), "LICENSE");
 if (fs.existsSync(lic)) fs.copyFileSync(lic, path.join(nodeOut, "LICENSE"));
 // The Windows .msi install has no licence file: ship the notice Node.js is released under.
 else fs.writeFileSync(path.join(nodeOut, "LICENSE"), `Node.js ${process.version} is licensed under the MIT License.\nCopyright Node.js contributors. All rights reserved.\nFull licence, including the licences of bundled dependencies:\nhttps://github.com/nodejs/node/blob/${process.version}/LICENSE\n`);
+
+// Each file's date follows from what is in it. The Windows installer leaves a file alone when
+// the one that is there has the same date, so an update only writes the few files that changed.
+function date(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const f = path.join(dir, e.name);
+    if (e.isDirectory()) { date(f); continue; }
+    const at = 1_000_000_000 + (createHash("sha256").update(fs.readFileSync(f)).digest().readUInt32BE(0) % 300_000_000) * 2;
+    fs.utimesSync(f, at, at);
+  }
+}
+date(out);
+date(nodeOut);
 
 const size = (d) => { let s = 0, n = 0; (function w(p) { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, e.name); if (e.isDirectory()) w(f); else { s += fs.statSync(f).size; n++; } } })(d); return `${(s / 1048576).toFixed(1)} MB in ${n} files`; };
 console.log(`engine  ${ref} @ ${sha}${upstream ? ` (upstream career-ops ${upstream})` : ""}: ${size(out)}`);

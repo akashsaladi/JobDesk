@@ -70,6 +70,8 @@ const stop = async () => {
   const browser = () => /msedgewebview2/i.test(spawnSync("tasklist", ["/FI", "IMAGENAME eq msedgewebview2.exe", "/NH"], { encoding: "utf8" }).stdout);
   for (let i = 0; system === "windows" && i < 90 && browser(); i++) await sleep(1000);
 };
+/** Windows that belong to an installer. An update must not show any. */
+const installers = () => (system !== "windows" ? [] : spawnSync("tasklist", ["/V", "/FO", "CSV", "/NH"], { encoding: "utf8" }).stdout.split("\n").map((l) => l.trim().replace(/^"|"$/g, "").split('","')).filter((c) => /setup|installer/i.test(`${c[0]} ${c.at(-1)}`) && c.at(-1) && !/^(N\/A|OleMainThreadWndName)$/i.test(c.at(-1))).map((c) => `${c[0]}: ${c.at(-1)}`));
 const browsers = () => (system !== "windows" ? "" : spawnSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object { \"$($_.ProcessId) from $($_.ParentProcessId), $($_.CreationDate): $($_.CommandLine.Substring(0, [Math]::Min(300, $_.CommandLine.Length)))\" }"], { encoding: "utf8" }).stdout);
 
 async function update(kind, { broken }) {
@@ -107,8 +109,14 @@ async function update(kind, { broken }) {
       console.log(`ok    ${kind.key}: refused a damaged package. ${said.match(/update: .*/)[0]}`);
       return;
     }
-    await until("the new version in place", () => { try { return kind.isNew(); } catch { return false; } });
-    await until("the app to open again", () => running().some((p) => !first.has(p)));
+    const windows = new Set();
+    let gone = 0;
+    const look = () => { installers().forEach((w) => windows.add(w)); if (!gone && ![...first].some((p) => running().includes(p))) gone = Date.now(); };
+    await until("the new version in place", () => { look(); try { return kind.isNew(); } catch { return false; } });
+    await until("the app to open again", () => { look(); return running().some((p) => !first.has(p)); });
+    if (gone) console.log(`      closed for about ${Math.round((Date.now() - gone) / 1000)} s`);
+    if (windows.size) throw new Error(`${kind.key}: the update showed a window: ${[...windows].join(", ")}`);
+    if (system === "windows" && fs.existsSync(path.join(path.dirname(kind.app), "updating"))) throw new Error("The installer left its mark behind, so Job Desk would not open.");
     await sleep(8000);
     if (!running().some((p) => !first.has(p))) throw new Error(`${kind.key}: the new version closed by itself.\n${said.slice(-2000)}`);
     kind.after?.();

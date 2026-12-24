@@ -20,16 +20,16 @@ export function UpdateHost() {
         <div className="bar"><b style={{ width: `${u.step === "getting" ? Math.max(3, u.pct) : 100}%` }} /></div>
         <span>{u.step === "getting" ? `Downloading… ${Math.round(u.pct)}%`
           : u.step === "waiting" ? `Downloaded. Waiting for this to finish: ${u.waitingFor}`
-          : "Installing. Job Desk closes and opens again by itself."}</span>
+          : "Installing. Job Desk closes now and opens again by itself. Leave it until it does."}</span>
       </div>}
       {u.step === "failed" && <p className="upd-bad" role="alert">The update stopped: {u.error}</p>}
-      {!going && !isPhone && u.step !== "failed" && <p className="small">Job Desk closes and opens again to install it. Finish what you are typing first.</p>}
+      {!going && !isPhone && u.step !== "failed" && <p className="small">Job Desk closes for a moment and opens again by itself. Finish what you are typing first.</p>}
       {isPhone && <p className="small">Open the downloaded file on your phone and choose Update.</p>}
       <div className="actions">
         {u.step === "installing" ? null : going ? <button className="btn" onClick={hideUpdate}>Keep working</button> : <>
           <button className="btn" onClick={hideUpdate}>Later</button>
           {u.step === "failed" && <button className="btn" onClick={openDownloads}>Download page</button>}
-          <button className="btn primary" onClick={updateNow}>{isPhone ? "Download" : u.step === "ready" ? "Install now" : u.step === "failed" ? "Try again" : "Update now"}</button>
+          <button className="btn primary" onClick={updateNow}>{isPhone ? "Download" : u.step === "ready" ? "Restart to update" : u.step === "failed" ? "Try again" : "Update now"}</button>
         </>}
       </div>
     </Dialog>
@@ -48,7 +48,7 @@ export function UpdateSwitch() {
   const [on, setOn] = useState(updatesOn);
   const turn = () => { turnUpdates(!on); setOn(!on); };
   return (
-    <div className="setting"><div><b>Tell me about new versions</b><span className="small">Job Desk asks GitHub for the newest version when it opens and once a day. It sends nothing about you or your jobs.</span></div>
-      <button className={`toggle${on ? "" : " off"}`} role="switch" aria-checked={on} aria-label="Tell me about new versions" onClick={turn} /></div>
+    <div className="setting"><div><b>Get new versions</b><span className="small">Job Desk asks GitHub for the newest version when it opens and once a day, downloads it in the background, and asks you before installing it. It sends nothing about you or your jobs.</span></div>
+      <button className={`toggle${on ? "" : " off"}`} role="switch" aria-checked={on} aria-label="Get new versions" onClick={turn} /></div>
   );
 }

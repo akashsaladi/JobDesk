@@ -1,6 +1,7 @@
 // New versions of Job Desk. It asks GitHub for the newest one when the app opens and once
-// a day while it stays open, and installs it when you say so. Android only lets people
-// install an app themselves, so a phone gets the download instead.
+// a day while it stays open, downloads it in the background, and asks before installing it.
+// Then Job Desk closes for a moment and opens again, with no installer window. Android only
+// lets people install an app themselves, so a phone gets the download instead.
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -59,12 +60,25 @@ export async function look(asked = false) {
     }
     set({ have, version: r.version, notes: r.notes ?? "", step: "found", error: "" });
     if (asked) set({ open: true });
-    else tell();
+    else if (isPhone) tell();
+    else await fetchQuietly();
   } catch (e) {
     // Without internet there is nothing to say, unless someone asked.
     if (asked) notify({ type: "error", title: "Could not check for updates", desc: "GitHub didn't answer. Check your internet connection, or look at the download page.", actions: [{ label: "Try again", primary: true, run: () => look(true) }, { label: "Download page", run: downloads }] });
     else console.info("No update check:", e);
   }
+}
+
+async function get() {
+  const off = await listen<{ done: number; total: number | null }>("update", ({ payload: p }) => { if (p.total) set({ pct: Math.min(100, (100 * p.done) / p.total) }); });
+  try { await invoke("update_get"); } finally { off(); }
+}
+
+/** Downloaded while you work. If that fails, the note offers to do it again. */
+async function fetchQuietly() {
+  set({ step: "getting", pct: 0, error: "" });
+  try { await get(); set({ step: "ready" }); } catch (e) { console.info("The update was not downloaded:", e); set({ step: "found" }); }
+  if (!now.open) tell();
 }
 
 /** The note about a new version. The same one comes back once a day at most. */
@@ -73,8 +87,9 @@ function tell() {
   if (last?.version === now.version && Date.now() - last.at < DAY) return;
   store.set("updateTold", { version: now.version, at: Date.now() });
   notify({
-    type: "info", stay: true, title: `Job Desk ${now.version} is ready`, desc: `You have ${now.have}.`,
-    actions: [{ label: isPhone ? "Download" : "Update now", primary: true, run: () => { updateNow(); } }, { label: "What's new", run: () => set({ open: true }) }],
+    type: "info", dur: 20000, title: `Job Desk ${now.version} is ${now.step === "ready" ? "ready to install" : "out"}`,
+    desc: now.step === "ready" ? "Job Desk closes for a moment and opens again by itself." : `You have ${now.have}.`,
+    actions: [{ label: isPhone ? "Download" : now.step === "ready" ? "Restart to update" : "Update now", primary: true, run: () => { updateNow(); } }, { label: "What's new", run: () => set({ open: true }) }],
   });
 }
 
@@ -110,10 +125,7 @@ export async function updateNow() {
   if (!["found", "failed"].includes(now.step)) return set({ open: true });
   set({ step: "getting", pct: 0, open: true, error: "" });
   store.set("updating", { to: now.version });
-  try {
-    const off = await listen<{ done: number; total: number | null }>("update", ({ payload: p }) => { if (p.total) set({ pct: Math.min(100, (100 * p.done) / p.total) }); });
-    try { await invoke("update_get"); } finally { off(); }
-  } catch (e) { return failed(e); }
+  try { await get(); } catch (e) { return failed(e); }
   await install();
 }
 
@@ -128,7 +140,7 @@ async function install() {
   // The window was closed to go on working: closing the app now would be a surprise.
   if (!now.open) {
     set({ step: "ready" });
-    notify({ type: "info", stay: true, title: `Job Desk ${now.version} is downloaded`, desc: "Job Desk closes and opens again to install it.", actions: [{ label: "Install now", primary: true, run: () => { updateNow(); } }] });
+    notify({ type: "info", dur: 20000, title: `Job Desk ${now.version} is ready to install`, desc: "Job Desk closes for a moment and opens again by itself.", actions: [{ label: "Restart to update", primary: true, run: () => { updateNow(); } }] });
     return;
   }
   set({ step: "installing" });

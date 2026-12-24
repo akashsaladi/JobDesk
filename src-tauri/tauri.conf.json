@@ -45,7 +45,7 @@
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJEODk1MjI5MjZGNEFCRkIKUldUN3EvUW1LVktKTFg2UEluR0lvM1hIUU9KVU42NnFJMFJZbDFBOEhWN1hhRTRUeTVpWEVaMDEK",
       "endpoints": ["https://github.com/akashsaladi/JobDesk/releases/latest/download/latest.json"],
       "requireSignedVersion": true,
-      "windows": { "installMode": "passive" }
+      "windows": { "installMode": "quiet" }
     }
   },
   "bundle": {
