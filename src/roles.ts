@@ -68,9 +68,8 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export const has = (list: string[], x: string) => list.some((y) => same(x, y));
 /** The words a search looks for in a job's title, for these roles. */
 export const wordsFor = (roles: string[]) => roles.flatMap((r) => WORDS.get(r) ?? [r]).filter((w, i, all) => all.findIndex((x) => same(x, w)) === i);
-/** The words after the roles changed: those of a new role come in, those of one that was taken
- *  out leave, and words the person added themselves stay. */
-export function wordsAfter(words: string[], before: string[], after: string[]) {
-  const had = wordsFor(before), now = wordsFor(after);
+/** The words after a choice changed what is looked for from `had` to `now`: new ones come in,
+ *  those no longer looked for leave, and words the person added themselves stay. */
+export function wordsAfter(words: string[], had: string[], now: string[]) {
   return [...words.filter((w) => !has(had, w) || has(now, w)), ...now.filter((w) => !has(words, w))];
 }
