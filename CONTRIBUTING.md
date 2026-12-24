@@ -49,6 +49,7 @@ JobDesk/
 │   ├── App.tsx            layout, navigation, person switcher
 │   ├── state.tsx          data folder, people, jobs
 │   ├── engine.ts          talks to the engine
+│   ├── update.ts          looks for new versions and installs them
 │   ├── resumes.ts         which resume each job uses, and what the shelf shows
 │   ├── phone.ts           on a phone: connection, offline copy, waiting changes
 │   ├── pages/             Home, Find jobs, My jobs, Job, Resume shelf, Editor and the rest
@@ -102,6 +103,12 @@ The bundle script uses the committed engine in `career-ops/` and the local Node.
 
 For the Android app, install JDK 17, the Android SDK and the NDK, set `ANDROID_HOME` and `NDK_HOME`, add the Rust Android targets and run `npx tauri android build --apk`. Without a signing key the APK comes out unsigned, and Android won't install it.
 
-Pushing a version tag such as `v0.3.2` builds every package on GitHub. The tag has to match the version in `src-tauri/tauri.conf.json`. When every check passes, the packages go into a draft release.
+Pushing a version tag such as `v0.3.7` builds every package on GitHub. The tag has to match the version in `src-tauri/tauri.conf.json`, and `CHANGELOG.md` needs a section for it, because the release page and the note inside the app both show that text. When every check passes, the packages go into a draft release.
+
+### Updates inside the app
+
+The release job signs each package and writes `latest.json`, which installed apps read from the newest published release. A draft reaches nobody. The app installs a package only when its signature matches the public key in `src-tauri/tauri.conf.json` and names the same version. The private key is a GitHub Actions secret (`TAURI_SIGNING_PRIVATE_KEY`) with a copy kept offline. If it were lost or replaced, installed apps would refuse every later update.
+
+Each desktop build also updates itself for real with `scripts/check-update.mjs`: the packaged app gets a damaged package first, which it must refuse, and then a good one. Builds without the key skip that test, so your own fork builds as before.
 
 See the [build workflow](.github/workflows/build.yml) for the Android targets, signing steps and emulator checks.

@@ -125,7 +125,11 @@ Open PowerShell on Windows, or Terminal on a Mac or Linux, and run the command y
 Then run `claude`, `agy` or `codex` once to sign in.
 </details>
 
-To update, close Job Desk and install the newer version over it. Your files stay where they are.
+### Update
+
+When a new version is out, a note in Job Desk tells you what changed. Choose **Update now** and it downloads the new version, checks that it is genuine, installs it and opens again. On Android the note has a download button, and you install the APK yourself. You can look any time with **Settings > About > Check for updates**.
+
+Versions before 0.3.7 can't do this yet. Close Job Desk and install the newer version over it once. Your files stay where they are.
 
 ### Choose an AI assistant
 
@@ -165,6 +169,7 @@ Job Desk has no account, no server of its own and no usage tracking. This is wha
 | Tick **Include the hiring map** | Job titles, country, job type and dates. Never your resume | career-ops.org |
 | Use **Apply with Job Desk** | The answers and resume you approved | The employer's form |
 | Pair a phone | Your jobs, reports and resumes, encrypted | Your own Wi-Fi only |
+| Open Job Desk | A request for the newest version number, and another once a day while it stays open. You can turn this off in **Settings > About** | GitHub |
 
 ## How it works
 

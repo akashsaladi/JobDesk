@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// The text of a release: which file to download for each system, how to open it the
-// first time, and the checksums. Prints Markdown.
+// The text of a release: what changed, which file to download for each system, how to
+// open it the first time, and the checksums. Prints Markdown.
 //   node scripts/release-notes.mjs <version> <folder with the files>
 import fs from "node:fs";
 import path from "node:path";
+import { changes } from "./changes.mjs";
 
 const [version, dir] = process.argv.slice(2);
 const files = fs.readdirSync(dir).filter((f) => f.startsWith("JobDesk_")).sort();
@@ -25,7 +26,9 @@ const missing = KINDS.filter(([r]) => !files.some((f) => r.test(f)));
 if (missing.length) { console.error(`Missing from this release: ${missing.map(([, n]) => n).join(", ")}`); process.exit(1); }
 
 const rows = KINDS.map(([r, name]) => { const f = files.find((x) => r.test(x)); return `| ${name} | \`${f}\` | ${mb(f)} |`; });
-console.log(`## Download
+console.log(`${changes(version)}
+
+## Download
 
 | Your device | File | Size |
 | :-- | :-- | :-- |
@@ -38,6 +41,6 @@ ${rows.join("\n")}
 - **Linux:** for the AppImage, run \`chmod +x\` on the file, then open it. For the others, use \`sudo apt install ./file.deb\` or \`sudo dnf install ./file.rpm\` (\`sudo zypper install\` on openSUSE).
 - **Android:** open the APK on the phone and allow your browser or file app to install it. Then in Job Desk on your computer, open Settings, turn on **Use Job Desk on your phone**, choose **Add a phone** and scan the code with the phone.
 
-Close Job Desk before you update it. Your data folder stays as it is.
+From 0.3.7 on, Job Desk tells you about new versions and installs them on a computer when you choose **Update now**. To update an older one, close Job Desk and install this version over it. Your data folder stays as it is either way.
 
 SHA-256 checksums are in \`SHA256SUMS.txt\`.`);
