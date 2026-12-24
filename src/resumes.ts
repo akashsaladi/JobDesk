@@ -15,6 +15,8 @@ export type Resume = {
   archived?: boolean;
   /** Started by the person in the LaTeX editor, not made from their profile. */
   own?: boolean;
+  /** The person's own word for its card on the shelf. */
+  label?: string;
 };
 /** `content`: the words are kept, so the resume can be laid out again without the AI.
  *  `sent.resume`: "" when nobody knows which one went out, "... (deleted)" when it is gone. */

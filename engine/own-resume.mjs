@@ -2,15 +2,16 @@
 //
 //  create   { name, start, from?, content? }  start: "one-page" | "classic" | "blank" | "copy" | "code"
 //  rename   { from, to }                       every file, and every job that uses it, follows
+//  mainFile { content }                       the main resume becomes a LaTeX file they have already
 //  picture  { name, file, data }               for \includegraphics; kept in output/latex/files/<name>/
 //
 // They are marked `own` in data/resumes.json. The fact check then only gives a note: what
 // someone writes about themselves doesn't have to be in their profile first.
 import fs from "node:fs";
 import path from "node:path";
-import { filesDir, inTurn, historyDir, buildDir, pdfPath, safeName, startText, texPath, withFontMaps } from "./latex.mjs";
+import { compile, filesDir, inTurn, historyDir, buildDir, keepVersion, pdfPath, profile, safeName, startText, texPath, withFontMaps } from "./latex.mjs";
 import { patient, writeWhole } from "./cv-draft-keep.mjs";
-import { exists, isMain, moved, noteOwn } from "./resumes.mjs";
+import { exists, isMain, moved, noteOwn, noteOwnMain } from "./resumes.mjs";
 
 const lower = (s) => s.toLowerCase();
 /** On Linux "Lab" and "lab" can both exist. Elsewhere they are one file, so they count as one name everywhere. */
@@ -19,6 +20,22 @@ function free(name) {
   if (isMain(name)) throw new Error("That is the name of your main resume. Pick another name.");
   if (taken(name)) throw new Error("A resume with that name is there already. Pick another name.");
   return name;
+}
+
+function whole(content) {
+  const text = String(content ?? "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  if (text.length > 2_000_000) throw new Error("That file is too big to be a resume.");
+  if (!text.includes("\\begin{document}")) throw new Error("This isn't a whole LaTeX file: it has no \\begin{document}.");
+  return text;
+}
+
+/** The main resume is this file from now on. What it was before stays under History. */
+export async function mainFile({ content }) {
+  const text = whole(content), name = safeName(String(profile()?.candidate?.full_name ?? ""));
+  if (!name || !isMain(name)) throw new Error("Write your full name in My profile first.");
+  keepVersion(name);
+  noteOwnMain(name);
+  return { name, ...(await compile(name, text)) };
 }
 
 export async function create({ name: given, start, from, content }) {
@@ -30,9 +47,7 @@ export async function create({ name: given, start, from, content }) {
     text = fs.readFileSync(src, "utf8");
     if (fs.existsSync(filesDir(from))) fs.cpSync(filesDir(from), filesDir(name), { recursive: true });
   } else if (start === "code") {
-    text = String(content ?? "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-    if (text.length > 2_000_000) throw new Error("That file is too big to be a resume.");
-    if (!text.includes("\\begin{document}")) throw new Error("This isn't a whole LaTeX file: it has no \\begin{document}.");
+    text = whole(content);
   } else {
     text = await startText(start);
     if (start !== "blank") template = start;

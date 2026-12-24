@@ -89,8 +89,10 @@ async function callLatex(msg) {
     else if (a.action === "resume-copy") json = await (await import("./resumes.mjs")).copy(a);
     else if (a.action === "resume-new") json = await (await import("./own-resume.mjs")).create(a);
     else if (a.action === "resume-rename") json = await (await import("./own-resume.mjs")).rename(a);
+    else if (a.action === "resume-main-file") json = await (await import("./own-resume.mjs")).mainFile(a);
     else if (a.action === "resume-picture") json = (await import("./own-resume.mjs")).picture(a);
     else if (a.action === "resume-archive") json = await (await import("./resumes.mjs")).archive(a);
+    else if (a.action === "resume-label") json = await (await import("./resumes.mjs")).label(a);
     else if (a.action === "ai-check") json = await (await import("./agent.mjs")).check(a, ac.signal);
     else if (a.action === "new-person") json = await (await import("./setup.mjs")).newPerson(a);
     else if (a.action === "cover") json = await (await import("./cover.mjs")).make(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);

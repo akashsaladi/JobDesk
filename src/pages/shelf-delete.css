@@ -23,6 +23,10 @@
 .shelf-gone { margin: -8px 6px 0; }
 .del-sent { color: var(--text); }
 
+/* The label on a card can be changed with a click */
+.doc .tabl { max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.tabl { border: 0; font-family: inherit; line-height: inherit; cursor: pointer; } button.tabl:hover { filter: brightness(1.18); } button.tabl:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
 /* Resumes that were put away, under the others */
 .shelf-away { margin-top: 34px; }
 .shelf-away h2 { display: flex; align-items: center; gap: 8px; margin: 0; }

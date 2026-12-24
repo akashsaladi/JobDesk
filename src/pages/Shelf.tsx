@@ -16,7 +16,7 @@ import { fail, info, notify, plainError } from "../ui/notify";
 import { CoverDialog, writeCover, reportOf } from "../ui/CoverDialog";
 import { Companies, UsedFor } from "../ui/ResumeUse";
 import { TemplateDialog } from "../ui/TemplateDialog";
-import { NewResume, RenameResume } from "../ui/NewResume";
+import { LabelResume, MainFile, NewResume, RenameResume, type Labelled } from "../ui/NewResume";
 import "./shelf-delete.css";
 
 type Doc = { id: string; filename: string; kind: string; date: string; reportId?: string; company?: string; role?: string; title?: string; mtimeMs: number };
@@ -39,6 +39,8 @@ export default function Shelf() {
   // A new resume of the person's own: from scratch, or as a copy of the one named here.
   const [fresh, setFresh] = useState<{ from?: string } | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
+  const [mainFile, setMainFile] = useState(false);
+  const [labelling, setLabelling] = useState<Labelled | null>(null);
   const templates = useTemplates(person)?.templates;
   const out = joinPath(dataRootOf(root, person), "output");
 
@@ -64,8 +66,11 @@ export default function Shelf() {
   const covers = (docs ?? []).filter((d) => d.kind !== "cv").sort((a, b) => b.mtimeMs - a.mtimeMs);
 
   const layMain = (t: Template) => makeMain({ person, name: personName, template: t.id, onDone: refresh, edit: () => { switchPerson(person); go({ name: "editor", file: personName }); } });
-  /** The first word on a card's tab: the company it is for. */
-  const tabOf = (g: Group) => [...g.sent, ...g.waiting, ...g.was][0]?.company.split(" ")[0] ?? (g.item.own ? "My own" : "Editor");
+  /** What the shelf writes on a card's tab by itself: the company it is for. */
+  const autoTab = (g: Group) => [...g.sent, ...g.waiting, ...g.was][0]?.company.split(" ")[0] ?? (g.item.own ? "My own" : "Editor");
+  /** The person's own word, if they gave one. Files that say the same share a card, and its label. */
+  const labelOf = (g: Group) => g.items.find((i) => i.label)?.label ?? "";
+  const label = (g: Group) => () => setLabelling({ names: g.items.map((i) => i.name), label: labelOf(g), auto: autoTab(g) });
 
   /** Put a card in the archive or back on the shelf: every file that says the same. */
   const archive = async (g: Group<Application>, on: boolean) => {
@@ -107,10 +112,10 @@ export default function Shelf() {
   };
 
   const card = (g: Group<Application>, i: number) => (
-    <Sheet key={g.item.name} tab={tabOf(g)} color={TONES[i % TONES.length]} title={`${g.item.name}.pdf`} onClick={() => openCard(g)}
+    <Sheet key={g.item.name} tab={labelOf(g) || autoTab(g)} onTab={isPhone ? undefined : label(g)} color={TONES[i % TONES.length]} title={`${g.item.name}.pdf`} onClick={() => openCard(g)}
       sub={<>{lookLine(g)}<UsedFor g={g} /></>}
       extra={<Views pdf={g.item.pdf} onCode={codeOf(g)} more={{ label: g.archived ? "Move back" : "Move to archive", run: () => archive(g, !g.archived) }} title={`${g.item.name}.pdf`} busy={deleting === g} onDelete={() => setDoomed(g)}
-        onRename={isPhone ? undefined : () => setNaming(g.item.name)} onCopy={isPhone || !g.item.tex ? undefined : () => setFresh({ from: g.item.name })} />} />
+        onRename={isPhone ? undefined : () => setNaming(g.item.name)} onLabel={isPhone ? undefined : label(g)} onCopy={isPhone || !g.item.tex ? undefined : () => setFresh({ from: g.item.name })} />} />
   );
 
   return (
@@ -130,10 +135,11 @@ export default function Shelf() {
           {shelf === "cv" && (main ? (
             <Sheet tab="Main resume" color="#1E5F74" title={`${personName}.pdf`} onClick={() => openCard(main)}
               sub={<>{lookLine(main)}<UsedFor g={main} /></>}
-              extra={<Views pdf={main.item.pdf} onCode={codeOf(main)} more={{ label: "Change template", run: () => setPick("change") }} title={`${personName}.pdf`} busy={deleting === main} onDelete={() => setDoomed(main)} onCopy={isPhone || !main.item.tex ? undefined : () => setFresh({ from: main.item.name })} />} />
+              extra={<Views pdf={main.item.pdf} onCode={codeOf(main)} more={{ label: "Change template", run: () => setPick("change") }} title={`${personName}.pdf`} busy={deleting === main} onDelete={() => setDoomed(main)} onCopy={isPhone || !main.item.tex ? undefined : () => setFresh({ from: main.item.name })} onFile={isPhone ? undefined : () => setMainFile(true)} />} />
           ) : (
             <div className="doc new" onClick={() => setPick("make")} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setPick("make")}><div className="sheet"><div style={{ textAlign: "center" }}><Icon name="plus" size="lg" /><div className="small" style={{ marginTop: 6 }}>Make main resume</div></div></div>
-              <div className="meta"><div className="t">{personName}.pdf</div><div className="s">Not made yet. The AI lays it out from your profile.</div></div></div>
+              <div className="meta"><div className="t">{personName}.pdf</div><div className="s">Not made yet. The AI lays it out from your profile.</div>
+              {!isPhone && <div className="shelf-acts"><button className="link-btn wide" onClick={(e) => { e.stopPropagation(); setMainFile(true); }}>Use my LaTeX file</button></div>}</div></div>
           ))}
           {shelf === "cv" && others.map(card)}
           {shelf === "cv" && !isPhone && (
@@ -169,6 +175,8 @@ export default function Shelf() {
         onTemplate={(t) => { setPick(""); layMain(t); }} />
       <NewResume open={!!fresh} from={fresh?.from} items={resumes?.items ?? []} onClose={() => setFresh(null)} onMade={(file) => { setFresh(null); go({ name: "editor", file }); }} />
       <RenameResume name={naming} onClose={() => setNaming(null)} onDone={(n) => { setNaming(null); notify({ type: "ok", title: "Renamed", desc: `It is ${n}.pdf now.` }); load(); }} />
+      <MainFile open={mainFile} has={!!main} onClose={() => setMainFile(false)} onDone={(file) => { setMainFile(false); go({ name: "editor", file }); }} />
+      <LabelResume of={labelling} onClose={() => setLabelling(null)} onDone={() => { setLabelling(null); load(); }} />
       <CoverDialog open={coverOpen} jobs={data.applications} onClose={() => setCoverOpen(false)} onStart={(brief, job) => {
         setCoverOpen(false);
         const report = job && reportOf(job);
@@ -201,7 +209,7 @@ function Doomed({ g, busy, onKeep, onGo }: { g: Group<Application>; busy: boolea
 }
 
 /** What can be done with one resume: its PDF, the LaTeX code it is compiled from, Delete, and `more`: its look, or the archive. */
-function Views({ pdf, onCode, more, title, onDelete, busy, onRename, onCopy }: { onRename?: () => void; onCopy?: () => void; pdf: string | null; onCode?: () => void; more: { label: string; run: () => void }; title: string; onDelete: () => void; busy?: boolean }) {
+function Views({ pdf, onCode, more, title, onDelete, busy, onRename, onLabel, onCopy, onFile }: { onRename?: () => void; onLabel?: () => void; onCopy?: () => void; onFile?: () => void; pdf: string | null; onCode?: () => void; more: { label: string; run: () => void }; title: string; onDelete: () => void; busy?: boolean }) {
   const act = (f: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); f(); };
   return (
     <div className="shelf-acts">
@@ -209,16 +217,18 @@ function Views({ pdf, onCode, more, title, onDelete, busy, onRename, onCopy }: {
       {onCode && <button className="link-btn" onClick={act(onCode)}>LaTeX code</button>}
       <button className="link-btn shelf-del" title={`Move to the ${trashName}`} aria-label={`Delete ${title}`} disabled={busy} onClick={act(onDelete)}><Icon name="trash" size="sm" /></button>
       {onRename && <button className="link-btn" disabled={busy} onClick={act(onRename)}>Rename</button>}
+      {onLabel && <button className="link-btn" disabled={busy} onClick={act(onLabel)}>Label</button>}
       {onCopy && <button className="link-btn" disabled={busy} onClick={act(onCopy)}>Duplicate</button>}
       <button className="link-btn wide" disabled={busy} onClick={act(more.run)}>{more.label}</button>
+      {onFile && <button className="link-btn wide" disabled={busy} onClick={act(onFile)}>Use my LaTeX file</button>}
     </div>
   );
 }
 
-function Sheet({ tab, color, title, sub, onClick, extra }: { tab: string; color: string; title: string; sub: React.ReactNode; onClick: () => void; extra?: React.ReactNode }) {
+function Sheet({ tab, onTab, color, title, sub, onClick, extra }: { tab: string; onTab?: () => void; color: string; title: string; sub: React.ReactNode; onClick: () => void; extra?: React.ReactNode }) {
   return (
     <div className="doc" onClick={onClick} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && onClick()} title={title}>
-      <div className="sheet"><span className="tabl" style={{ background: color }}>{tab}</span><div className="nm" /><div className="ln" style={{ width: "70%", margin: "0 auto 8px" }} /><div className="hd" /><div className="ln" /><div className="ln" style={{ width: "80%" }} /><div className="hd" /><div className="ln" /><div className="ln" style={{ width: "60%" }} /></div>
+      <div className="sheet">{onTab ? <button type="button" className="tabl" style={{ background: color }} title="Change this label" onClick={(e) => { e.stopPropagation(); onTab(); }}>{tab}</button> : <span className="tabl" style={{ background: color }}>{tab}</span>}<div className="nm" /><div className="ln" style={{ width: "70%", margin: "0 auto 8px" }} /><div className="hd" /><div className="ln" /><div className="ln" style={{ width: "80%" }} /><div className="hd" /><div className="ln" /><div className="ln" style={{ width: "60%" }} /></div>
       <div className="meta"><div className="t">{title}</div>{sub}{extra}</div>
     </div>
   );

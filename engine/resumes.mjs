@@ -6,6 +6,7 @@
 //  use         a job takes a resume that is there already
 //  copy        a job gets its own copy of one, to change without touching the first
 //  archive     put resumes out of the way, or take them back. Their files stay where they are
+//  label       the word on a resume's card, in place of the one the shelf picks
 //  noteStatus  after a status change: which resume the application went out with
 //  settle      after a resume was made: write down its template and its job
 //  afterCheck  a job that was checked again has a new report number: its notes go along
@@ -15,7 +16,8 @@
 //  { version: 1, template: "one-page",
 //    made: { "<resume>": { template, type, at } },
 //    jobs: { "<report>": { resume: "<resume>", sent: { resume: "<resume>", at } } },
-//    archived: { "<resume>": { at } } }
+//    archived: { "<resume>": { at } },
+//    labels: { "<resume>": "Research" } }
 // Reports are plain numbers as text ("1", never "001"). A resume is named by its file:
 // output/<resume>.pdf, output/latex/<resume>.tex. The screens decide which resume a job
 // uses by the same rules (src/resumes.ts). An application whose resume is gone has a name in
@@ -51,7 +53,8 @@ function load() {
   for (const [k, v] of Object.entries(maps(s.jobs))) if (/^\d+$/.test(k)) jobs[plain(k)] = v;
   return {
     error, broken: text !== null && !isMap(raw),
-    store: { ...s, version: 1, template: typeof s.template === "string" ? s.template : DEFAULT, made: maps(s.made), jobs, archived: maps(s.archived) },
+    store: { ...s, version: 1, template: typeof s.template === "string" ? s.template : DEFAULT, made: maps(s.made), jobs, archived: maps(s.archived),
+      labels: Object.fromEntries(Object.entries(isMap(s.labels) ? s.labels : {}).filter(([, x]) => typeof x === "string" && x)) },
   };
 }
 
@@ -235,6 +238,7 @@ async function items(store) {
       notFor: alike.some((r) => reports.has(r)) ? alike.filter((r) => !reports.has(r)) : [],
       archived: Object.hasOwn(store.archived, name) && !isMain(name),
       ...(made?.own ? { own: true } : {}),
+      ...(Object.hasOwn(store.labels, name) ? { label: store.labels[name] } : {}),
     };
   }).sort((a, b) => b.mtime - a.mtime);
 }
@@ -379,12 +383,16 @@ export function noteOwn(name, template) {
   change((s) => {
     s.made[name] = { template, type: "LaTeX", at: Date.now(), own: true };
     delete s.archived[name];
+    delete s.labels[name];
     for (const job of Object.values(s.jobs)) {
       if (job.sent?.resume === name) job.sent = { ...job.sent, resume: `${name} ${GONE}` };
       if (job.resume === name) delete job.resume;
     }
   });
 }
+
+/** The main resume is a LaTeX file of the person's own. Its jobs stay with it. */
+export const noteOwnMain = (name) => change((s) => { s.made[name] = { template: null, type: "LaTeX", at: Date.now(), own: true }; });
 
 /** After its files got a new name: every job that uses it or was sent with it follows. */
 export async function moved(from, to) {
@@ -411,6 +419,7 @@ export async function moved(from, to) {
   change((s) => {
     if (s.made[from]) { s.made[to] = s.made[from]; delete s.made[from]; }
     if (s.archived[from]) { s.archived[to] = s.archived[from]; delete s.archived[from]; }
+    if (s.labels[from]) { s.labels[to] = s.labels[from]; delete s.labels[from]; }
     for (const r of byName) s.jobs[r] = { ...s.jobs[r], resume: to };
     for (const job of Object.values(s.jobs)) {
       if (job.resume === from) job.resume = to;
@@ -463,10 +472,24 @@ export async function archive({ resumes: given, archived }) {
   return { ok: true };
 }
 
-/** After files went to the Recycle Bin: a resume with none left is not in the archive any more. */
-export function forgetArchived(files) {
-  const gone = files.map((f) => path.basename(f, path.extname(f))).filter((n) => Object.hasOwn(load().store.archived, n) && !exists(n));
-  if (gone.length) change((s) => { for (const n of gone) delete s.archived[n]; });
+/** Write a word of the person's own on the cards of resumes. An empty one brings the shelf's own word back. */
+export async function label({ resumes: given, label: text }) {
+  const list = [...new Set(Array.isArray(given) ? given : [])];
+  if (!list.length) throw new Error("No resume was given.");
+  const there = new Set((await items(load().store)).map((i) => i.name));
+  if (!list.every((n) => there.has(n))) throw new Error("That resume isn't there any more.");
+  if (list.some(isMain)) throw new Error("The label of your main resume can't be changed.");
+  const word = String(text ?? "").replace(/\s+/g, " ").trim();
+  if ([...word].length > 24) throw new Error("Use 24 letters or fewer.");
+  change((s) => { for (const n of list) if (word) s.labels[n] = word; else delete s.labels[n]; });
+  return { ok: true };
+}
+
+/** After files went to the Recycle Bin: a resume with none left is not in the archive any more, and has no label. */
+export function forgetGone(files) {
+  const { archived: away, labels } = load().store;
+  const gone = files.map((f) => path.basename(f, path.extname(f))).filter((n) => (Object.hasOwn(away, n) || Object.hasOwn(labels, n)) && !exists(n));
+  if (gone.length) change((s) => { for (const n of gone) { delete s.archived[n]; delete s.labels[n]; } });
 }
 
 /* ===== What an application went out with ===== */

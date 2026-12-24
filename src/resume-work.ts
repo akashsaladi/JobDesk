@@ -20,9 +20,14 @@ export const readResumes = (person: string) => ask<Resumes>(person, { action: "r
 /** Put resumes in the archive, or take them back out. */
 export const archiveResumes = (person: string, resumes: string[], archived: boolean) => ask<{ ok: true }>(person, { action: "resume-archive", resumes, archived });
 
+/** Write a word on the cards of resumes. An empty one brings the shelf's own word back. */
+export const labelResumes = (person: string, resumes: string[], label: string) => ask<{ ok: true }>(person, { action: "resume-label", resumes, label });
+
 /* Resumes someone writes themselves. */
 export type StartFrom = "one-page" | "classic" | "blank" | "copy" | "code" | "file";
 export const createResume = (person: string, a: { name: string; start: string; from?: string; content?: string }) => ask<{ name: string }>(person, { action: "resume-new", ...a });
+/** The main resume becomes a LaTeX file someone has already. Compiles it, and says how that went. */
+export const mainFromFile = (person: string, content: string) => ask<TexResult & { name: string }>(person, { action: "resume-main-file", content });
 export const renameResume = (person: string, from: string, to: string) => ask<{ name: string }>(person, { action: "resume-rename", from, to });
 /** Keeps a picture with a resume. Returns the name \\includegraphics finds it by. */
 export async function addPicture(person: string, name: string, file: File) {

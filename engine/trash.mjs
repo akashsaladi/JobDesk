@@ -35,7 +35,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { forgetArchived, rememberSent } from "./resumes.mjs";
+import { forgetGone, rememberSent } from "./resumes.mjs";
 import { toTrash } from "./trash-unix.mjs";
 
 const dataRoot = () => process.env.CAREER_OPS_ROOT;
@@ -289,7 +289,7 @@ export async function trash(a = {}) {
   if (!ok.length) return { trashed, failed };
   if (a.sent) rememberSent(a.sent);
   const done = () => {
-    try { forgetArchived(trashed); } catch { /* the files are in the bin either way */ }
+    try { forgetGone(trashed); } catch { /* the files are in the bin either way */ }
     return { trashed, failed };
   };
 

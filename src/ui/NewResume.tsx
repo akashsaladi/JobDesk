@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../state";
 import { Icon } from "../icons";
-import { createResume, renameResume, type StartFrom } from "../resume-work";
+import { createResume, labelResumes, renameResume, mainFromFile, type StartFrom } from "../resume-work";
 import type { Resume } from "../resumes";
 import { Dialog } from "./bits";
 import { plainError } from "./notify";
@@ -83,6 +83,74 @@ function Form({ onClose, items, from, onMade }: { onClose: () => void; items: Re
 export function RenameResume({ name, onClose, onDone }: { name: string | null; onClose: () => void; onDone: (name: string) => void }) {
   return <Dialog open={!!name} onClose={onClose} label="Rename resume">{name && <Rename name={name} onClose={onClose} onDone={onDone} />}</Dialog>;
 }
+/** The main resume from a LaTeX file someone has already, exactly as it looks. */
+export function MainFile({ open, has, onClose, onDone }: { open: boolean; /** There is a main resume now. */ has: boolean; onClose: () => void; onDone: (name: string) => void }) {
+  return <Dialog open={open} onClose={onClose} label="Use your own LaTeX file">{open && <MainForm {...{ has, onClose, onDone }} />}</Dialog>;
+}
+function MainForm({ has, onClose, onDone }: { has: boolean; onClose: () => void; onDone: (name: string) => void }) {
+  const { person } = useApp();
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const read = async (f?: File) => {
+    if (!f) return;
+    setErr(""); setFile(null);
+    if (f.size > 2_000_000) { setErr("That file is too big to be a resume."); return; }
+    const text = await f.text();
+    if (!text.includes("\\begin{document}")) { setErr("This isn't a whole LaTeX file: it has no \\begin{document}. Choose the main .tex file."); return; }
+    setFile({ name: f.name, text });
+  };
+  const go = async () => {
+    if (!file) { picker.current?.click(); return; }
+    setBusy(true); setErr("");
+    try { onDone((await mainFromFile(person, file.text)).name); } catch (e) { setErr(plainError(e) ?? "It could not be used."); setBusy(false); }
+  };
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (!busy) go(); }}>
+      <h3>Use your own LaTeX file</h3>
+      <p className="small" style={{ marginTop: 0 }}>It becomes your main resume, exactly as it looks. You can change it in the LaTeX editor.{has ? " The one you have now stays under History there." : ""}</p>
+      <input ref={picker} type="file" accept=".tex,text/x-tex,text/plain" hidden onChange={(e) => { read(e.target.files?.[0]); e.target.value = ""; }} />
+      <div className="row" style={{ gap: 10 }}><button type="button" className="btn" disabled={busy} onClick={() => picker.current?.click()}><Icon name="folder" size="sm" />Choose a file</button><span className="small" style={{ overflowWrap: "anywhere" }}>{file?.name ?? "Nothing chosen yet."}</span></div>
+      <p className="small">Resumes made for a job are written from My profile, so add the same facts there too. <b>Import from a file</b> in My profile reads this file as well.</p>
+      {err && <p className="small nr-err" role="alert">{err}</p>}
+      <div className="actions"><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" className="btn primary" disabled={busy || !file}>{busy ? "Making the PDF…" : "Use this file"}</button></div>
+    </form>
+  );
+}
+
+/** The word on a card's tab. `auto` is what the shelf writes there by itself. */
+export type Labelled = { names: string[]; label: string; auto: string };
+export function LabelResume({ of, onClose, onDone }: { of: Labelled | null; onClose: () => void; onDone: () => void }) {
+  return <Dialog open={!!of} onClose={onClose} label="Label on the card">{of && <Label of={of} onClose={onClose} onDone={onDone} />}</Dialog>;
+}
+function Label({ of, onClose, onDone }: { of: Labelled; onClose: () => void; onDone: () => void }) {
+  const { person } = useApp();
+  const [text, setText] = useState(of.label || of.auto);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => { const t = setTimeout(() => box.current?.select(), 60); return () => clearTimeout(t); }, []);
+  const save = async (word: string) => {
+    const to = word.trim() === of.auto ? "" : word.trim();
+    if (to === of.label) { onClose(); return; }
+    setBusy(true);
+    try { await labelResumes(person, of.names, to); onDone(); } catch (e) { setErr(plainError(e) ?? "The label could not be saved."); setBusy(false); }
+  };
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (!busy) save(text); }}>
+      <h3>Label on the card</h3>
+      <p className="small" style={{ marginTop: 0 }}>Only you see it, here on the shelf. The file keeps its name.</p>
+      <input ref={box} className="input" aria-label="Label" placeholder="For example: Research" value={text} maxLength={24} onChange={(e) => { setText(e.target.value); setErr(""); }} />
+      {err && <p className="small nr-err" role="alert">{err}</p>}
+      <div className="actions">
+        {of.label && <button type="button" className="btn ghost" style={{ marginRight: "auto" }} disabled={busy} onClick={() => save("")}>Back to "{of.auto}"</button>}
+        <button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" className="btn primary" disabled={busy}>Save</button>
+      </div>
+    </form>
+  );
+}
+
 function Rename({ name, onClose, onDone }: { name: string; onClose: () => void; onDone: (name: string) => void }) {
   const { person } = useApp();
   const [to, setTo] = useState(name);
