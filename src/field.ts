@@ -52,8 +52,11 @@ function fieldWords(phrases: string[]) {
 /** Search words that also find internships whose title doesn't name the job: "AI Intern", "Software Intern". */
 export function internWords(roles: string[]) {
   const { sure, wide } = fieldWords(roles);
-  return [...sure, ...wide].map((w) => `${w.length < 4 ? w.toUpperCase() : w.replace(/\b\p{L}/gu, (c) => c.toUpperCase())} + Intern`);
+  return [...sure, ...wide].map((w) => `${w.length < 4 && w !== "web" ? w.toUpperCase() : w.replace(/\b\p{L}/gu, (c) => c.toUpperCase())} + Intern`);
 }
+
+/** Everything a search looks for in titles, for these jobs and kinds of work. */
+export const soughtWords = (roles: string[], types: string[]) => [...wordsFor(roles), ...(types.includes("internship") ? internWords(roles) : [])];
 
 export type Wants = { roles: string[]; titleWords: string[]; jobTypes: string[] };
 export type Fits = (title: string) => "yes" | "field" | "level";

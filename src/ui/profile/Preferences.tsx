@@ -7,6 +7,8 @@ import { notify, fail, plainError } from "../notify";
 import { Skeleton } from "../bits";
 import { RolePicker } from "../RolePicker";
 import { wordsAfter } from "../../roles";
+import { soughtWords } from "../../field";
+import { setWants } from "../../my-field";
 import { readPrefs, savePrefs, type Prefs } from "./api";
 
 const WORKPLACE: [string, string][] = [["remote", "Remote"], ["hybrid", "Hybrid"], ["onsite", "On-site"]];
@@ -70,7 +72,9 @@ export function Preferences({ person }: { person: string }) {
     flexibility: [rules.max(200)],
   });
   // What to look for in job titles follows the jobs. Words the person added themselves stay.
-  const setRoles = (roles: string[]) => setF((x) => (x ? { ...x, roles: listText(roles), titleWords: listText(wordsAfter(toList(x.titleWords), toList(x.roles), roles)) } : x));
+  const follow = (roles: string[], kinds: string[]) => setF((x) => (x ? { ...x, roles: listText(roles), titleWords: listText(wordsAfter(toList(x.titleWords), soughtWords(toList(x.roles), types), soughtWords(roles, kinds))) } : x));
+  const setRoles = (roles: string[]) => follow(roles, types);
+  const setKinds = (kinds: string[]) => { follow(toList(v.roles), kinds); setTypes(kinds); };
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setF((x) => (x ? { ...x, [k]: e.target.value } : x));
   const amount = (s: string) => { const n = num(s); return n == null || !Number.isFinite(n) ? null : lakhs ? n * 1e5 : n; };
   const said = (s: string) => {
@@ -104,7 +108,7 @@ export function Preferences({ person }: { person: string }) {
     setBusy(true); setErr("");
     try {
       const r = await savePrefs(person, changes as Partial<Prefs>);
-      load(r.prefs);
+      load(r.prefs); setWants(person, r.prefs);
       notify({ type: "ok", title: "Saved your job preferences", desc: r.written.length ? `Changed ${r.written.join(" and ")}. A backup of the old files was kept.` : "Nothing needed changing.", dur: 6000 });
     } catch (e) { setErr(plainError(e) ?? "Could not save."); }
     finally { setBusy(false); }
@@ -141,13 +145,13 @@ export function Preferences({ person }: { person: string }) {
         <Field label="Jobs you want" required error={form.error("roles")} hint="Searches look for these, and fit checks compare every job with them. Change them any time.">
           <RolePicker value={toList(f.roles)} onChange={setRoles} /></Field>
         <Field label="Words to look for in job titles" error={form.error("titleWords")}
-          hint={<>These follow the jobs above. A search only keeps a job whose title has one of them, and you can add your own. <button type="button" className="link-btn" onClick={() => setF({ ...f, titleWords: listText(wordsAfter([], [], toList(f.roles))) })}>Start again from my jobs</button></>}>
+          hint={<>These follow the jobs above. A search only keeps a job whose title has one of them, and you can add your own. <button type="button" className="link-btn" onClick={() => setF({ ...f, titleWords: listText(soughtWords(toList(f.roles), types)) })}>Start again from my jobs</button></>}>
           <input className="input" value={f.titleWords} onChange={set("titleWords")} {...form.bind("titleWords")} /></Field>
 
         <div className="pf-cols">
           <div>
             <span className="fld-label">Type of work</span>
-            <div className="pf-checks">{TYPES.map(([k, l]) => <label key={k}><input type="checkbox" checked={types.includes(k)} onChange={() => toggle(types, setTypes, k)} />{l}</label>)}</div>
+            <div className="pf-checks">{TYPES.map(([k, l]) => <label key={k}><input type="checkbox" checked={types.includes(k)} onChange={() => toggle(types, setKinds, k)} />{l}</label>)}</div>
             <span className="fld-hint">Tick none to see every kind.</span>
           </div>
           <div>

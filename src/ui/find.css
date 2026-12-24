@@ -9,3 +9,4 @@
 .co-list { max-height: 320px; overflow-y: auto; }
 .btn.danger-soft { background: var(--bad-soft); color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
 .toggle:disabled { opacity: .5; cursor: default; }
+.find-kinds { gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }

@@ -5,14 +5,22 @@
 //     Ashby and Workday board, filtered by the person's search words. The person
 //     picks which results to keep.
 import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { Icon } from "../icons";
-import { useApp, colorsFor, store } from "../state";
-import { setMap } from "../find";
+import { useApp, colorsFor, store, type InboxJob } from "../state";
+import { setBoard, setMap } from "../find";
+import { soughtWords } from "../field";
+import { fitsOf, setWants, suits, useWants } from "../my-field";
+import { isPhone } from "../os";
+import { wordsAfter } from "../roles";
+import { readPrefs, savePrefs } from "./profile/api";
 import { call, run } from "../engine";
 import { notify, fail } from "./notify";
 import { companyMark } from "./bits";
 import { SearchWordsDialog } from "./SearchWordsDialog";
 import "./find.css";
+import "./role-picker.css";
 import { followList, scanFollowed, searchWords, type FollowList, type ScanResult, type SearchWords } from "../find";
 
 type Offer = { url: string; company: string; title: string; location: string; postedAt: string; ats: string; source: string };
@@ -72,14 +80,27 @@ const scheduleKey = (root: string, person: string) => `scanSchedule.${root}.${pe
 const disabledSchedule = { hours: 0, next: 0 };
 const retried = new Set<string>();
 
-function announce(result: ScanResult, person: string) {
-  if (result.added) notify({ type: "ok", title: `${person} · ${num(result.added)} new jobs`,
-    desc: "Open Find jobs to review your inbox.", dur: 8000 });
+/** Shows it in Job Desk, and as the computer's own notification when Job Desk isn't in front. */
+function announce(title: string, desc: string, open: () => void) {
+  notify({ type: "ok", title, desc, dur: 8000, actions: [{ label: "See them", primary: true, run: open }] });
+  if (!isPhone && !document.hasFocus()) invoke("notice_show", { title, body: desc }).catch((e) => console.info("No notification:", e));
 }
+
+/** The jobs a scan added that are in the person's field and at their level. */
+async function newOnes(result: ScanResult, person: string) {
+  const fits = await fitsOf(person);
+  const added = store.get<{ inbox: InboxJob[] }>(`data.${person}`, { inbox: [] }).inbox.filter((j) => !j.done && result.addedUrls.includes(j.url));
+  return added.filter((j) => suits(j, fits) === "yes");
+}
+const saysNew = (jobs: InboxJob[]) => jobs.length === 1
+  ? { title: `New job for you: ${jobs[0].role}`, desc: `${jobs[0].company}${jobs[0].location ? `, ${jobs[0].location}` : ""}` }
+  : { title: `${num(jobs.length)} new jobs for you`, desc: few(jobs.map((j) => `${j.role} at ${j.company}`), 2) };
 
 // A due scan runs once when the profile next becomes active, including after sleep.
 export function ScheduledScans() {
-  const { root, person, personName, refresh } = useApp();
+  const { root, person, personName, refresh, go } = useApp();
+  // A click on the computer's notification brings Job Desk to the front, at the new jobs.
+  useEffect(() => { const off = listen("notice", () => go({ name: "find" })); return () => { off.then((f) => f()).catch(() => {}); }; }, [go]);
   useEffect(() => {
     if (!root || !person) return;
     const key = scheduleKey(root, person);
@@ -100,8 +121,11 @@ export function ScheduledScans() {
         const result = await scanBySchedule(person);
         if (result.stopped) return;
         if (result.found) retried.delete(key);
-        if (active && result.added) await refresh();
-        announce(result, personName);
+        if (active && result.added) {
+          await refresh();
+          const jobs = await newOnes(result, person);
+          if (jobs.length) { const s = saysNew(jobs); announce(s.title, s.desc, () => go({ name: "find" })); }
+        }
         if (!result.found && result.failed.length) { soon(); fail(`${personName} · Scheduled scan`, followSummary(result)); }
       } catch (error) {
         soon();
@@ -113,12 +137,14 @@ export function ScheduledScans() {
     check();
     const timer = window.setInterval(check, 60000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [root, person, personName, refresh]);
+  }, [root, person, personName, refresh, go]);
   return null;
 }
 
 export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: string, label: string) => void; onManage?: () => void; listStamp?: number }) {
-  const { root, person, personName, data, refresh } = useApp();
+  const { root, person, data, refresh, go } = useApp();
+  const wants = useWants(person);
+  const [savingKind, setSavingKind] = useState(false);
   const key = scheduleKey(root, person);
   const [hours, setHours] = useState(() => store.get(key, disabledSchedule).hours);
   const [savingMap, setSavingMap] = useState(false);
@@ -155,7 +181,10 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
       const r = await h.done;
       if (r?.stopped) { setSt({ mode: "idle" }); notify({ type: "info", title: "Scan stopped", desc: "Jobs found before you stopped it were not added." }); return; }
       await refresh();
-      announce(r, personName);
+      if (r.added) {
+        const jobs = await newOnes(r, person);
+        if (jobs.length) { const s = saysNew(jobs); announce(s.title, s.desc, () => go({ name: "find" })); }
+      }
       setSt((s) => s.mode === "follow" ? { ...s, running: false, cancel: undefined, result: r } : s);
     } catch (e) {
       setSt((s) => s.mode === "follow" ? { ...s, running: false, cancel: undefined, error: e instanceof Error ? e.message : String(e) } : s);
@@ -195,6 +224,23 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
   };
   const close = () => setSt({ mode: "idle" });
 
+  // Internships and jobs, the same choice as in Job preferences. Searches also look for the
+  // field's own internships ("AI Intern") while internships are on.
+  const kinds = wants?.jobTypes ?? [];
+  const setKind = async (kind: string) => {
+    setSavingKind(true);
+    try {
+      const p = await readPrefs(person);
+      const types = p.jobTypes.includes(kind) ? p.jobTypes.filter((x) => x !== kind) : [...p.jobTypes, kind];
+      const titleWords = wordsAfter(p.titleWords, soughtWords(p.roles, p.jobTypes), soughtWords(p.roles, types));
+      const r = await savePrefs(person, { jobTypes: types, ...(titleWords.length ? { titleWords } : {}) });
+      setWants(person, r.prefs);
+      await loadWords();
+    } catch (e) { fail("Could not change what to look for", e); }
+    finally { setSavingKind(false); }
+  };
+  const internshala = follow?.india?.internshala;
+
   return (
     <div className="card fade-in find-scan" style={{ marginBottom: 16 }}>
       {st.mode === "idle" && <>
@@ -203,6 +249,14 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
           <div className="row small" style={{ gap: 8 }} title="Only for the next scan. To filter the jobs already in your inbox, use the filters above the list.">Scan for jobs posted in the
             <div className="seg" role="radiogroup" aria-label="Scan for jobs posted in the">{SINCE.map((x) => <button key={x.d} className={since === x.d ? "on" : ""} onClick={() => setSince(x.d)}>{x.label}</button>)}</div>
           </div>
+        </div>
+        <div className="row find-kinds" role="group" aria-label="Looking for">
+          <span className="small">Looking for</span>
+          {([["internship", "Internships"], ["full_time", "Full-time jobs"]] as const).map(([k, label]) => (
+            <button key={k} className={`role${kinds.includes(k) ? " on" : ""}`} aria-pressed={kinds.includes(k)} disabled={!wants || savingKind} onClick={() => setKind(k)}>{kinds.includes(k) && <Icon name="check" size="sm" />}{label}</button>
+          ))}
+          <span className="small">{!kinds.length ? "Pick one or both. With none, every kind of work is shown." : null}
+            {kinds.includes("internship") && internshala && !internshala.on && <button className="link-btn" onClick={() => setBoard(person, "internshala", true).then(setFollow, (e) => fail("Could not add Internshala", e))}>Also look on Internshala</button>}</span>
         </div>
         <div className="find-ways">
           <div className="find-way">
@@ -247,18 +301,20 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
               }} />
             Include the hiring map
           </label>
-          <label className="pc-only">Scan automatically <select className="input" style={{ width: "auto" }} value={hours} onChange={e => {
+          <label className="pc-only">Look for new jobs and tell me <select className="input" style={{ width: "auto" }} value={hours} onChange={e => {
             const interval = Number(e.target.value);
             store.set(key, { hours: interval, next: Date.now() + interval * 3600000 });
             setHours(interval);
+            // The first one shows that the computer lets Job Desk send them.
+            if (interval && !hours) invoke("notice_show", { title: "Job Desk will tell you here", body: "When it finds new jobs in your field, a notification like this comes up." }).catch((x) => fail("This computer didn't show a notification", x));
           }}>
             <option value={0}>Off</option>
-            <option value={1}>Hourly</option>
+            <option value={1}>Every hour</option>
             <option value={6}>Every 6 hours</option>
             <option value={24}>Daily</option>
           </select></label>
         </div>
-        <p className="small">The map sends search filters and dates to career-ops.org. Your CV stays local.<span className="pc-only"> Scheduled scans check the past week for the active profile while Job Desk is open. Missed scans run on return.</span></p>
+        <p className="small">The map sends search filters and dates to career-ops.org. Your CV stays local.<span className="pc-only"> Job Desk looks by itself while it is open, also when it is minimised, and only tells you about jobs in your field. A look it missed is made up for when you open it again.</span></p>
       </>}
 
       {st.mode === "follow" && <>

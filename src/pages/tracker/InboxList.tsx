@@ -13,6 +13,8 @@ import { companyMark } from "../../ui/bits";
 import { trackerNow, type Fit, type FitResult } from "../../tracker";
 import { useShortlist, toggleShort, addShort, dropShort, useQueue, startQueue, stopQueue, clearQueue } from "../../queue";
 import { isHaveloc, openHaveloc } from "../../haveloc";
+import { isIntern } from "../../field";
+import { suits, useFits } from "../../my-field";
 import "./tracker.css";
 
 const fitCache = new Map<string, { sig: string; r: FitResult }>();
@@ -55,6 +57,7 @@ const shortDay = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", mo
 type Source = "all" | "haveloc" | "other";
 type Sort = "fit" | "new" | "closing";
 type Posted = 0 | 7 | 30;
+type Kind = "all" | "intern" | "job";
 /** Days since a job was posted, from its "posted" date (YYYY-MM-DD), or null. */
 const ageDays = (j: InboxJob, now: number) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(j.postedAt ?? "");
@@ -94,6 +97,17 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
   const setSource = (s: Source) => { setSourceState(s); store.set("inboxSource", s); };
   const [posted, setPostedState] = useState<Posted>(() => store.get("inboxPosted", 0));
   const setPosted = (p: Posted) => { setPostedState(p); store.set("inboxPosted", p); };
+  const [kind, setKindState] = useState<Kind>(() => store.get("inboxKind", "all"));
+  const setKind = (k: Kind) => { setKindState(k); store.set("inboxKind", k); };
+  // Jobs in another field or above their level are left out, and counted, until asked for.
+  const fits = useFits(person);
+  const [everything, setEverything] = useState(false);
+  const away = useMemo(() => {
+    const n = { field: 0, level: 0 };
+    for (const j of jobs) { const s = suits(j, fits); if (s !== "yes") n[s]++; }
+    return n;
+  }, [jobs, fits]);
+  const hasBoth = useMemo(() => jobs.some((j) => isIntern(j.role)) && jobs.some((j) => !isIntern(j.role)), [jobs]);
   const hasHaveloc = useMemo(() => jobs.some((j) => isHaveloc(j.url)), [jobs]);
   const now = Date.now();
   const shortlist = useShortlist(person);
@@ -117,6 +131,8 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
     const rows = jobs.filter((j) => {
       if (src !== "all" && (src === "haveloc") !== isHaveloc(j.url)) return false;
       if (posted) { const d = ageDays(j, now); if (d == null || d > posted) return false; }
+      if (hasBoth && kind !== "all" && (kind === "intern") !== isIntern(j.role)) return false;
+      if (!everything && suits(j, fits) !== "yes") return false;
       return true;
     });
     const order = (a: InboxJob, b: InboxJob) => {
@@ -137,7 +153,7 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
     // The chosen sort applies to both groups; "Closing soon" shows the latest-closed first.
     const closed = rows.filter((j) => isClosed(j, now)).sort(sort === "closing" ? (a, b) => closesAt(b)!.getTime() - closesAt(a)!.getTime() : order);
     return [...open, ...closed];
-  }, [jobs, sort, fit, source, hasHaveloc, posted]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [jobs, sort, fit, source, hasHaveloc, posted, kind, hasBoth, fits, everything]); // eslint-disable-line react-hooks/exhaustive-deps
   const closedFrom = list.findIndex((j) => isClosed(j, now));
 
   const openUrls = useMemo(() => new Set(open.map((j) => j.url)), [open]);
@@ -193,6 +209,12 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
               <button role="radio" aria-checked={source === "other"} className={source === "other" ? "on" : ""} onClick={() => setSource("other")} title="Jobs from job boards, company pages and links you added">Other</button>
             </div>
           )}
+          {hasBoth && (
+            <div className="seg" role="radiogroup" aria-label="Kind of work">
+              {([["all", "All"], ["intern", "Internships"], ["job", "Jobs"]] as const).map(([k, l]) =>
+                <button key={k} role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>{l}</button>)}
+            </div>
+          )}
           <div className="seg" role="radiogroup" aria-label="Posted">
             {([[0, "Any time"], [7, "Past week"], [30, "Past month"]] as const).map(([d, l]) =>
               <button key={d} role="radio" aria-checked={posted === d} className={posted === d ? "on" : ""} onClick={() => setPosted(d)}>{l}</button>)}
@@ -209,6 +231,12 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
         </div>
       </div>
 
+      {away.field + away.level > 0 && (
+        <p className="small tk-away">{everything ? "Showing every job, also those outside your field or above your level."
+          : `Left out: ${[away.field && `${away.field} outside your field`, away.level && `${away.level} that ask${away.level === 1 ? "s" : ""} for more experience`].filter(Boolean).join(" and ")}.`}{" "}
+          <button className="link-btn" onClick={() => setEverything(!everything)}>{everything ? "Only my field" : "Show them"}</button>{" · "}
+          <button className="link-btn" onClick={() => go({ name: "me", tab: "prefs" })}>Change my jobs</button></p>
+      )}
       {allClosed && (
         <div className="small" style={{ margin: "0 0 10px" }}>
           All of these have passed their apply-by date. You can still click Check fit on any of them: it moves the job into My jobs, where you can tailor a resume and the rest.
@@ -253,7 +281,7 @@ export function InboxList({ jobs, onCheck, onSkip }: { jobs: InboxJob[]; onCheck
       )}
 
       <div className="list">
-        {list.length === 0 && <div className="item"><span className="small">No jobs match these filters. <button className="btn ghost" onClick={() => { setSource("all"); setPosted(0); }}>Show all jobs</button></span></div>}
+        {list.length === 0 && <div className="item"><span className="small">{!everything && away.field + away.level === jobs.length ? "Nothing here is in your field yet." : "No jobs match these filters."} <button className="btn ghost" onClick={() => { setSource("all"); setPosted(0); setKind("all"); setEverything(true); }}>Show all jobs</button></span></div>}
         {list.slice(0, 300).map((j, i) => {
           const closes = closesAt(j);
           const closed = !!closes && closes.getTime() < now;

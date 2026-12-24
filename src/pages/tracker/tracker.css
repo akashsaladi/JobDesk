@@ -32,3 +32,4 @@
 .tk-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 200px; padding: 5px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--hair), var(--shadow-lg); display: grid; animation: pop .14s ease-out; }
 .tk-menu-list button { all: unset; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: var(--t-small, 13px); white-space: nowrap; }
 .tk-menu-list button:hover, .tk-menu-list button:focus-visible { background: var(--brand-soft); color: var(--brand); }
+.tk-away { margin: 0 0 10px; }
