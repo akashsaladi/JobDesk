@@ -186,8 +186,9 @@ export function PdfView({ src, stamp, mark, onPick, selectable }: {
       pending.current = null;
       let top = el.scrollTop * ratio, left = el.scrollLeft * ratio;
       const old = pagesBox.current.querySelector<HTMLElement>(".pdfv-pages:not(.pdfv-old)");
-      // The same file made again, not a zoom or another file.
-      const fresh = !!old && shown.current?.src === src && shown.current.doc !== doc && Math.abs(ratio - 1) < 0.001;
+      // The same file made again, not only a zoom or another file. Its size may differ: the pane
+      // can get wider or narrower just as the new PDF arrives. Not in the middle of a pinch.
+      const fresh = !!old && shown.current?.src === src && shown.current.doc !== doc && !a;
       shown.current = { src, doc };
       const before = fresh && !matchMedia("(prefers-reduced-motion: reduce)").matches ? snap(el, old) : null;
       pagesBox.current.replaceChildren(frag);

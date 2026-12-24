@@ -801,6 +801,31 @@ const cases = {
     await p.until("the reveal", () => window.t.moved > 0);
     await p.until("the old pages gone", () => !document.querySelector(".pdfv-old, .pdfv-glass"));
   },
+  "editor: a new PDF is revealed also when the pane changes size as it arrives": async () => {
+    const p = await open(false, { resumes: true, start: "Resume shelf" });
+    await p.click("LaTeX code");
+    await p.until("the PDF", () => !!document.querySelector(".pdfv-page canvas"));
+    await sleep(500);
+    // The two meet within a few milliseconds, so it is tried at many moments.
+    const missed = await p.js(async () => {
+      const wait = (t) => new Promise((r) => setTimeout(r, t)), box = document.querySelector(".pdfv"), out = [];
+      let seen = 0, delay = 0, narrow = false;
+      new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (/pdfv-(glass|old)/.test(n.className ?? "")) seen++; }).observe(document.querySelector(".pdfv-scroll"), { childList: true, subtree: true });
+      const real = window.fetch;
+      window.fetch = async (...x) => { const r = await real(...x); if (String(x[0]).includes("pretend.pdf")) { box.style.width = (narrow = !narrow) ? "82%" : "100%"; await wait(delay); } return r; };
+      const compile = () => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith("Compile") && !b.disabled);
+      for (delay of [30, 40, 45, 50, 55, 65, 80, 95, 110, 125]) {
+        const before = seen;
+        for (let i = 0; i < 100 && !compile(); i++) await wait(30);
+        compile().click();
+        for (let i = 0; i < 60 && seen === before; i++) await wait(40);
+        if (seen === before) out.push(delay);
+        for (let i = 0; i < 60 && document.querySelector(".pdfv-old, .pdfv-glass"); i++) await wait(40);
+      }
+      return out;
+    });
+    assert.deepEqual(missed, [], "no reveal at these moments (ms)");
+  },
   "editor: an old version can be compared and named, and another compiler picked": async () => {
     const p = await open(false, { resumes: true, start: "Resume shelf" });
     await p.click("LaTeX code");
