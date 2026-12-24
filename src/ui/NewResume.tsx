@@ -5,7 +5,7 @@ import { Icon } from "../icons";
 import { createResume, labelResumes, renameResume, mainFromFile, type StartFrom } from "../resume-work";
 import type { Resume } from "../resumes";
 import { Dialog } from "./bits";
-import { plainError } from "./notify";
+import { notify, plainError } from "./notify";
 import "./new-resume.css";
 
 const STARTS: [StartFrom, string, string, string][] = [
@@ -104,7 +104,11 @@ function MainForm({ has, onClose, onDone }: { has: boolean; onClose: () => void;
   const go = async () => {
     if (!file) { picker.current?.click(); return; }
     setBusy(true); setErr("");
-    try { onDone((await mainFromFile(person, file.text)).name); } catch (e) { setErr(plainError(e) ?? "It could not be used."); setBusy(false); }
+    try {
+      const r = await mainFromFile(person, file.text);
+      if (r.filled) notify({ type: "ok", title: "Your profile has this resume now too", desc: "It was empty. Fit scores compare each job with it." });
+      onDone(r.name);
+    } catch (e) { setErr(plainError(e) ?? "It could not be used."); setBusy(false); }
   };
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (!busy) go(); }}>

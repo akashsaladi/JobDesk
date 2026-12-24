@@ -8,7 +8,7 @@ import { useApp, dataRootOf, type Application } from "../state";
 import { call, latexNow } from "../engine";
 import { onConnected } from "../phone";
 import { filesOf, labelsOf, listOf, lookOf, reportKey, reportNum, shelfOf, titleOf, type Group, type Resumes, type Template } from "../resumes";
-import { archiveResumes, makeMain, readResumes, useTemplates } from "../resume-work";
+import { archiveResumes, makeItMain, makeMain, readResumes, useTemplates } from "../resume-work";
 import { isPhone, joinPath, trashName } from "../os";
 import { Icon } from "../icons";
 import { Dialog, Skeleton } from "../ui/bits";
@@ -17,6 +17,7 @@ import { CoverDialog, writeCover, reportOf } from "../ui/CoverDialog";
 import { Companies, UsedFor } from "../ui/ResumeUse";
 import { TemplateDialog } from "../ui/TemplateDialog";
 import { LabelResume, MainFile, NewResume, RenameResume, type Labelled } from "../ui/NewResume";
+import { ProfileFrom } from "../ui/profile/ProfileFrom";
 import "./shelf-delete.css";
 
 type Doc = { id: string; filename: string; kind: string; date: string; reportId?: string; company?: string; role?: string; title?: string; mtimeMs: number };
@@ -39,7 +40,9 @@ export default function Shelf() {
   // A new resume of the person's own: from scratch, or as a copy of the one named here.
   const [fresh, setFresh] = useState<{ from?: string } | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
   const [mainFile, setMainFile] = useState(false);
+  const [profileFrom, setProfileFrom] = useState<string | null>(null);
   const [labelling, setLabelling] = useState<Labelled | null>(null);
   const templates = useTemplates(person)?.templates;
   const out = joinPath(dataRootOf(root, person), "output");
@@ -87,6 +90,19 @@ export default function Shelf() {
     refresh();
   };
 
+  /** This resume becomes the main one, and the one before stays on the shelf. */
+  const asMain = async (name: string) => {
+    setMoving(true);
+    try {
+      const r = await makeItMain(person, name);
+      const tex = resumes?.items.find((i) => i.name === name)?.tex;
+      notify({ type: "ok", title: "Your main resume changed", dur: 14000,
+        desc: `Jobs without a resume of their own use it now.${r.old ? " The one before is on the shelf as Old main." : ""}${tex ? " Scores still go by My profile." : ""}`,
+        actions: [...(tex ? [{ label: "Update my profile too", primary: true, run: () => setProfileFrom(name) }] : []), ...(r.old ? [{ label: "Undo", run: () => asMain(r.old!) }] : [])] });
+    } catch (e) { fail("Could not change your main resume", e); }
+    finally { setMoving(false); load(); refresh(); }
+  };
+
   // Send a resume's files to the Recycle Bin or Trash, then reread the shelf.
   const remove = async (g: Group<Application>) => {
     const title = `${g.item.name}.pdf`;
@@ -114,7 +130,7 @@ export default function Shelf() {
   const card = (g: Group<Application>, i: number) => (
     <Sheet key={g.item.name} tab={labelOf(g) || autoTab(g)} onTab={isPhone ? undefined : label(g)} color={TONES[i % TONES.length]} title={`${g.item.name}.pdf`} onClick={() => openCard(g)}
       sub={<>{lookLine(g)}<UsedFor g={g} /></>}
-      extra={<Views pdf={g.item.pdf} onCode={codeOf(g)} more={{ label: g.archived ? "Move back" : "Move to archive", run: () => archive(g, !g.archived) }} title={`${g.item.name}.pdf`} busy={deleting === g} onDelete={() => setDoomed(g)}
+      extra={<Views pdf={g.item.pdf} onCode={codeOf(g)} more={{ label: g.archived ? "Move back" : "Move to archive", run: () => archive(g, !g.archived) }} title={`${g.item.name}.pdf`} busy={deleting === g || moving} onDelete={() => setDoomed(g)} onMain={isPhone ? undefined : () => asMain(g.item.name)}
         onRename={isPhone ? undefined : () => setNaming(g.item.name)} onLabel={isPhone ? undefined : label(g)} onCopy={isPhone || !g.item.tex ? undefined : () => setFresh({ from: g.item.name })} />} />
   );
 
@@ -176,6 +192,7 @@ export default function Shelf() {
       <NewResume open={!!fresh} from={fresh?.from} items={resumes?.items ?? []} onClose={() => setFresh(null)} onMade={(file) => { setFresh(null); go({ name: "editor", file }); }} />
       <RenameResume name={naming} onClose={() => setNaming(null)} onDone={(n) => { setNaming(null); notify({ type: "ok", title: "Renamed", desc: `It is ${n}.pdf now.` }); load(); }} />
       <MainFile open={mainFile} has={!!main} onClose={() => setMainFile(false)} onDone={(file) => { setMainFile(false); go({ name: "editor", file }); }} />
+      <ProfileFrom name={profileFrom} onClose={() => setProfileFrom(null)} />
       <LabelResume of={labelling} onClose={() => setLabelling(null)} onDone={() => { setLabelling(null); load(); }} />
       <CoverDialog open={coverOpen} jobs={data.applications} onClose={() => setCoverOpen(false)} onStart={(brief, job) => {
         setCoverOpen(false);
@@ -209,7 +226,7 @@ function Doomed({ g, busy, onKeep, onGo }: { g: Group<Application>; busy: boolea
 }
 
 /** What can be done with one resume: its PDF, the LaTeX code it is compiled from, Delete, and `more`: its look, or the archive. */
-function Views({ pdf, onCode, more, title, onDelete, busy, onRename, onLabel, onCopy, onFile }: { onRename?: () => void; onLabel?: () => void; onCopy?: () => void; onFile?: () => void; pdf: string | null; onCode?: () => void; more: { label: string; run: () => void }; title: string; onDelete: () => void; busy?: boolean }) {
+function Views({ pdf, onCode, more, title, onDelete, busy, onRename, onLabel, onCopy, onFile, onMain }: { onMain?: () => void; onRename?: () => void; onLabel?: () => void; onCopy?: () => void; onFile?: () => void; pdf: string | null; onCode?: () => void; more: { label: string; run: () => void }; title: string; onDelete: () => void; busy?: boolean }) {
   const act = (f: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); f(); };
   return (
     <div className="shelf-acts">
@@ -220,6 +237,7 @@ function Views({ pdf, onCode, more, title, onDelete, busy, onRename, onLabel, on
       {onLabel && <button className="link-btn" disabled={busy} onClick={act(onLabel)}>Label</button>}
       {onCopy && <button className="link-btn" disabled={busy} onClick={act(onCopy)}>Duplicate</button>}
       <button className="link-btn wide" disabled={busy} onClick={act(more.run)}>{more.label}</button>
+      {onMain && <button className="link-btn wide" disabled={busy} onClick={act(onMain)}>Make it the main resume</button>}
       {onFile && <button className="link-btn wide" disabled={busy} onClick={act(onFile)}>Use my LaTeX file</button>}
     </div>
   );

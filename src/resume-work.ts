@@ -27,7 +27,11 @@ export const labelResumes = (person: string, resumes: string[], label: string) =
 export type StartFrom = "one-page" | "classic" | "blank" | "copy" | "code" | "file";
 export const createResume = (person: string, a: { name: string; start: string; from?: string; content?: string }) => ask<{ name: string }>(person, { action: "resume-new", ...a });
 /** The main resume becomes a LaTeX file someone has already. Compiles it, and says how that went. */
-export const mainFromFile = (person: string, content: string) => ask<TexResult & { name: string }>(person, { action: "resume-main-file", content });
+export const mainFromFile = (person: string, content: string) => ask<TexResult & { name: string; /** My profile was empty, and has its words now. */ filled?: boolean }>(person, { action: "resume-main-file", content });
+/** A resume on the shelf becomes the main one. `old`: the name the one before has now, when it got a card of its own. */
+export const makeItMain = (person: string, name: string) => ask<{ name: string; old: string | null }>(person, { action: "resume-make-main", name });
+/** What a LaTeX resume says. */
+export const resumeWords = (person: string, name: string) => ask<{ name: string; text: string; words: string }>(person, { action: "resume-words", name });
 export const renameResume = (person: string, from: string, to: string) => ask<{ name: string }>(person, { action: "resume-rename", from, to });
 /** Keeps a picture with a resume. Returns the name \\includegraphics finds it by. */
 export async function addPicture(person: string, name: string, file: File) {
