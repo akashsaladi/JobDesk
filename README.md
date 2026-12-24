@@ -52,9 +52,13 @@ Each resume is on the shelf once, with the companies you sent it to and how many
 
 <img src="docs/images/resume-shelf.webp" width="800" alt="The resume shelf. One resume was used 4 times, another was sent to two companies, and one is in the Archive">
 
+### Write your own resume too
+
+Press **New resume** on the shelf to start from a template, a blank page, a copy of one you have, or LaTeX code from Overleaf or anywhere else. Name it, rename it or duplicate it, and use it for any job.
+
 ### A LaTeX editor, with the PDF beside it
 
-The PDF updates when you pause, and the new one comes out of a soft blur so you can see it has arrived. Double-click a word in the PDF to put the cursor on that word in the code. There are buttons for bold, links, lists and symbols, suggestions as you type a command, an outline of the sections, a word count, and older versions to go back to.
+The PDF updates when you pause, and the new one arrives through a drop of liquid glass so you can see it has changed. Double-click a word in the PDF to put the cursor on that word in the code. There are buttons for bold, links, lists, symbols, pictures and ready entries such as a project or a job, a spelling check, suggestions as you type a command, an outline of the sections, a word count, and older versions to go back to.
 
 <img src="docs/images/latex-editor.webp" width="800" alt="LaTeX code on the left and the finished resume on the right">
 

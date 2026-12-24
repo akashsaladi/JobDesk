@@ -59,6 +59,7 @@ JobDesk/
 │   ├── latex.mjs          builds and compiles LaTeX resumes
 │   ├── one-page.mjs       fills in the default template, templates/one-page.tex
 │   ├── tailored-run.mjs   makes a resume in the template that was picked
+│   ├── own-resume.mjs     resumes people write themselves: new, copy, rename, pictures
 │   ├── resumes.mjs        lists the templates and which resume each job uses
 │   └── cover.mjs          cover letters
 ├── career-ops/            the career-ops engine, a git subtree. Change it upstream, not here
