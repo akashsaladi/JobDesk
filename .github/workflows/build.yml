@@ -119,6 +119,17 @@ jobs:
           npx tauri build
       - name: Check the packages
         run: bash scripts/check-packages.sh "${{ matrix.name }}"
+      - name: Update an installed copy
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y libfuse2 # opens an AppImage without unpacking it
+            xvfb-run -a -s "-screen 0 1400x900x24" node scripts/check-update.mjs "${{ matrix.name }}"
+          else
+            node scripts/check-update.mjs "${{ matrix.name }}"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: job-desk-${{ matrix.name }}
@@ -287,6 +298,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Packages
+        run: npm ci --no-audit --no-fund
       - uses: actions/download-artifact@v4
         with:
           pattern: job-desk-*
@@ -295,10 +312,14 @@ jobs:
       - name: Draft release with every installer
         env:
           GH_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           [ "$version" = "$(node -p "require('./src-tauri/tauri.conf.json').version")" ] || { echo "The tag and the app version differ."; exit 1; }
           (cd all && sha256sum * | tee SHA256SUMS.txt)
           node scripts/release-notes.mjs "$version" all > notes.md
+          # What installed apps read to find this version, once it is published.
+          node scripts/update-list.mjs "$version" all
           # A draft: nobody sees it until it is published by hand.
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Job Desk $version" --notes-file notes.md all/*

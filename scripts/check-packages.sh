@@ -70,6 +70,8 @@ case "$system" in
     app="$work/Job Desk.app"
     same dmg "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
     codesign --verify --deep --strict --verbose=2 "$app"
+    # The same app as one file, which is what an update inside Job Desk downloads.
+    COPYFILE_DISABLE=1 tar -czf "$work/app.tar.gz" -C "$work" "Job Desk.app"
     file "$app/Contents/MacOS/job-desk" "$app/Contents/Resources/node/node"
     chmod -R a-w "$app/Contents/Resources"
     node scripts/smoke-engine.mjs "$app/Contents/Resources" --browser
@@ -78,7 +80,8 @@ case "$system" in
     stays_open "$pid" || { cat "$work/app.log"; exit 1; }
     screencapture -x "screens/$name.png" || true
     kill "$pid" || true
-    keep "${dmg[0]}" "macos_$([ "$arch" = arm64 ] && echo apple-silicon || echo intel).dmg"
+    chip="$([ "$arch" = arm64 ] && echo apple-silicon || echo intel)"
+    keep "${dmg[0]}" "macos_$chip.dmg"; keep "$work/app.tar.gz" "macos_$chip.app.tar.gz"
     ;;
   windows)
     setup=("$bundle"/nsis/*-setup.exe)
