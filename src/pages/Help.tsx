@@ -8,6 +8,8 @@ import { Icon } from "../icons";
 import { AiChoice } from "../ui/AiChoice";
 import "../ui/ai-choice.css";
 import { ByHand, openSetup, useTools } from "../ui/Installs";
+import { reportBug } from "../report";
+import { fail } from "../ui/notify";
 
 const SITE = "https://github.com/akashsaladi/JobDesk";
 
@@ -56,10 +58,15 @@ export default function Help() {
         <Q q="Does it send applications for me?">No. It can fill in a form, and you press Submit.</Q>
       </div>
 
-      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-        <button className="btn" onClick={() => openUrl(`${SITE}#how-to-use`)}>Full guide</button>
-        <button className="btn" onClick={() => openUrl(`${SITE}/issues`)}>Report a problem</button>
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h2>Something isn't working?</h2>
+        <div className="setting">
+          <div><b>Tell us about it</b><span className="small">Opens a short form on GitHub, with your version filled in. You need a free GitHub account, and everyone can read what you post, so leave out phone numbers, emails and resumes.</span></div>
+          <button className="btn" onClick={() => reportBug().catch((e) => fail("The form could not be opened", e))}>Report a bug</button>
+        </div>
       </div>
+
+      <button className="btn" onClick={() => openUrl(`${SITE}#how-to-use`)}>Full guide</button>
     </div>
   );
 }
