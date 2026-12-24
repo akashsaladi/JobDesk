@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Opens the real screens in a hidden Chrome or Edge, with a pretend engine and a made-up
 // person, and checks finding jobs, the AI account and resumes the way someone would use them.
-//   node scripts/test-screens.mjs [only the cases whose name has this text]
+//   node scripts/test-screens.mjs [only the cases whose name has this text, or one of these: "a|b"]
 //   node scripts/test-screens.mjs --shots <folder> [desk-light]   pictures of the resume screens instead
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -12,7 +12,7 @@ import { createServer } from "vite";
 
 const args = process.argv.slice(2);
 const shots = args.includes("--shots") ? args.splice(args.indexOf("--shots"), 2)[1] ?? "shots" : null;
-const only = args[0] ?? "";
+const only = (args[0] ?? "").split("|");
 const BROWSER = [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find((p) => p && fs.existsSync(p));
 assert.ok(BROWSER, "Chrome or Edge is needed for this test (or set CHROME_PATH)");
@@ -23,12 +23,17 @@ const within = (ms, what, p) => { let t; return Promise.race([p, new Promise((_,
 /* ===== The pretend engine. Runs inside the page, before the app does. ===== */
 /** `jobs`, `files`, `uses`, `without`: more jobs and resumes, or one less. `hold`: actions that wait
  *  for t.release(). `broken`: actions that fail. `badLay`: a layout doesn't compile. `two`: Ben too. */
-function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSent = [], jobs = [], files = [], uses = {}, without = [], hold = [], broken = [], badLay, two, fresh, prefs, noAi = false, badPage = false } = {}) {
+function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSent = [], jobs = [], files = [], uses = {}, without = [], hold = [], broken = [], badLay, two, fresh, prefs, noAi = false, badPage = false, noCv = false, report, inbox } = {}) {
   if (location.protocol !== "http:") return;
   const set = (k, v) => localStorage.setItem(`jd.${k}`, JSON.stringify(v));
   const job = (n) => ({ url: `https://example.com/${n}`, company: `Firm ${n}`, role: "Analyst", done: false });
   const t = (window.t = { calls: [], scans: [], inbox: [job(1)], account: { signedIn: true, email: "asha@example.com", plan: "max" } });
   t.job = job;
+  // Someone who uses the app has a resume. `noCv`: not this one.
+  if (!fresh && !noCv) t.cv = "# Asha Rao\n\n## Projects\n- **Route planner** -- Python. Finds bus routes with fewer changes.\n";
+  if (inbox) t.inbox = inbox.map((role, i) => ({ ...job(i + 1), role }));
+  t.prefs = prefs;
+  t.notices = [];
   // `before`: what the app kept from the last time it was open.
   localStorage.clear();
   for (const [k, v] of Object.entries(before ?? {})) set(k, v);
@@ -44,7 +49,7 @@ function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSe
   window.setInterval = (f, ms, ...a) => every(f, ms === 60000 ? 200 : ms, ...a);
 
   const words = { positive: ["Saved Title"], negative: [], allow: [], block: [], blockHard: [], alwaysAllow: [], sinceDays: 7, ats: ["lever"], limitPerAts: 5 };
-  const follow = { mapOn: false, file: "", missing: false, companies: [{ index: 0, name: "Acme", url: "https://acme.test", provider: "", on: true }], boards: [], india: {} };
+  const follow = { mapOn: false, file: "", missing: false, companies: [{ index: 0, name: "Acme", url: "https://acme.test", provider: "", on: true }], boards: [], india: { internshala: { name: "Internshala", present: false, on: false } } };
 
   /* ----- Resumes: the same rules and answers as the engine ----- */
   const out = "/r/people/asha/output";
@@ -110,6 +115,13 @@ function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSe
       return ok({ ok: true }), true;
     }
     if (a.action === "resume-label") { t.items = t.items.map((i) => (a.resumes.includes(i.name) ? { ...i, label: a.label || undefined } : i)); return ok({ ok: true }), true; }
+    if (a.action === "resume-words") return ok({ name: `${a.name}.tex`, text: "\\documentclass{article}...", words: "Asha Rao" }), true;
+    if (a.action === "resume-make-main") {
+      const from = t.items.find((i) => i.name === a.name), main = t.items.find((i) => i.name === "Asha Rao"), twin = main && t.items.find((i) => i !== main && i.same === main.same);
+      const old = main && !twin ? { ...file("Asha Rao old main", main.type, { template: main.template, own: main.own, mtime: main.mtime, same: main.same }), label: "Old main" } : null;
+      t.items = [file("Asha Rao", from.type, { template: from.template, own: from.own, mtime: 50, same: from.same }), ...(old ? [old] : []), ...t.items.filter((i) => i !== main)];
+      return ok({ name: "Asha Rao", old: old?.name ?? null }), true;
+    }
     if (a.action === "resume-new") { t.items = [file(a.name, "LaTeX", { pdf: null, own: true, template: null, mtime: 30, same: `own:${a.name}` }), ...t.items]; return ok({ name: a.name }), true; }
     if (a.action === "resume-rename") { const i = t.items.find((x) => x.name === a.from); t.items = [{ ...file(a.to, i.type), own: i.own, template: i.template, reports: i.reports, pdf: i.pdf && `${out}/${a.to}.pdf`, mtime: i.mtime }, ...t.items.filter((x) => x !== i)]; for (const u of Object.values(t.uses)) { if (u.resume === a.from) u.resume = a.to; if (u.sent?.resume === a.from) u.sent.resume = a.to; } return ok({ name: a.to }), true; }
     if (a.action === "resume-copy") {
@@ -144,7 +156,7 @@ function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSe
     if (m.route === "documents") return ok([]);
     if (a?.action === "new-person") { t.made = a; if (a.cv) t.cv = a.cv; people.push({ id: m.person ?? "asha", name: a.name, ready: true }); return ok({ written: [] }); }
     if (a?.action === "profile" && a.op === "file") return ok({ name: a.path.split("/").pop(), kind: "latex", text: "\\documentclass{article}...", words: "Asha Rao\n\n## Projects\n- Route planner, which finds bus routes with fewer changes." });
-    if (a?.action === "profile" && a.op === "prefs") return ok(t.prefs = prefs);
+    if (a?.action === "profile" && a.op === "prefs") return ok(t.prefs);
     if (a?.action === "profile" && a.op === "save-prefs") { t.savedPrefs = a.prefs; return ok({ written: ["portals.yml"], prefs: t.prefs = { ...t.prefs, ...a.prefs } }); }
     if (a?.action === "resume-main-file") { t.items = [file("Asha Rao", "LaTeX", { template: null, own: true, mtime: 40, same: "own:main" }), ...t.items.filter((i) => i.name !== "Asha Rao")]; return ok({ ok: true, name: "Asha Rao", pdf: `${out}/Asha Rao.pdf`, ms: 900, errors: [], log: "" }); }
     // The resume text: t.cv, null when there is none. The engine's own rule says what may be saved.
@@ -162,7 +174,7 @@ function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSe
     }
     if (m.route === "status" && m.body) { Object.assign(t.apps.find((x) => x.n === m.body.n), { status: m.body.status }); return ok({ ok: true }); }
     if (m.route === "run") { say({ id: m.id, status: 200, event: { type: "status", label: "Reading the job…" } }); return t.runs.push(m); }
-    if (m.lib) return ok(m.fn === "readReport" && m.lib === "career-ops" ? { content: "x" } : m.lib === "report-header" ? { title: "Fit", fields: [], body: "## Summary\n\nA good match for the role." } : []);
+    if (m.lib) return ok(m.fn === "readReport" && m.lib === "career-ops" ? { content: "x" } : m.lib === "report-header" ? { title: "Fit", fields: [], body: report ?? "## Summary\n\nA good match for the role." } : []);
     if (a && resumes(m, a, ok)) return;
     if (a?.action === "versions") return ok([{ id: "20260301-101010-000", time: 1772340000000, bytes: 9, lines: 4, name: "Before Acme" }]);
     if (a?.action === "version") return ok({ id: a.id, content: "\\documentclass{article}\n\\begin{document}\nAsha before\n\\end{document}\n" });
@@ -174,6 +186,7 @@ function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSe
     if (m.route === "explore") return setTimeout(() => { say({ id: m.id, status: 200, event: { kind: "done", offers: [] } }); say({ id: m.id, status: 200, end: true }); }, 20);
     if (a?.action === "find-search") return ok({ filters: words, seededFrom: [] });
     if (a?.action === "find-list") return ok(follow);
+    if (a?.action === "find-board") { t.board = a; return ok({ ...follow, india: { internshala: { name: "Internshala", present: true, on: a.on } } }); }
     if (a?.action === "find-directory") return ok({ total: 90, hits: Array.from({ length: 30 }, (_, i) => ({ name: `Board ${a.offset + i + 1}`, url: `https://b${a.offset + i}.test`, ats: "lever", jobs: null })) });
     if (a?.action === "find-scan") {
       // The engine's own rule: one company scan at a time.
@@ -206,6 +219,7 @@ function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSe
       if (cmd === "plugin:app|version") return t.version ?? "0.3.7";
       // Updates: t.newest is what GitHub says, t.phoneWaits a phone that wants an answer.
       if (cmd === "update_check") { t.looked = (t.looked ?? 0) + 1; if (t.newest === "off") throw new Error("no internet"); return t.newest ?? null; }
+      if (cmd === "notice_show") { t.notices.push(args); return null; }
       if (cmd === "update_busy") return !!t.phoneWaits;
       if (cmd === "update_get") return new Promise((done, no) => { t.got = done; t.gotNot = no; });
       if (cmd === "update_install") { t.installed = JSON.parse(localStorage.getItem("jd.updating")); if (t.cantInstall) throw new Error(t.cantInstall); return new Promise(() => {}); }
@@ -319,20 +333,18 @@ async function open(due, { start = "Find jobs", phone, ...o } = {}) {
 
 /* ===== What someone does ===== */
 const cases = {
-  "update: the note shows what's new, and Update now downloads, waits for the AI and installs": async () => {
+  "update: it downloads by itself, asks, waits for work that goes on and installs": async () => {
     const p = await open(false, { start: "My jobs", newest: { version: "0.3.8", notes: "## New\n\n- **Faster lists** on every page." }, resumes: true });
-    await p.says("Job Desk 0.3.8 is ready");
-    await sleep(5500);
-    assert.equal(await p.has("Job Desk 0.3.8 is ready"), true, "it stays until it is answered");
+    await p.until("the download to start", () => !!window.t.got && !!window.t.progress);
+    assert.equal(await p.has("0.3.8"), false, "nothing is said until it can be installed");
+    await p.js(() => { window.t.progress(40, 100); window.t.got(); });
+    await p.says("Job Desk 0.3.8 is ready to install");
+    assert.equal(await p.js(() => window.t.installed), undefined, "it asks first");
     await p.click("What's new");
     await p.says("Faster lists");
     assert.equal(await p.has("You have 0.3.7"), true);
-    await p.click("Update now");
-    await p.says("Downloading");
-    await p.until("the download to start", () => !!window.t.got && !!window.t.progress);
-    await p.js(() => window.t.progress(40, 100));
-    await p.says("40%");
-    await p.js(() => { window.t.phoneWaits = true; window.t.got(); });
+    await p.js(() => { window.t.phoneWaits = true; });
+    await p.js(() => [...document.querySelectorAll("[role=dialog] .btn.primary, [role=alertdialog] .btn.primary")].find((b) => b.textContent === "Restart to update").click());
     await p.says("something your phone asked for");
     assert.equal(await p.js(() => window.t.installed), undefined, "nothing closes while work goes on");
     await p.js(() => { window.t.phoneWaits = false; });
@@ -344,26 +356,31 @@ const cases = {
   "update: one closed during the download asks before it installs, and typed LaTeX is saved first": async () => {
     const p = await open(false, { start: "Settings", newest: { version: "0.3.10", notes: "" }, resumes: true });
     await p.click("Update to 0.3.10");
-    await p.click("Update now");
+    await p.says("Downloading");
     await p.until("the download to start", () => !!window.t.got);
+    await p.js(() => window.t.progress(40, 100));
+    await p.says("40%");
     await p.click("Keep working");
     await p.click("Resume shelf");
     await p.onCard("Asha Rao", "LaTeX code");
     await p.until("the code", () => !!document.querySelector(".cm-content"));
     await p.js(() => { localStorage.setItem("jobdesk.autoCompile", "0"); });
     await p.js(() => window.t.got());
-    await p.says("Job Desk 0.3.10 is downloaded");
+    await p.says("Job Desk 0.3.10 is ready to install");
     assert.equal(await p.js(() => window.t.installed), undefined, "the app stays open until it is asked to close");
     await p.js(() => { const e = document.querySelector(".cm-content"); e.focus(); document.execCommand("insertText", false, "Typed just now"); });
-    await p.click("Install now");
+    await p.click("Restart to update");
     await p.until("the installer", () => !!window.t.installed);
     assert.ok((await p.calls("compile")).at(-1)?.content.includes("Typed just now"), "the new text was saved");
   },
   "update: a failed one says why and can be tried again": async () => {
     const p = await open(false, { start: "Settings", newest: { version: "0.4.0", notes: "x" } });
     await p.click("Update to 0.4.0");
-    await p.click("Update now");
     await p.until("the download to start", () => !!window.t.got);
+    // By itself it fails without a word, and can be asked for.
+    await p.js(() => { window.t.got = null; window.t.gotNot(new Error("no internet")); });
+    await p.click("Update now");
+    await p.until("the download that was asked for", () => !!window.t.got);
     await p.js(() => { window.t.gotNot(new Error("The signature could not be checked.")); });
     await p.says("The update stopped: The signature could not be checked.");
     await p.js(() => { window.t.got = null; });
@@ -384,13 +401,18 @@ const cases = {
     await p.js(() => { window.t.newest = "off"; });
     await p.click("Check for updates");
     await p.says("Could not check for updates");
-    await p.js(() => { window.t.newest = { version: "0.3.8", notes: "" }; document.querySelector("[aria-label='Tell me about new versions']").click(); });
-    await p.says("Job Desk 0.3.8 is ready");
+    await p.js(() => { window.t.newest = { version: "0.3.8", notes: "" }; document.querySelector("[aria-label='Get new versions']").click(); });
+    await p.until("the download", () => !!window.t.got);
+    await p.js(() => window.t.got());
+    await p.says("Job Desk 0.3.8 is ready to install");
     assert.equal(await p.js(() => localStorage.getItem("jd.updates")), "true");
   },
   "update: the same version isn't announced twice in a day, and the last update is reported": async () => {
     const p = await open(false, { start: "Settings", before: { updateTold: { version: "0.3.8", at: Date.now() - 3600_000 }, updating: { to: "0.3.7", installing: true } }, newest: { version: "0.3.8", notes: "" } });
     await p.says("Update to 0.3.8");
+    await p.until("the download", () => !!window.t.got);
+    await p.js(() => window.t.got());
+    await sleep(300);
     assert.equal(await p.has("Job Desk 0.3.8 is ready"), false);
     await p.click("Update to 0.3.8");
     await p.click("Later");
@@ -401,7 +423,7 @@ const cases = {
   },
   "update: a phone gets the APK": async () => {
     const p = await open(false, { start: "Jobs", phone: true, newest: { version: "0.3.8", notes: "- Something new" }, resumes: true });
-    await p.says("Job Desk 0.3.8 is ready");
+    await p.says("Job Desk 0.3.8 is out");
     await p.click("Download");
     await p.until("the APK's link", () => window.t.link?.endsWith("/releases/download/v0.3.8/JobDesk_0.3.8_android.apk"));
   },
@@ -1005,7 +1027,11 @@ const cases = {
     assert.equal(await p.js(() => [...document.querySelectorAll(".tabl")].find((e) => e.textContent === "Main resume").tagName), "SPAN");
   },
   "profile: a new person's resume can be saved, and changed again": async () => {
-    const p = await open(false, { start: "My profile" });
+    const p = await open(false, { start: null, noCv: true });
+    await p.says("Add your resume first");
+    await p.click("Later");
+    await p.click("My profile");
+    await p.until("no dialog", () => !document.querySelector(".scrim.on"));
     const type = (v) => p.js((v) => { const e = document.querySelector("textarea.input"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(e, v); e.dispatchEvent(new Event("input", { bubbles: true })); }, v);
     const save = () => p.js(() => [...document.querySelectorAll(".btn.primary")].find((b) => b.textContent === "Save").click());
     const text = "# Asha Rao\n\n## Education\n- B.Tech in Computer Science, Example Institute of Technology (2022 - 2026)\n\n## Projects\n- **Route planner** -- Python. Finds bus routes with fewer changes.\n";
@@ -1025,17 +1051,20 @@ const cases = {
     assert.match(await p.js(() => window.t.cv), /Changed outside/);
     assert.match(await p.js(() => document.querySelector("textarea.input").value), /Mine$/);
   },
-  "setup: someone new picks jobs from the list, adds one, and gives a LaTeX file": async () => {
+  "setup: someone new gives their LaTeX resume first, then picks jobs from the list and adds one": async () => {
     const p = await open(false, { fresh: true, start: null });
     const fill = (label, v) => p.js((l, v) => { const e = [...document.querySelectorAll(".fld")].find((f) => f.querySelector(".fld-label")?.textContent.startsWith(l)).querySelector("input, textarea"); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value").set.call(e, v); e.dispatchEvent(new Event("input", { bubbles: true })); }, label, v);
     const find = (v) => p.js((v) => { const e = document.querySelector(".roles-add input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, v); e.dispatchEvent(new Event("input", { bubbles: true })); }, v);
     await p.until("the folder", () => document.body.innerText.includes("/home/asha/JobDesk"));
     await p.click("Continue");
-    await p.says("About you");
-    await fill("Full name", "Asha Rao"); await fill("Email", "asha@example.com"); await fill("Country", "India");
+    await p.says("First, your resume");
+    await p.click("Continue");
+    await p.says("Choose a file, or paste your resume.");
     await p.js(() => { window.t.pick = "/home/asha/resume.tex"; });
-    await p.click("Choose a file");
-    await p.says("resume.tex");
+    await p.click("Choose your resume");
+    await p.says("Taken from your resume");
+    await p.until("the name from the resume", () => [...document.querySelectorAll("input")].some((i) => i.value === "Asha Rao"));
+    await fill("Email", "asha@example.com"); await fill("Country", "India");
     await p.click("Continue");
     await p.says("What jobs are you looking for?");
     await p.click("Create my profile");
@@ -1050,14 +1079,155 @@ const cases = {
     // Back and forth keeps what was written.
     await p.js(() => [...document.querySelectorAll("button")].find((x) => x.textContent === "Back").click());
     await p.until("the name", () => [...document.querySelectorAll("input")].some((i) => i.value === "Asha Rao"));
-    await p.says("resume.tex");
     await p.click("Continue");
     await p.until("the two jobs", () => [...document.querySelectorAll(".roles-on li")].map((l) => l.textContent).join() === "Data Analyst,Beekeeper");
     await p.click("Create my profile");
     await p.says("Choose the AI that does the work");
     const m = await p.js(() => window.t.made);
-    assert.deepEqual([m.name, m.roles, m.titleWords, m.jobTypes], ["Asha Rao", ["Data Analyst", "Beekeeper"], ["Data Analyst", "Data Analytics", "Beekeeper"], ["internship"]]);
+    assert.deepEqual([m.name, m.roles, m.titleWords, m.jobTypes], ["Asha Rao", ["Data Analyst", "Beekeeper"], ["Data Analyst", "Data Analytics", "Beekeeper", "Beekeeper + Intern", "Data + Intern"], ["internship"]]);
+    await p.until("the main resume from the same file", () => window.t.calls.some((c) => c.latex?.action === "resume-main-file"));
     assert.match(m.cv, /^Asha Rao\n\n## Projects/, "the words of the file, not its LaTeX");
+  },
+  "first: someone without a resume is asked for one, again before a check, and it is saved": async () => {
+    const p = await open(false, { start: null, noCv: true });
+    await p.says("Without one, scores can't be right.");
+    await p.click("Later");
+    await p.until("no dialog", () => !document.querySelector(".scrim.on"));
+    await p.click("Find jobs");
+    await p.click("Check fit");
+    await p.says("Add your resume first");
+    assert.deepEqual(await p.ran(), [], "nothing is scored without a resume");
+    await p.click("Save my resume");
+    await p.says("Choose a file, or paste your resume.");
+    await p.js(() => { window.t.pick = "/home/asha/resume.tex"; });
+    await p.click("Choose a file");
+    await p.says("resume.tex");
+    await p.click("Save my resume");
+    await p.says("Your resume is saved");
+    assert.match(await p.js(() => window.t.cv), /^Asha Rao\n\n## Projects/);
+    assert.equal((await p.calls("resume-main-file")).length, 1, "with no main resume yet, this is it");
+    await p.click("Check fit");
+    await p.until("the check", () => window.t.runs.length === 1);
+  },
+  "notes: they leave by themselves, on Esc and with the X, and the bell keeps them": async () => {
+    const p = await open(false, { start: "Find jobs" });
+    const onScreen = () => p.js(() => [...document.querySelectorAll(".notes .note")].map((n) => n.querySelector(".nt").textContent));
+    await p.click("Check fit");
+    await p.says("Checking Firm 1");
+    await p.key("Escape", 27);
+    await p.until("no notes", () => !document.querySelector(".notes .note"));
+    assert.equal(await p.js(() => !!document.querySelector(".bell.busy")), true, "the bell shows that work goes on");
+    await p.js(() => document.querySelector(".bell").click());
+    await p.says("RUNNING NOW");
+    assert.match(await p.js(() => document.querySelector(".drawer").innerText), /Checking Firm 1/);
+    await p.key("Escape", 27);
+    await p.until("the list to close", () => !document.querySelector(".drawer.on"));
+    await p.js(() => { window.t.apps = []; const m = window.t.runs[0]; m.body.name = "x"; window.t.endRun({ error: "The page could not be read." }); });
+    await p.says("Could not check Firm 1");
+    assert.equal(await p.js(() => !!document.querySelector(".bell.busy")), false);
+    assert.equal(await p.js(() => getComputedStyle(document.querySelector(".note .x")).opacity), "1", "the X can be seen");
+    await p.js(() => document.querySelector(".note .x").click());
+    await p.until("no notes", () => !document.querySelector(".notes .note"));
+    // One nobody touches, with animations switched off as Windows can have them.
+    await p.js(() => { const s = document.createElement("style"); s.textContent = "* { animation: none !important }"; document.head.append(s); });
+    await p.js(() => document.querySelector('.item [title="Not interested"]').click());
+    await p.says("Skipped");
+    assert.deepEqual(await onScreen(), ["Skipped"]);
+    await sleep(7200);
+    assert.deepEqual(await onScreen(), []);
+    await p.js(() => document.querySelector(".bell").click());
+    await p.until("both in the list", () => ["Skipped", "Could not check Firm 1"].every((x) => document.querySelector(".drawer").innerText.includes(x)));
+  },
+  "page: long lines in a report don't move the page sideways": async () => {
+    const long = "requirement: \"Programming experience through side projects or classwork, and the ability to learn unfamiliar systems independently and with mentors\"";
+    const p = await open(false, { resumes: true, report: `## Machine Summary\n\n\`\`\`yaml\n- ${long}\n  signal: "${"x".repeat(400)}"\n\`\`\`\n\n| A | B |\n|---|---|\n| ${"wide ".repeat(80)} | https://example.com/${"y".repeat(300)} |\n` });
+    const wide = () => p.js(() => { const m = document.querySelector(".main"); return m.scrollWidth - m.clientWidth; });
+    await p.job("Acme");
+    await p.says("Machine Summary");
+    assert.ok((await wide()) <= 0, "the report fits the page");
+    assert.equal(await p.js(() => { const m = document.querySelector(".main"); m.scrollLeft = 200; return m.scrollLeft; }), 0);
+    assert.ok(await p.js(() => { const e = document.querySelector(".md pre"); return e.scrollWidth <= e.clientWidth; }), "long lines wrap");
+    for (const s of ["Home", "Find jobs", "My jobs", "Follow-ups", "Resume shelf", "Insights", "My profile", "More tools", "Settings"]) {
+      await p.click(s);
+      await sleep(250);
+      assert.ok((await wide()) <= 0, `${s} is ${await wide()} px too wide`);
+    }
+  },
+  "inbox: jobs in another field or above their level are left out until asked for": async () => {
+    const prefs = { roles: ["AI/ML Engineer Intern"], titleWords: ["AI", "New Grad"], places: [], workplace: [], jobTypes: ["internship"] };
+    const p = await open(false, { prefs, inbox: ["Electrical Engineer 1 - New Graduate", "AI Intern", "Senior AI Engineer", "Machine Learning Engineer, New Grad"] });
+    const rows = () => p.js(() => [...document.querySelectorAll(".item .tk-open")].map((e) => e.textContent).sort());
+    await p.says("1 outside your field and 1 that asks for more experience");
+    assert.deepEqual(await rows(), ["AI Intern", "Machine Learning Engineer, New Grad"]);
+    assert.equal(await p.js(() => [...document.querySelectorAll(".nav")].find((n) => n.textContent.startsWith("Find jobs")).querySelector(".count").textContent), "2");
+    await p.js(() => [...document.querySelectorAll('[aria-label="Kind of work"] button')].find((b) => b.textContent === "Internships").click());
+    await p.until("internships only", () => document.querySelectorAll(".item .tk-open").length === 1);
+    assert.deepEqual(await rows(), ["AI Intern"]);
+    await p.js(() => [...document.querySelectorAll('[aria-label="Kind of work"] button')].find((b) => b.textContent === "All").click());
+    await p.click("Show them");
+    await p.until("every job", () => document.querySelectorAll(".item .tk-open").length === 4);
+    await p.click("Only my field");
+    await p.until("their field again", () => document.querySelectorAll(".item .tk-open").length === 2);
+  },
+  "scan: internships are one click away, and searches look for them": async () => {
+    const prefs = { roles: ["AI/ML Engineer"], titleWords: ["Machine Learning", "ML Engineer", "AI Engineer", "AI/ML", "Artificial Intelligence", "Deep Learning", "My own word"], places: [], workplace: [], jobTypes: ["full_time"] };
+    const p = await open(false, { prefs });
+    await p.until("what they want", () => [...document.querySelectorAll(".find-kinds .role")].map((b) => b.getAttribute("aria-pressed")).join() === "false,true");
+    await p.click("Internships");
+    await p.until("both", () => [...document.querySelectorAll(".find-kinds .role")].map((b) => b.getAttribute("aria-pressed")).join() === "true,true");
+    assert.deepEqual(await p.js(() => window.t.savedPrefs), { jobTypes: ["full_time", "internship"], titleWords: [...prefs.titleWords, "AI + Intern", "ML + Intern"] });
+    await p.click("Also look on Internshala");
+    await p.until("the job site", () => window.t.board?.id === "internshala" && window.t.board.on);
+    await p.until("nothing left to add", () => ![...document.querySelectorAll("button")].some((b) => b.textContent === "Also look on Internshala"));
+    await p.click("Internships");
+    await p.until("jobs only", () => document.querySelectorAll('.find-kinds [aria-pressed="true"]').length === 1);
+    assert.deepEqual(await p.js(() => window.t.savedPrefs), { jobTypes: ["full_time"], titleWords: prefs.titleWords }, "their own word stays");
+  },
+  "scan: new jobs in their field are told about on the computer, others aren't": async () => {
+    const prefs = { roles: ["AI/ML Engineer Intern"], titleWords: ["AI", "New Grad"], places: [], workplace: [], jobTypes: ["internship"] };
+    const p = await open(true, { prefs, start: "Home" });
+    const found = async (...roles) => {
+      await p.until("the scheduled scan", () => window.t.scans.length === 1);
+      await p.js((roles) => { document.hasFocus = () => false; const now = roles.map((role) => ({ ...window.t.job(window.t.inbox.length + 1 + roles.indexOf(role)), role })); window.t.inbox = [...window.t.inbox, ...now]; window.t.finish(window.t.scans[0], { added: now.length, addedUrls: now.map((j) => j.url) }); }, roles);
+    };
+    await found("Electrical Engineer, New Grad");
+    await p.until("the inbox read again", () => JSON.parse(localStorage.getItem("jd.data.asha")).inbox.length === 2);
+    await sleep(300);
+    assert.deepEqual(await p.js(() => [window.t.notices, document.querySelectorAll(".notes .note").length]), [[], 0], "nothing about another field");
+    await p.js(() => window.t.due());
+    await found("AI Intern", "Mechanical Engineer, New Grad");
+    await p.says("New job for you: AI Intern");
+    assert.deepEqual(await p.js(() => window.t.notices), [{ title: "New job for you: AI Intern", body: "Firm 3" }]);
+    await p.click("See them");
+    await p.says("New openings that match you");
+  },
+  "editor: from More tools it asks which resume to open": async () => {
+    const p = await open(false, { resumes: true, start: "More tools" });
+    await p.js(() => [...document.querySelectorAll(".card.tool")].find((e) => e.innerText.startsWith("LaTeX editor")).click());
+    await p.says("Which resume do you want to open?");
+    assert.deepEqual(await p.js(() => [...document.querySelectorAll(".es-row .t")].map((e) => e.textContent)), ["Asha Rao.pdf", "Acme · Backend Engineer"]);
+    assert.equal(await p.js(() => !!document.querySelector(".cm-content")), false);
+    await p.says("2 resumes were made from a web page");
+    await p.click("New resume");
+    await p.says("Create and open");
+    await p.key("Escape", 27);
+    await p.js(() => [...document.querySelectorAll(".es-row")].find((e) => e.innerText.includes("Acme")).click());
+    await p.until("its code", () => !!document.querySelector(".cm-content"));
+    assert.equal((await p.calls("read")).at(-1).name, "Asha_Rao_Acme_Backend_Engineer_Resume");
+  },
+  "shelf: any resume becomes the main one, and it can be undone": async () => {
+    const p = await open(false, { resumes: true, start: "Resume shelf", files: [["Full resume", "LaTeX", { mtime: 6, own: true, template: null, same: "own:Full" }]] });
+    await p.onCard("Full resume", "Make it the main resume");
+    await p.says("Your main resume changed");
+    assert.deepEqual(await p.calls("resume-make-main"), [{ action: "resume-make-main", name: "Full resume" }]);
+    await p.until("the old one on the shelf", () => [...document.querySelectorAll(".tabl")].some((e) => e.textContent === "Old main"));
+    await p.click("Update my profile too");
+    await p.says("Import your resume from a file");
+    await p.says("Full resume.tex");
+    await p.click("Cancel");
+    await p.until("no dialog", () => !document.querySelector(".scrim.on"));
+    await p.onCard("old main", "Make it the main resume");
+    await p.until("the second change", () => window.t.calls.filter((c) => c.latex?.action === "resume-make-main").length === 2);
   },
   "profile: jobs can be changed later, and the search follows them": async () => {
     const prefs = { roles: ["Data Analyst", "ML Intern"], titleWords: ["Data Analyst", "Data Analytics", "ML Intern", "Statistics"], places: ["India"], workplace: [], jobTypes: [], currency: "INR", payMin: null, payMax: null, payMonth: false, payText: "", minimum: null, minimumText: "", skipLowPay: false, flexibility: "", noticeDays: null, markets: [], india: false, indiaAvailable: false };
@@ -1193,7 +1363,7 @@ let failed = 0;
 try {
   if (shots) await pictures();
   for (const [name, f] of Object.entries(shots ? {} : cases)) {
-    if (!name.includes(only)) continue;
+    if (!only.some((x) => name.includes(x))) continue;
     const at = Date.now();
     last = "the app";
     try { await within(150_000, "This case", f()); console.log(`ok    ${name} (${Date.now() - at} ms)`); }
