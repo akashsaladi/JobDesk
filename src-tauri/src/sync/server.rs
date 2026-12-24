@@ -529,6 +529,11 @@ impl<H: Host> Server<H> {
         Ok(json!(gen))
     }
 
+    /// Whether a phone still waits for an answer from an engine.
+    pub fn busy(&self) -> bool {
+        !lock(&self.routes).is_empty()
+    }
+
     /// Every line an engine prints comes through here first. True: it was a phone's.
     pub fn engine_line(&self, person: &str, line: &str, gen: u64) -> bool {
         let Some((id, rest)) = split_id(line) else {

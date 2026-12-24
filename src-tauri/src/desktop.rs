@@ -17,7 +17,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::programs::{self, NODE};
 use crate::phones::{self, Phones, Root};
-use crate::{account, haveloc, terminal, valid_person};
+use crate::{account, haveloc, terminal, update, valid_person};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -44,12 +44,20 @@ static NEXT_GEN: AtomicU64 = AtomicU64::new(1);
 type Slot = Arc<Mutex<Option<Bridge>>>;
 
 #[derive(Default)]
-struct Engines(Mutex<HashMap<String, Slot>>);
+struct Engines {
+    slots: Mutex<HashMap<String, Slot>>,
+    /// An update is about to replace the engine's files, so none may start.
+    closed: AtomicBool,
+}
 
 impl Engines {
     fn slot(&self, person: &str) -> Slot {
-        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = self.slots.lock().unwrap_or_else(|e| e.into_inner());
         map.entry(person.to_string()).or_default().clone()
+    }
+
+    fn take_all(&self) -> Vec<Slot> {
+        self.slots.lock().unwrap_or_else(|e| e.into_inner()).drain().map(|(_, s)| s).collect()
     }
 }
 
@@ -107,7 +115,7 @@ fn engine_dir(app: &AppHandle) -> PathBuf {
 }
 
 /// Folders the installer ships next to the app: resources in a release, src-tauri in dev.
-fn shipped(app: &AppHandle, name: &str) -> Option<PathBuf> {
+pub fn shipped(app: &AppHandle, name: &str) -> Option<PathBuf> {
     let res = app.path().resource_dir().ok().map(|r| plain(r).join(name));
     let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name);
     [res, Some(dev)].into_iter().flatten().find(|p| p.exists())
@@ -214,6 +222,9 @@ pub fn send_line(app: &AppHandle, person: &str, root: &str, line: &str) -> Resul
         if let Some(mut old) = cur.take() {
             let _ = old.child.kill();
         }
+        if app.state::<Engines>().closed.load(Ordering::SeqCst) {
+            return Err("Job Desk is updating.".into());
+        }
         *cur = Some(spawn_bridge(app, person, root)?);
     }
     let b = cur.as_mut().ok_or("engine missing")?;
@@ -257,6 +268,28 @@ async fn engine_stop(app: AppHandle, person: String) {
         }
     })
     .await;
+}
+
+/// Stop every engine and wait until each has gone, so an update can replace its files.
+/// None starts again until `allow_engines`.
+pub fn stop_engines(app: &AppHandle) {
+    let engines = app.state::<Engines>();
+    engines.closed.store(true, Ordering::SeqCst);
+    // Closing stdin asks for a clean end. Ask all of them first, then wait.
+    let leaving: Vec<Child> = engines.take_all().iter().filter_map(|slot| slot.lock().ok()?.take()).map(|b| b.child).collect();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    for mut child in leaving {
+        while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+/// The update didn't go through: work goes on in this version.
+pub fn allow_engines(app: &AppHandle) {
+    app.state::<Engines>().closed.store(false, Ordering::SeqCst);
 }
 
 // The commands below touch the disk or start a program. `async` runs them off the
@@ -412,21 +445,29 @@ pub fn find_tools(app: AppHandle) -> Tools {
 }
 
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    update::from_test_server(&mut context);
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Engines::default())
-        .setup(|app| phones::setup(app.handle()))
+        .manage(update::Ready::default())
+        .setup(|app| {
+            phones::setup(app.handle())?;
+            update::now_if_testing(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![engine_send, engine_stop, check_root, guess_root, find_tools, default_home, create_home, list_people, create_person, engine_info, terminal::open_setup_terminal, account::ai_account,
             phones::phones_status, phones::phones_turn, phones::phones_pair, phones::phones_pair_stop, phones::phones_remove,
+            update::update_check, update::update_busy, update::update_get, update::update_install,
             haveloc::haveloc_open, haveloc::haveloc_read, haveloc::haveloc_window, haveloc::haveloc_forget])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 // Closing stdin lets each engine stop its AI runs cleanly. A slot busy
                 // starting an engine is skipped: its pipe closes when the app exits anyway.
                 if let Some(engines) = window.try_state::<Engines>() {
-                    let slots: Vec<Slot> = engines.0.lock().map(|mut map| map.drain().map(|(_, s)| s).collect()).unwrap_or_default();
-                    for slot in slots {
+                    for slot in engines.take_all() {
                         if let Ok(mut cur) = slot.try_lock() {
                             cur.take();
                         }
@@ -434,6 +475,6 @@ pub fn run() {
                 }
             }
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Job Desk could not start");
 }

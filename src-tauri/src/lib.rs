@@ -19,6 +19,8 @@ mod programs;
 mod sync;
 #[cfg(desktop)]
 mod terminal;
+#[cfg(desktop)]
+mod update;
 
 /// A person id is a folder name under people/. Same rule career-ops uses.
 #[cfg_attr(mobile, allow(dead_code))]
