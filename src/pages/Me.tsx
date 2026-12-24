@@ -2,7 +2,7 @@
 // Job Desk only ever uses facts written here, so this is the place to add them.
 import { useEffect, useState } from "react";
 import { useApp } from "../state";
-import { call } from "../engine";
+import { readCv, saveCv, type CvBase } from "../ui/profile/api";
 import { Icon } from "../icons";
 import { Markdown } from "../ui/Markdown";
 import { Skeleton } from "../ui/bits";
@@ -14,20 +14,21 @@ import { Preferences } from "../ui/profile/Preferences";
 import "../ui/profile/profile.css";
 
 export default function Me() {
-  const { person, personName, go } = useApp();
+  const { person, personName, go, page } = useApp();
   const [saved, setSaved] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [mode, setMode] = useState<"read" | "edit">("read");
   const [busy, setBusy] = useState(false);
-  const [exists, setExists] = useState(true);
-  const [tab, setTab] = useState<"resume" | "prefs">("resume");
+  // The version on the screen. A save says which one it changes.
+  const [base, setBase] = useState<CvBase>({ exists: true, hash: "" });
+  const [tab, setTab] = useState<"resume" | "prefs">(page.name === "me" && page.tab ? page.tab : "resume");
   const [dialog, setDialog] = useState<"add" | "import" | null>(null);
   // A dialog saved cv.md: show the new text.
-  const savedBy = (t: string) => { setExists(true); setSaved(t); setText(t); };
+  const savedBy = (t: string, b: CvBase) => { setBase(b); setSaved(t); setText(t); };
 
   useEffect(() => {
     setSaved(null);
-    call<{ content: string; exists?: boolean }>(person, "cv").then((r) => { setExists(r.exists !== false); setSaved(r.content ?? ""); setText(r.content ?? ""); }).catch((e) => { setSaved(""); fail("Could not open your resume", e); });
+    readCv(person).then((r) => { setBase(r.base); setSaved(r.content); setText(r.content); }).catch((e) => { setSaved(""); fail("Could not open your resume", e); });
   }, [person]);
 
   const form = useForm({ text }, {
@@ -38,10 +39,10 @@ export default function Me() {
   const save = async () => {
     setBusy(true);
     try {
-      await call(person, "cv", { method: "POST", body: { content: text, backup: true, expected: { content: saved ?? "", exists } } });
-      setExists(true);
+      const had = base.exists;
+      setBase(await saveCv(person, text, base));
       setSaved(text); setMode("read");
-      notify({ type: "ok", title: "Saved your resume", desc: "A backup of the old one was kept.", dur: 5000 });
+      notify({ type: "ok", title: "Saved your resume", desc: had ? "A backup of the old one was kept." : undefined, dur: 5000 });
     } catch (e) { fail("Could not save", e); }
     finally { setBusy(false); }
   };
@@ -78,7 +79,7 @@ export default function Me() {
             <p className="small" style={{ marginTop: 8 }}>Written in Markdown: # for your name, ## for sections, - for bullet points. Keep it true; the AI may reword it but never adds to it.</p>
           </>}
       <AddEntryDialog open={dialog === "add"} onClose={() => setDialog(null)} person={person} cv={saved ?? ""} onSaved={savedBy} />
-      <ImportResumeDialog open={dialog === "import"} onClose={() => setDialog(null)} person={person} cv={saved ?? ""} exists={exists} onSaved={savedBy} />
+      <ImportResumeDialog open={dialog === "import"} onClose={() => setDialog(null)} person={person} cv={saved ?? ""} base={base} onSaved={savedBy} />
     </div>
   );
 }

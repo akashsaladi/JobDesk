@@ -1,29 +1,19 @@
-// Start or refresh the resume from a file. PDF, LaTeX and text are read by the engine;
-// Word files by mammoth here. career-ops' cv/ingest turns the text into cv.md with the AI
+// Start or refresh the resume from a file (resume-file.ts reads it). career-ops' cv/ingest turns the text into cv.md with the AI
 // (a Markdown file is used as it is). The person sees every change before it's saved.
 import { useEffect, useRef, useState } from "react";
-import { open as pickFile } from "@tauri-apps/plugin-dialog";
 import { Dialog } from "../bits";
 import { Icon } from "../../icons";
 import { notify, plainError } from "../notify";
 import { cliId } from "../../runs";
 import { Diff } from "./Diff";
-import { convertResume, readResumeFile, saveCv, type Converted } from "./api";
+import { convertResume, saveCv, type Converted, type CvBase } from "./api";
+import { pickResume, readResume } from "./resume-file";
 
 type Stage = "pick" | "read" | "ready" | "convert" | "review";
 
-// Word -> plain text: mammoth's HTML, one line per paragraph or list item.
-async function wordText(base64: string) {
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  const { default: mammoth } = await import("mammoth/mammoth.browser.js");
-  const { value } = await mammoth.convertToHtml({ arrayBuffer: bytes.buffer });
-  const doc = new DOMParser().parseFromString(value, "text/html");
-  return [...doc.body.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, td")]
-    .map((el) => (el.tagName === "LI" ? "- " : "") + (el.textContent ?? "").trim()).filter((l) => l && l !== "- ").join("\n");
-}
-
-export function ImportResumeDialog({ open, onClose, person, cv, exists, onSaved }: {
-  open: boolean; onClose: () => void; person: string; cv: string; exists: boolean; onSaved: (text: string) => void;
+/** `given`: a resume that was read already, to start with. */
+export function ImportResumeDialog({ open, onClose, person, cv, base, given, onSaved }: {
+  open: boolean; onClose: () => void; person: string; cv: string; base: CvBase; given?: { name: string; text: string } | null; onSaved: (text: string, base: CvBase) => void;
 }) {
   const [stage, setStage] = useState<Stage>("pick");
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
@@ -36,20 +26,19 @@ export function ImportResumeDialog({ open, onClose, person, cv, exists, onSaved 
   const cancel = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (open) return;
+    if (open) { if (given) { setFile(given); setStage("ready"); } return; }
     cancel.current?.(); cancel.current = null;
     setStage("pick"); setFile(null); setResult(null); setText(""); setErr(""); setView("diff");
-  }, [open]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = async () => {
     setErr("");
-    const path = await pickFile({ title: "Choose your resume", filters: [{ name: "Resume", extensions: ["pdf", "docx", "tex", "md", "markdown", "txt"] }] });
-    if (typeof path !== "string") return;
+    const path = await pickResume();
+    if (!path) return;
     setStage("read");
     try {
-      const f = await readResumeFile(person, path);
-      const body = f.kind === "docx" ? await wordText(f.base64 ?? "") : (f.text ?? "");
-      if (body.trim().length < 40) throw new Error("That file has too little text to be a resume. If it's a scan, use the Word or LaTeX version, or paste the text with Edit.");
+      const f = await readResume(person, path);
+      const body = f.text;
       setFile({ name: f.name, text: body });
       // A Markdown file is already in the resume format.
       if (f.kind === "markdown") { setResult({ markdown: body, seed: null, notices: [] }); setText(body); setStage("review"); }
@@ -76,9 +65,8 @@ export function ImportResumeDialog({ open, onClose, person, cv, exists, onSaved 
     setBusy(true); setErr("");
     try {
       const content = text.trimEnd() + "\n";
-      await saveCv(person, content, cv, exists);
-      onSaved(content);
-      notify({ type: "ok", title: "Your resume was updated from " + (file?.name ?? "the file"), desc: exists ? "A backup of the old one was kept." : undefined, dur: 6000 });
+      onSaved(content, await saveCv(person, content, base));
+      notify({ type: "ok", title: "Your resume was updated from " + (file?.name ?? "the file"), desc: base.exists ? "A backup of the old one was kept." : undefined, dur: 6000 });
       onClose();
     } catch (e) { setErr(plainError(e) ?? "Could not save."); }
     finally { setBusy(false); }
@@ -105,7 +93,7 @@ export function ImportResumeDialog({ open, onClose, person, cv, exists, onSaved 
         <button className="btn" onClick={() => cancel.current?.()}>Stop</button>
       </>}
       {stage === "review" && result && <>
-        <p>{exists && cv.trim() ? "This would replace your current resume. Check what changes; you can edit it before saving." : "This becomes your resume. Check it; you can edit it before saving."}</p>
+        <p>{base.exists && cv.trim() ? "This would replace your current resume. Check what changes; you can edit it before saving." : "This becomes your resume. Check it; you can edit it before saving."}</p>
         {result.notices.map((n) => <p key={n} className="small" style={{ color: "var(--warn)" }}>{n}</p>)}
         <div className="tabs" style={{ margin: "8px 0 10px" }}>
           <button className={`tab${view === "diff" ? " on" : ""}`} onClick={() => setView("diff")}>What changes</button>

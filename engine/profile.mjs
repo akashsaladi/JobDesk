@@ -11,6 +11,7 @@
 // has seen the change.
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -196,7 +197,7 @@ async function savePrefs(n) {
   const portals = await loadPortals(f.portals);
   let { source: ptext, doc: pdoc } = portals;
   const pBefore = ptext;
-  const titleWords = n.titleWords !== undefined ? cleanList(n.titleWords, 40) : cur.titleWords;
+  const titleWords = n.titleWords !== undefined ? cleanList(n.titleWords, 80) : cur.titleWords;
   const places = n.places !== undefined ? cleanList(n.places, 40) : cur.places;
   const titleChanged = !isDeepStrictEqual(titleWords, cur.titleWords);
   const placesChanged = !isDeepStrictEqual(places, cur.places);
@@ -360,7 +361,8 @@ async function entryPreview(e) {
   let after = f.kind === "role" ? await placeRole(add, md, f) : placeProject(add, md, f, e.place === "last");
   if (before.includes("\r\n")) after = after.replace(/\n/g, "\r\n");
   const sections = [...md.matchAll(/^##\s+(.+?)\s*$/gm)].map((m) => m[1].replace(/\*\*/g, "").trim());
-  return { ...f, duplicate, before, after, exists, sections };
+  // The fingerprint the save has to name, the same as career-ops' cv route gives.
+  return { ...f, duplicate, before, after, exists, hash: exists ? createHash("sha256").update(before, "utf8").digest("hex") : "", sections };
 }
 
 // Projects go first in their section unless asked for last (add-entry's own placement).
@@ -423,7 +425,32 @@ async function readFile(p) {
   let text;
   try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { throw new Error("That file isn't plain text. Choose a PDF or Word file instead."); }
   if (text.includes("\0")) throw new Error("That file has no readable text.");
-  return { name, kind: ext === ".tex" ? "latex" : ext === ".txt" ? "text" : "markdown", text };
+  if (ext === ".tex") return { name, kind: "latex", text, words: plainTex(text) };
+  return { name, kind: ext === ".txt" ? "text" : "markdown", text };
+}
+
+// Commands that only place things on the page: they go, with what they are given.
+const LAYOUT = /\\(?:vspace|hspace|vskip|hskip|setlength|addtolength|setcounter|fontsize|selectfont|color|definecolor|input|include|includegraphics|pagestyle|thispagestyle|rule|raisebox|label)\*?(?:\s*\[[^\]]*\])*(?:\s*\{[^{}]*\})*/g;
+/**
+ * The words of a LaTeX resume, for reading before an AI is there to lay them out: sections
+ * become "## ", items "- ", and what a command is given stays. It isn't a full reading of LaTeX.
+ */
+export function plainTex(tex) {
+  const all = String(tex).replace(/\r\n?/g, "\n").replace(/(^|[^\\])%.*$/gm, "$1");
+  let t = /\\begin\{document\}([\s\S]*?)(?:\\end\{document\}|$)/.exec(all)?.[1] ?? all;
+  // \phone and the like: short commands of the person's own, with nothing to fill in.
+  const own = [...all.matchAll(/\\(?:re)?newcommand\*?\s*\{?\\([A-Za-z]+)\}?\s*\{([^{}\n]*)\}/g)].sort((a, b) => b[1].length - a[1].length);
+  // Right after another command, a space keeps the two apart.
+  const said = (v) => (_, at, all) => (/[A-Za-z]/.test(all[at - 1] ?? "") ? " " : "") + v.replace(/\\textbar(?![A-Za-z])/g, "|").replace(/\\[A-Za-z]+/g, " ");
+  for (const [, name, value] of own) t = t.replace(new RegExp(`\\\\${name}(?![A-Za-z])(?:\\{\\})?`, "g"), said(value));
+  t = t.replace(/\\section\*?\s*\{([^{}]*)\}/g, "\n\n## $1\n").replace(/\\(?:sub)+section\*?\s*\{([^{}]*)\}/g, "\n\n### $1\n")
+    .replace(/\\item\b\s*(?:\[[^\]]*\])?/g, "\n- ").replace(/\\begin\s*\{[^{}]*\}(?:\s*\[[^\]]*\])?|\\end\s*\{[^{}]*\}/g, "\n").replace(LAYOUT, " ").replace(/\\\\(?:\[[^\]]*\])?|\\(?:par|newline)\b/g, "\n");
+  t = t.replace(/\\href\s*\{([^{}]*)\}\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g, (_, url, shown) => {
+    const text = shown.replace(/\\[A-Za-z]+\*?/g, " ").replace(/[{}~]/g, " ").trim();
+    return /^mailto:/i.test(url) ? text || url.slice(7) : text && !url.includes(text) ? `${text} (${url})` : url;
+  });
+  t = t.replace(/\}\s*\{/g, " | ").replace(/\\[A-Za-z@]+\*?/g, " ").replace(/\\([&%$#_{}])/g, (_, c) => (c === "{" || c === "}" ? " " : c)).replace(/\\[,;:! ]/g, " ").replace(/[{}]/g, " ").replace(/(^|[^\\])[$]/g, "$1").replace(/~/g, " ").replace(/---?/g, "-").replace(/&/g, (c, i, s) => (/\s/.test(s[i - 1] ?? " ") ? "&" : c));
+  return t.split("\n").map((l) => l.replace(/[ \t]+/g, " ").replace(/(?:\|\s*){2,}/g, "| ").replace(/^\s*\|\s*|\s*\|\s*$/g, "").replace(/^-\s*$/, "").trim()).join("\n").replace(/\n{2,}(?=- )/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 const WHY = {

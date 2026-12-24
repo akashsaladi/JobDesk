@@ -6,13 +6,13 @@ import { Dialog } from "../bits";
 import { Field, FormNote, rules, useForm } from "../form";
 import { notify, plainError } from "../notify";
 import { Diff } from "./Diff";
-import { previewEntry, saveCv, sectionsOf, type EntryPreview } from "./api";
+import { previewEntry, saveCv, sectionsOf, type CvBase, type EntryPreview } from "./api";
 
 type Kind = "project" | "internship" | "job";
 const EMPTY = { name: "", tagline: "", dates: "", link: "", org: "", location: "", title: "", start: "", end: "", points: "", tech: "" };
 
 export function AddEntryDialog({ open, onClose, person, cv, onSaved }: {
-  open: boolean; onClose: () => void; person: string; cv: string; onSaved: (text: string) => void;
+  open: boolean; onClose: () => void; person: string; cv: string; onSaved: (text: string, base: CvBase) => void;
 }) {
   const [kind, setKind] = useState<Kind>("project");
   const [f, setF] = useState(EMPTY);
@@ -57,8 +57,8 @@ export function AddEntryDialog({ open, onClose, person, cv, onSaved }: {
     if (!preview) return;
     setBusy(true); setErr("");
     try {
-      await saveCv(person, preview.after, preview.before, preview.exists);
-      onSaved(preview.after);
+      const base = await saveCv(person, preview.after, { exists: preview.exists, hash: preview.hash });
+      onSaved(preview.after, base);
       notify({ type: "ok", title: `Added ${preview.title} to your resume`, desc: "A backup of the old one was kept.", dur: 6000 });
       onClose();
     } catch (e) { setErr(plainError(e) ?? "Could not save."); }

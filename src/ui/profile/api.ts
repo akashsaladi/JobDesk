@@ -15,8 +15,10 @@ export type EntryInput = {
   org?: string; location?: string; title?: string; start?: string; end?: string; current?: boolean;
   points: string; tech?: string;
 };
-export type EntryPreview = { kind: string; section: string; title: string; markdown: string; duplicate: boolean; before: string; after: string; exists: boolean; sections: string[] };
-export type PickedFile = { name: string; kind: "pdf" | "docx" | "latex" | "markdown" | "text"; text?: string; base64?: string };
+export type EntryPreview = { kind: string; section: string; title: string; markdown: string; duplicate: boolean; before: string; after: string; exists: boolean; hash: string; sections: string[] };
+export type PickedFile = { name: string; kind: "pdf" | "docx" | "latex" | "markdown" | "text"; text?: string; base64?: string;
+  /** The words of a LaTeX file, without its commands. */
+  words?: string };
 export type Converted = { markdown: string; seed: { title?: string; roles?: string[]; location?: string } | null; notices: string[] };
 
 const step = async <T,>(person: string, args: Record<string, unknown>, onEvent?: (e: RunEvent) => void) => latex<T>(person, { action: "profile", ...args }, onEvent);
@@ -26,8 +28,21 @@ export const previewEntry = async (person: string, entry: EntryInput) => (await 
 export const readResumeFile = async (person: string, path: string) => (await step<PickedFile>(person, { op: "file", path })).done;
 export const convertResume = (person: string, text: string, cli: string, onEvent: (e: RunEvent) => void) => step<Converted>(person, { op: "convert", text, cli }, onEvent);
 
-/** Save cv.md only if it still holds what the person was shown; the old one is backed up. */
-export const saveCv = (person: string, content: string, before: string, exists: boolean) =>
-  call(person, "cv", { method: "POST", body: { content, backup: true, expected: { content: before, exists } } });
+/** Which cv.md the person was shown: `hash` is the engine's fingerprint of its text, "" when there was none. */
+export type CvBase = { exists: boolean; hash: string };
+export const readCv = async (person: string) => {
+  const r = await call<{ content?: string; exists?: boolean; hash?: string }>(person, "cv");
+  return { content: r.content ?? "", base: { exists: r.exists !== false, hash: r.hash ?? "" } as CvBase };
+};
+/** Save cv.md only if it still is the one the person was shown; the old one is backed up. Gives the new fingerprint. */
+export const saveCv = async (person: string, content: string, base: CvBase): Promise<CvBase> => {
+  try {
+    const r = await call<{ hash?: string }>(person, "cv", { method: "POST", body: { content, backup: true, expected: { hash: base.hash, exists: base.exists } } });
+    return { exists: true, hash: r.hash ?? "" };
+  } catch (e) {
+    if (/changed somewhere else/.test(String((e as Error)?.message ?? e))) throw new Error("Your resume was changed somewhere else since you opened it, so nothing was saved. Copy what you wrote, open My profile again and add it there.");
+    throw e;
+  }
+};
 
 export const sectionsOf = (md: string) => [...md.matchAll(/^##\s+(.+?)\s*$/gm)].map((m) => m[1].replace(/\*\*/g, "").trim());
