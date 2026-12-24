@@ -134,7 +134,8 @@ h3 { font-size: var(--t-dialog); font-weight: 650; margin: 0 0 6px; line-height:
 .search-cap:hover { width: 300px; background: var(--border); }
 .search-cap span { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; }
 .search-cap .kbd { flex: none; }
-.main { overflow-y: auto; flex: 1; }
+/* Up and down only: something too wide scrolls inside its own box, never the whole page. */
+.main { overflow: hidden auto; overscroll-behavior-x: none; flex: 1; }
 .page { max-width: 1000px; margin: 0 auto; padding: 26px 32px 90px; display: none; }
 .page.on { display: block; animation: rise .22s ease-out; }
 .page.full { max-width: none; padding: 0; height: 100%; }
@@ -330,8 +331,8 @@ textarea.input { resize: vertical; line-height: 1.55; }
 .note .nt { font-weight: 650; line-height: 1.35; padding-top: 1px; min-width: 0; overflow-wrap: anywhere; }
 .note .nd { font-size: var(--t-small); color: var(--muted); grid-column: 2; overflow-wrap: anywhere; }
 .note .nd code { font-family: var(--mono); font-size: 12px; background: var(--subtle); padding: 0 4px; border-radius: 4px; }
-.note .x { grid-column: 3; grid-row: 1; width: 24px; height: 24px; border: 0; background: none; border-radius: 6px; color: var(--faint); cursor: pointer; display: grid; place-items: center; opacity: 0; transition: opacity .15s, background .15s; }
-.note:hover .x, .note.error .x { opacity: 1; } .note .x:hover { background: var(--subtle); color: var(--text); }
+.note .x { grid-column: 3; grid-row: 1; width: 24px; height: 24px; border: 0; background: none; border-radius: 6px; color: var(--faint); cursor: pointer; display: grid; place-items: center; transition: background .15s; }
+.note .x:hover { background: var(--subtle); color: var(--text); }
 .note .nacts { grid-column: 2; display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 .note .nacts .btn { padding: 4px 10px; font-size: var(--t-small); }
 .note .np { grid-column: 2; height: 5px; border-radius: 99px; background: var(--subtle); overflow: hidden; margin-top: 6px; }
@@ -479,3 +480,8 @@ textarea.input { resize: vertical; line-height: 1.55; }
 .nav .count + .nav-dot { margin-left: 6px; }
 .attn-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #E5484D; margin-left: 8px; vertical-align: middle; }
 .drawer-open .notes { opacity: 0; pointer-events: none; transition: opacity .12s; }
+/* Work that goes on, in the bell's list and on the bell. */
+.drawer .di.work .nic { background: var(--brand-soft); color: var(--brand); }
+.drawer .di.work .np { grid-column: 2 / 4; height: 5px; border-radius: 99px; background: var(--subtle); overflow: hidden; margin: 4px 0; }
+.drawer .di.work .np i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--brand), var(--brand-2)); transition: width .5s ease; }
+.tb-btn.bell.busy::after { content: ""; position: absolute; inset: 1px; border-radius: 50%; border: 2px solid var(--brand); border-top-color: transparent; animation: spin 1.4s linear infinite; pointer-events: none; }

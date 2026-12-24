@@ -1,15 +1,14 @@
 // Side notifications. They slide in from the right and stack (4 at most).
-// Success and info fade after a few seconds, paused while the mouse is on them.
-// Errors stay until closed, give a small shake, and carry a button that fixes things.
-// "work" notes show a live progress bar and are updated in place.
-// Every finished note is also kept in the bell's list.
+// Every one leaves by itself after a while, paused while the mouse is on it. The X closes
+// one, and Esc closes them all. Nothing is lost: they are kept in the bell's list, with
+// their buttons. Work that goes on moves there too, and its progress shows in the list.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "../icons";
 import { hidePaths } from "../os";
 
 export type NoteType = "ok" | "error" | "info" | "work";
 export type NoteAction = { label: string; primary?: boolean; run?: () => void };
-export type Note = { id: number; type: NoteType; title: string; desc?: string; code?: string; actions?: NoteAction[]; dur?: number; pct?: number; leaving?: boolean; /** Stays until it is closed or answered. */ stay?: boolean };
+export type Note = { id: number; type: NoteType; title: string; desc?: string; code?: string; actions?: NoteAction[]; dur?: number; pct?: number; leaving?: boolean; /** Off the screen, while its work goes on: the bell's list shows it. */ tucked?: boolean };
 export type Past = { id: number; type: "ok" | "error" | "info"; title: string; desc?: string; at: Date; actions?: NoteAction[]; unread: boolean };
 
 let notes: Note[] = [];
@@ -23,11 +22,15 @@ const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f);
 
 const ICON: Record<NoteType, string> = { ok: "check-c", error: "alert", info: "bell", work: "loader" };
 
+/** How long a note stays on the screen. */
+const STAYS: Record<NoteType, number> = { ok: 6000, info: 6000, error: 12000, work: 8000 };
+const onScreen = () => notes.filter((x) => !x.leaving && !x.tucked);
+
 export function notify(n: Omit<Note, "id">) {
   const id = seq++;
   notes = [{ ...n, id }, ...notes];
   // Keep the stack short: the oldest note leaves first.
-  if (notes.filter((x) => !x.leaving).length > 4) close(notes.filter((x) => !x.leaving).at(-1)!.id);
+  if (onScreen().length > 4) putAway(onScreen().at(-1)!.id);
   if (n.type !== "work") remember(n);
   emit();
   return {
@@ -46,6 +49,13 @@ export function close(id: number) {
   notes = notes.map((x) => (x.id === id ? { ...x, leaving: true } : x));
   emit();
   setTimeout(() => { notes = notes.filter((x) => x.id !== id); emit(); }, 280);
+}
+/** Off the screen. Work that goes on stays in the bell's list until it is done. */
+function putAway(id: number) {
+  if (notes.find((x) => x.id === id)?.type !== "work") return close(id);
+  notes = notes.map((x) => (x.id === id ? { ...x, leaving: true } : x));
+  emit();
+  setTimeout(() => { notes = notes.map((x) => (x.id === id ? { ...x, leaving: false, tucked: true } : x)); emit(); }, 280);
 }
 export const ok = (title: string, desc?: string, actions?: NoteAction[]) => notify({ type: "ok", title, desc, actions });
 export const fail = (title: string, desc?: unknown, actions?: NoteAction[]) => notify({ type: "error", title, desc: plainError(desc), actions });
@@ -66,12 +76,18 @@ export function forget(id: number) { past = past.filter((p) => p.id !== id); emi
 export const useNotes = () => useSyncExternalStore(subscribe, () => snapshot);
 
 function NoteCard({ n }: { n: Note }) {
-  const timed = !n.stay && (n.type === "ok" || n.type === "info");
+  const stays = n.dur ?? STAYS[n.type];
+  // Counted here and not by the bar's animation: Windows can have animations switched off.
+  const left = useRef(stays), over = useRef(false);
+  useEffect(() => {
+    const t = setInterval(() => { if (!over.current && (left.current -= 250) <= 0) { clearInterval(t); putAway(n.id); } }, 250);
+    return () => clearInterval(t);
+  }, [n.id]);
   return (
-    <div className={`note ${n.type}${n.leaving ? " out" : ""}`} role={n.type === "error" ? "alert" : "status"}>
+    <div className={`note ${n.type}${n.leaving ? " out" : ""}`} role={n.type === "error" ? "alert" : "status"} onMouseEnter={() => { over.current = true; }} onMouseLeave={() => { over.current = false; }}>
       <div className="nic"><Icon name={ICON[n.type]} /></div>
       <div className="nt">{n.title}</div>
-      <button className="x" title="Close" onClick={() => close(n.id)}><Icon name="x" size="sm" /></button>
+      <button className="x" title="Close" aria-label="Close" onClick={() => putAway(n.id)}><Icon name="x" size="sm" /></button>
       {(n.desc || n.code) && <div className="nd">{n.desc}{n.code && <> <code>{n.code}</code></>}</div>}
       {n.type === "work" && <div className="np"><i style={{ width: `${n.pct ?? 5}%` }} /></div>}
       {!!n.actions?.length && (
@@ -81,20 +97,30 @@ function NoteCard({ n }: { n: Note }) {
           ))}
         </div>
       )}
-      {timed && <div className="timer" style={{ animationDuration: `${n.dur ?? 5000}ms` }} onAnimationEnd={() => close(n.id)} />}
+      {n.type !== "work" && <div className="timer" style={{ animationDuration: `${stays}ms` }} />}
     </div>
   );
 }
 
 export function Notifications() {
   const { notes } = useNotes();
-  return <div className="notes" aria-live="polite">{notes.map((n) => <NoteCard key={n.id} n={n} />)}</div>;
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      // Esc closes what is on top first: a dialog, a menu or the bell's list.
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(".scrim.on, .drawer.on, .pswitch.on, [role=menu]:not([aria-hidden=true])")) return;
+      onScreen().forEach((n) => putAway(n.id));
+    };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, []);
+  return <div className="notes" aria-live="polite">{notes.filter((n) => !n.tucked).map((n) => <NoteCard key={n.id} n={n} />)}</div>;
 }
 
 export function Bell({ onClick, open }: { onClick: () => void; open?: boolean }) {
-  const { unread } = useNotes();
+  const { unread, notes } = useNotes();
+  const busy = notes.filter((n) => n.type === "work" && !n.leaving).length;
   return (
-    <button className={`tb-btn bell${open ? " on" : ""}`} title="Notifications" aria-label={unread ? `Notifications, ${unread} new` : "Notifications"} aria-expanded={!!open} aria-haspopup="dialog" onClick={onClick}>
+    <button className={`tb-btn bell${open ? " on" : ""}${busy ? " busy" : ""}`} title={busy ? `Notifications · ${busy} running` : "Notifications"} aria-label={`Notifications${unread ? `, ${unread} new` : ""}${busy ? `, ${busy} running` : ""}`} aria-expanded={!!open} aria-haspopup="dialog" onClick={onClick}>
       <Icon name="bell" />
       {unread > 0 && <b style={{ display: "block" }}>{unread > 9 ? "9+" : unread}</b>}
     </button>
@@ -105,7 +131,8 @@ const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 /** The bell's list. Closes on a click outside it (not on the bell, which toggles it) or Esc. */
 export function Drawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { past } = useNotes();
+  const { past, notes } = useNotes();
+  const running = notes.filter((n) => n.type === "work" && !(n.leaving && !n.tucked));
   const box = useRef<HTMLElement>(null);
   const [, tick] = useState(0);
   useEffect(() => {
@@ -152,7 +179,16 @@ export function Drawer({ open, onClose }: { open: boolean; onClose: () => void }
         {past.length > 0 && <button className="link-btn" onClick={clearPast}>Clear all</button>}
       </div>
       <div className="dl">
-        {past.length === 0 && <div className="empty"><Icon name="bell" /><div>You're all caught up</div><span className="small">Finished checks, resumes and other updates show up here.</span></div>}
+        {running.length > 0 && <><div className="dg">Running now</div>{running.map((n) => (
+          <div key={n.id} className="di work">
+            <div className="nic"><Icon name="loader" size="sm" className="spin" /></div>
+            <div className="dt">{n.title}</div>
+            {n.desc && <div className="dd">{n.desc}</div>}
+            <div className="np"><i style={{ width: `${n.pct ?? 5}%` }} /></div>
+            {n.actions?.map((a) => <div key={a.label} className="dm"><button className="link-btn" onClick={() => a.run?.()}>{a.label}</button></div>)}
+          </div>
+        ))}</>}
+        {past.length === 0 && !running.length && <div className="empty"><Icon name="bell" /><div>You're all caught up</div><span className="small">Finished checks, resumes and other updates show up here.</span></div>}
         {today.length > 0 && <><div className="dg">Today</div>{today.map(item)}</>}
         {earlier.length > 0 && <><div className="dg">Earlier</div>{earlier.map(item)}</>}
       </div>

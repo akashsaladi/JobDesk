@@ -40,6 +40,8 @@ html, body { background: transparent !important; }
 .md td:first-child, .md th:first-child { min-width: 110px; }
 .md th { color: var(--muted); font-weight: 650; }
 .md code { font-family: var(--mono); font-size: 12px; background: var(--subtle); padding: 0 4px; border-radius: 4px; }
+.md pre { margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; background: var(--subtle); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.md pre code { background: none; padding: 0; }
 .md blockquote { margin: 0 0 10px; padding: 4px 12px; border-left: 3px solid var(--border); color: var(--muted); }
 .md a { overflow-wrap: break-word; }
 .md td a { overflow-wrap: anywhere; }
