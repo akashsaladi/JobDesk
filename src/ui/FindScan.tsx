@@ -4,11 +4,11 @@
 //   Big job sites: career-ops' explore route over every public Greenhouse, Lever,
 //     Ashby and Workday board, filtered by the person's search words. The person
 //     picks which results to keep.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Icon } from "../icons";
-import { useApp, colorsFor, store, type InboxJob } from "../state";
+import { useApp, colorsFor, readPipeline, store, type InboxJob } from "../state";
 import { setBoard, setMap } from "../find";
 import { soughtWords } from "../field";
 import { fitsOf, setWants, suits, useWants } from "../my-field";
@@ -80,8 +80,11 @@ const scheduleKey = (root: string, person: string) => `scanSchedule.${root}.${pe
 const disabledSchedule = { hours: 0, next: 0 };
 const retried = new Set<string>();
 
+/** Whose jobs the last notification was about: a click on it opens theirs. */
+let toldAbout = "";
 /** Shows it in Job Desk, and as the computer's own notification when Job Desk isn't in front. */
-function announce(title: string, desc: string, open: () => void) {
+function announce(person: string, { title, desc }: { title: string; desc: string }, open: () => void) {
+  toldAbout = person;
   notify({ type: "ok", title, desc, dur: 8000, actions: [{ label: "See them", primary: true, run: open }] });
   if (!isPhone && !document.hasFocus()) invoke("notice_show", { title, body: desc }).catch((e) => console.info("No notification:", e));
 }
@@ -92,19 +95,21 @@ async function newOnes(result: ScanResult, person: string) {
   const added = store.get<{ inbox: InboxJob[] }>(`data.${person}`, { inbox: [] }).inbox.filter((j) => !j.done && result.addedUrls.includes(j.url));
   return added.filter((j) => suits(j, fits) === "yes");
 }
-const saysNew = (jobs: InboxJob[]) => jobs.length === 1
-  ? { title: `New job for you: ${jobs[0].role}`, desc: `${jobs[0].company}${jobs[0].location ? `, ${jobs[0].location}` : ""}` }
-  : { title: `${num(jobs.length)} new jobs for you`, desc: few(jobs.map((j) => `${j.role} at ${j.company}`), 2) };
+const saysNew = (jobs: InboxJob[], who = "you") => jobs.length === 1
+  ? { title: `New job for ${who}: ${jobs[0].role}`, desc: `${jobs[0].company}${jobs[0].location ? `, ${jobs[0].location}` : ""}` }
+  : { title: `${num(jobs.length)} new jobs for ${who}`, desc: few(jobs.map((j) => `${j.role} at ${j.company}`), 2) };
 
 // A due scan runs once when the profile next becomes active, including after sleep.
 export function ScheduledScans() {
-  const { root, person, personName, refresh, go } = useApp();
+  const { root, person, personName, refresh, go, switchPerson } = useApp();
+  // Someone else can be on the screen by the time a scan ends. Its jobs are told about all the same.
+  const now = useRef(person);
+  now.current = person;
   // A click on the computer's notification brings Job Desk to the front, at the new jobs.
-  useEffect(() => { const off = listen("notice", () => go({ name: "find" })); return () => { off.then((f) => f()).catch(() => {}); }; }, [go]);
+  useEffect(() => { const off = listen("notice", () => { if (toldAbout) switchPerson(toldAbout); go({ name: "find" }); }); return () => { off.then((f) => f()).catch(() => {}); }; }, [go, switchPerson]);
   useEffect(() => {
     if (!root || !person) return;
     const key = scheduleKey(root, person);
-    let active = true;
     const check = async () => {
       const schedule = store.get(key, disabledSchedule);
       const current = kept.get(person);
@@ -121,10 +126,11 @@ export function ScheduledScans() {
         const result = await scanBySchedule(person);
         if (result.stopped) return;
         if (result.found) retried.delete(key);
-        if (active && result.added) {
-          await refresh();
+        if (result.added) {
+          const here = now.current === person;
+          await (here ? refresh() : readPipeline(person, false));
           const jobs = await newOnes(result, person);
-          if (jobs.length) { const s = saysNew(jobs); announce(s.title, s.desc, () => go({ name: "find" })); }
+          if (jobs.length) announce(person, saysNew(jobs, here ? undefined : personName), () => { switchPerson(person); go({ name: "find" }); });
         }
         if (!result.found && result.failed.length) { soon(); fail(`${personName} · Scheduled scan`, followSummary(result)); }
       } catch (error) {
@@ -136,8 +142,8 @@ export function ScheduledScans() {
     };
     check();
     const timer = window.setInterval(check, 60000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [root, person, personName, refresh, go]);
+    return () => window.clearInterval(timer);
+  }, [root, person, personName, refresh, go, switchPerson]);
   return null;
 }
 
@@ -183,7 +189,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
       await refresh();
       if (r.added) {
         const jobs = await newOnes(r, person);
-        if (jobs.length) { const s = saysNew(jobs); announce(s.title, s.desc, () => go({ name: "find" })); }
+        if (jobs.length) announce(person, saysNew(jobs), () => go({ name: "find" }));
       }
       setSt((s) => s.mode === "follow" ? { ...s, running: false, cancel: undefined, result: r } : s);
     } catch (e) {

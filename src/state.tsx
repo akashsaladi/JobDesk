@@ -49,7 +49,8 @@ const seqs = new Map<string, number>();
 const inflight = new Map<string, { seq: number; p: Promise<Data | null> }>();
 const loadedAt = new Map<string, number>();
 
-function readPipeline(who: string, reuse: boolean): Promise<Data | null> {
+/** Reads someone's jobs and keeps them, also when another person is on the screen. */
+export function readPipeline(who: string, reuse: boolean): Promise<Data | null> {
   const cur = inflight.get(who);
   if (reuse && cur) return cur.p;
   const seq = (seqs.get(who) ?? 0) + 1;
