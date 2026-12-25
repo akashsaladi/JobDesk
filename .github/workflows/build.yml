@@ -51,6 +51,8 @@ jobs:
         run: |
           npm run engine:deps
           node scripts/test-engine-replies.mjs
+          node scripts/test-ai-models.mjs
+          for t in after mock pack practice questions ready; do node scripts/test-interview-$t.mjs; done
           node scripts/test-one-page.mjs
           node scripts/test-resumes.mjs
           node scripts/test-resumes.mjs --browser

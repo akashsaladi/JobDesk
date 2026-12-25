@@ -66,7 +66,8 @@ The PDF updates when you pause, and the new one arrives through a drop of liquid
 
 - **Apply with Job Desk** opens the real application form and types in the answers you checked. It never submits for you.
 - Write cover letters, emails to recruiters and answers to form questions, then edit them before you use them.
-- Follow each application from Applied to Offer, with follow-up dates, interview practice and closing dates.
+- Follow each application from Applied to Offer, with follow-up dates and closing dates.
+- Prepare for the interview of one job: its likely questions, practice interviews, timed tests and a few questions each day.
 
 ## Download
 

@@ -327,7 +327,7 @@ async function open(due, { start = "Find jobs", phone, ...o } = {}) {
     ran: () => js(() => window.t.calls.filter((c) => c.route === "run").map((c) => c.body)),
     key: async (key, code) => { for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, ...(key === "Enter" && type === "keyDown" ? { text: "\r" } : {}) }); },
     job: async (company) => { await page.click(phone ? "Jobs" : "My jobs"); await until(`${company} in the list`, (x) => { const b = [...document.querySelectorAll(".item.job")].find((e) => e.innerText.includes(x)); b?.click(); return !!b; }, `${company} ·`); await page.says("Tailored resume"); },
-    shot: async (name) => { await sleep(450); fs.writeFileSync(path.join(shots, `${name}.png`), Buffer.from((await cdp("Page.captureScreenshot", { format: "png" })).result.data, "base64")); },
+    shot: async (name) => { await sleep(450); fs.writeFileSync(path.join(shots ?? process.env.SHOTS, `${name}.png`), Buffer.from((await cdp("Page.captureScreenshot", { format: "png" })).result.data, "base64")); },
     close: () => closeTab(tab.id),
   };
   // The opening picture covers the app for five seconds, and nothing under it takes the keyboard.

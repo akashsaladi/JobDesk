@@ -33,6 +33,11 @@ const ask = (msg) => new Promise((done, no) => {
 });
 
 try {
+  // The installer has a list of the engine files. One that is not on it is missing in the installed app.
+  const listed = JSON.parse(fs.readFileSync(path.join(app, "src-tauri", "tauri.conf.json"), "utf8")).bundle.resources;
+  const engine = fs.readdirSync(path.join(app, "engine"), { recursive: true }).map((x) => String(x).replaceAll("\\", "/")).filter((x) => /\.(mjs|json|tex)$/.test(x));
+  assert.deepEqual(engine.filter((x) => !listed[`../engine/${x}`] && !["probe.mjs", "show.mjs", "timing.mjs", "try.mjs"].includes(x)), [], "engine files the installer leaves out");
+  console.log("ok    the installer takes every engine file");
   const list = await ask({ route: "output" });
   assert.deepEqual(list.json.files.map((f) => f.path), ["interview-prep/example-labs-analyst.md"]);
   console.log("ok    the guides are listed");

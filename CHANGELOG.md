@@ -2,12 +2,20 @@
 
 Older versions are described on the [releases page](https://github.com/akashsaladi/JobDesk/releases).
 
-## 0.3.9
+## 0.4.0
 
-Your resume comes first now, Find jobs keeps to your field, and updates install without an installer window.
+Interview prep is built around the job you pick, you choose the model your AI assistant uses, your resume comes first, and updates install without an installer window.
 
 ### New
 
+- **Prepare for one job.** Pick a job in Interview prep and press **Prepare me for this job**. You see what the job asks for next to what your resume shows, what is missing, what to do tonight, likely questions and a practice test. It uses your AI plan once.
+- **What to do next.** Interview prep shows what is ready for your next interview and the one thing to do now.
+- **Questions for each day.** 160 questions with answers on machine learning, LLMs, Python, SQL, data structures, HR and more, plus one for each tool on your resume. What you find hard comes back sooner. Works without AI.
+- **Practice that feels real.** Practise your resume and one project in depth, pick a friendly or tough interviewer, hear the questions, record yourself and listen back, get a hint, or try an answer again. You can get all the feedback at the end, which uses your AI plan once.
+- **Practice tests and coding problems.** Timed aptitude, computer science, Python and machine learning tests, and a list of well known coding problems by pattern.
+- **After an interview.** Note what they asked and how it went. Your progress and what to work on come from it.
+- **Story ideas from your resume** for My stories, with the missing parts asked as questions.
+- **Choose the model and the effort** for Claude Code, Codex and Antigravity in **Settings**.
 - **Your resume comes first.** The first setup starts by asking for it, as a PDF, Word or LaTeX file, and fills in your name and email from it. A profile without a resume is asked for one when Job Desk opens, and again before a fit check, because every score compares the job with it. A LaTeX file becomes your main resume too.
 - **Only jobs in your field.** Find jobs leaves out jobs in another field, such as an electrical job when you look for AI work, and jobs that ask for years of experience when you look for an internship. It says how many it left out, and **Show them** brings them back.
 - **Internships, with one click.** Choose **Internships**, **Full-time jobs** or both on Find jobs. With internships on, searches also find titles like "AI Intern". The inbox can show only internships or only jobs.
@@ -17,11 +25,15 @@ Your resume comes first now, Find jobs keeps to your field, and updates install 
 
 ### Better
 
+- **When an AI run fails, Job Desk says why:** a used up limit and when it resets, a sign-in that ended, a model your account doesn't have, or no internet. The note has a button that helps.
+- **Prep guides are easier to study.** Parts you can open and close, the most important things first, and the likely questions with a button to practise them.
+- Answers from Antigravity no longer have links to files on your computer in them, and its steps show while it works.
 - **Updates like you know them from other apps.** Job Desk downloads a new version in the background and then asks. Choose **Restart to update**: it closes for a moment and opens again by itself, with no installer window.
 - **Notes don't stay in the way.** Every note leaves the screen by itself. Esc closes them all, and the X closes one. They stay in the bell, with their buttons, and so does the progress of work that is still going on.
 
 ### Fixed
 
+- A prep guide showed only the word "undefined".
 - The page of a job moved sideways when its report had long lines.
 
 ### Good to know
