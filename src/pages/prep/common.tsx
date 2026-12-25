@@ -1,5 +1,5 @@
 // Pieces the interview kit tabs share: the engine call and a job picker.
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { latex, latexNow, type RunEvent } from "../../engine";
 import type { Application } from "../../state";
 
@@ -25,4 +25,21 @@ export function JobSelect({ apps, value, onChange, placeholder = "Pick a job", s
       {list.map((a) => <option key={a.n} value={a.n}>{a.company}, {a.role}</option>)}
     </select>
   );
+}
+
+/* ===== Going from one tab to another, with something to start there ===== */
+export type PrepTab = "guides" | "questions" | "practice" | "stories" | "tests" | "plan" | "after";
+/** `job`: the tracker number. `questions`: the ones to practise. */
+export type PrepAsk = { tab: PrepTab; job?: string; questions?: string[]; round?: string };
+let asked: PrepAsk | null = null;
+const listeners = new Set<() => void>();
+export function prepGo(to: PrepAsk) { asked = to; listeners.forEach((f) => f()); }
+/** The tab somebody asked for. Prep.tsx switches to it. */
+export function usePrepTab(open: (t: PrepTab) => void) {
+  useEffect(() => { const f = () => { if (asked) open(asked.tab); }; f(); listeners.add(f); return () => { listeners.delete(f); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+}
+/** What this tab was asked to start with, once. Null when it was opened by its own button. */
+export function useAsked(tab: PrepTab): PrepAsk | null {
+  const [mine] = useState(() => { if (asked?.tab !== tab) return null; const a = asked; asked = null; return a; });
+  return mine;
 }

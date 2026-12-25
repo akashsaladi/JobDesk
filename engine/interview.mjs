@@ -23,9 +23,13 @@ export const safeReport = (r) => (r && /^reports\/[\w.-]+\.md$/.test(r) ? r : nu
 
 export async function handle(a, send, signal) {
   const act = String(a.action);
-  if (/^kit-(stories|story-save|story-delete|match)$/.test(act)) return (await import("./interview-stories.mjs")).handle(a);
+  if (/^kit-(stories|story-save|story-delete|story-draft|match)$/.test(act)) return (await import("./interview-stories.mjs")).handle(a, send, signal);
   if (/^kit-practice/.test(act)) return (await import("./interview-practice.mjs")).handle(a, send, signal);
   if (/^kit-test/.test(act)) return (await import("./interview-tests.mjs")).handle(a);
   if (/^kit-plan/.test(act)) return (await import("./interview-plan.mjs")).handle(a, send, signal);
+  if (/^kit-ready/.test(act)) return (await import("./interview-ready.mjs")).handle(a, send, signal);
+  if (/^kit-question/.test(act)) return (await import("./interview-questions.mjs")).handle(a, send, signal);
+  if (/^kit-mock/.test(act)) return (await import("./interview-mock.mjs")).handle(a, send, signal);
+  if (/^kit-(debrief|progress)/.test(act)) return (await import("./interview-debrief.mjs")).handle(a, send, signal);
   throw new Error("unknown interview action");
 }

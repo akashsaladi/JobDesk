@@ -96,6 +96,8 @@ async function callLatex(msg) {
     else if (a.action === "resume-archive") json = await (await import("./resumes.mjs")).archive(a);
     else if (a.action === "resume-label") json = await (await import("./resumes.mjs")).label(a);
     else if (a.action === "ai-check") json = await (await import("./agent.mjs")).check(a, ac.signal);
+    else if (a.action === "ai-models") json = await (await import("./ai-models.mjs")).list(a, ac.signal);
+    else if (a.action === "ai-choose") json = await (await import("./ai-models.mjs")).choose(a);
     else if (a.action === "new-person") json = await (await import("./setup.mjs")).newPerson(a);
     else if (a.action === "cover") json = await (await import("./cover.mjs")).make(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
     else if (a.action === "prep") json = await (await import("./prep.mjs")).make(a, (ev) => out({ id, status: 200, event: ev }), ac.signal);
@@ -175,7 +177,8 @@ async function handle(msg) {
       if (route === "status" && method === "POST" && res.ok) await noteStatus(body, json);
       return out({ id, status, json });
     }
-    if (type.startsWith("text/plain") || type.includes("ndjson") || type.includes("event-stream")) {
+    // A file that was asked for (GET) comes back whole. Only runs (POST) are streamed.
+    if ((type.startsWith("text/plain") && method !== "GET") || type.includes("ndjson") || type.includes("event-stream")) {
       // Streamed runs: pass each line on as it arrives.
       const reader = res.body.getReader();
       running.get(id).reader = reader;

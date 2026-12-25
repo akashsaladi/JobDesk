@@ -24,9 +24,13 @@ function find(base) {
 // file, which reaches the real one as "jobdesk-real:<name>".
 //  cv-draft-store   keeps a copy of each tailored resume's content before career-ops deletes it
 //  tailored-cv-run  makes the resume in the template that was picked, LaTeX ones too
+//  spawn-cli        starts an AI assistant with the model and effort chosen in Settings
+//  clis             the AI assistants, with what JobDesk knows about running each one
 const SWAPS = [
   { name: "cv-draft-store", file: "lib/cv-draft-store.mjs", ours: "./cv-draft-keep.mjs" },
   { name: "tailored-cv-run", file: "lib/tailored-cv-run.ts", ours: "./tailored-run.mjs" },
+  { name: "spawn-cli", file: "lib/spawn-cli.mjs", ours: "./ai-launch.mjs" },
+  { name: "clis", file: "lib/clis.ts", ours: "./ai-clis.mjs" },
 ];
 const real = (file) => path.join(webSrc, ...file.split("/"));
 /** JobDesk's file for a module path, with or without its extension, or null. */

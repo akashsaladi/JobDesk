@@ -106,7 +106,7 @@ async function send(person: string, msg: object, onEvent?: (e: RunEvent) => void
 }
 
 // Requests that only read. A phone keeps their answers for when the computer is away.
-const READS = new Set(["read", "resumes", "resume-templates", "files", "versions", "kit-stories", "kit-tests", "kit-plan", "find-list", "find-search"]);
+const READS = new Set(["read", "resumes", "resume-templates", "files", "versions", "kit-stories", "kit-tests", "kit-plan", "kit-ready", "kit-questions", "kit-mock-list", "kit-progress", "ai-models", "find-list", "find-search"]);
 function onlyReads(m: any) {
   if (m.route) return m.method === "GET";
   if (m.lib) return true;

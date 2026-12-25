@@ -11,11 +11,14 @@ import Stories from "./prep/Stories";
 import Practice from "./prep/Practice";
 import Tests from "./prep/Tests";
 import Plan from "./prep/Plan";
+import Questions from "./prep/Questions";
+import After from "./prep/After";
+import { usePrepTab, type PrepTab } from "./prep/common";
 
 type F = { path: string; size: number; mtime: number };
 const reportPath = (a: Application) => /\]\(\.\.\/(reports\/[^)]+\.md)\)/.exec(a.report || "")?.[1];
-const TABS = [["guides", "Guides"], ["stories", "My stories"], ["practice", "Practice interview"], ["tests", "Online tests"], ["plan", "Plan and calendar"]] as const;
-type Tab = (typeof TABS)[number][0];
+const TABS: [PrepTab, string][] = [["guides", "Guides"], ["questions", "Questions"], ["practice", "Practice interview"], ["stories", "My stories"], ["tests", "Online tests"], ["plan", "Plan and calendar"], ["after", "After an interview"]];
+type Tab = PrepTab;
 let lastTab: Tab = "guides";
 const title = (p: string) => p.replace(/^interview-prep\//, "").replace(/\.md$/, "").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
@@ -27,6 +30,7 @@ export default function Prep() {
   const [pick, setPick] = useState(false);
   const [tab, setTabState] = useState<Tab>(lastTab);
   const setTab = (t: Tab) => { lastTab = t; setTabState(t); };
+  usePrepTab(setTab);
 
   const load = useCallback(async () => {
     try {
@@ -40,7 +44,7 @@ export default function Prep() {
   useEffect(() => {
     if (!open) return;
     setText("");
-    call<string>(person, "output", { query: { file: open } }).then((t) => setText(String(t))).catch((e) => setText(`Could not open this guide. ${e}`));
+    call<string>(person, "output", { query: { file: open } }).then((t) => setText(t || "This guide is empty.")).catch((e) => setText(`Could not open this guide. ${e}`));
   }, [open, person]);
 
   const make = (a: Application) => {
@@ -65,7 +69,7 @@ export default function Prep() {
         {tab === "guides" && <button className="btn primary pill" onClick={() => setPick(true)}>Prepare for an interview<span className="arr"><Icon name="plus" size="sm" /></span></button>}
       </div>
       <div className="tabs">{TABS.map(([k, label]) => <button key={k} className={`tab${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{label}</button>)}</div>
-      {tab === "stories" ? <Stories /> : tab === "practice" ? <Practice /> : tab === "tests" ? <Tests /> : tab === "plan" ? <Plan /> : !files ? <Skeleton rows={3} /> : guides.length === 0 && !bank
+      {tab === "stories" ? <Stories /> : tab === "practice" ? <Practice /> : tab === "tests" ? <Tests /> : tab === "plan" ? <Plan /> : tab === "questions" ? <Questions /> : tab === "after" ? <After /> : !files ? <Skeleton rows={3} /> : guides.length === 0 && !bank
         ? <Empty icon="mic" title="No prep guides yet"><p className="small">Got an interview? Pick the job and Job Desk researches the company and writes a guide. It takes about 5 minutes.</p></Empty>
         : <div className="prep-guides">
             <div className="stack" style={{ gap: 4 }}>

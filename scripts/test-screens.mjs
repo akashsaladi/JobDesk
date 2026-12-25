@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { createServer } from "vite";
 
 const args = process.argv.slice(2);
@@ -148,9 +149,12 @@ function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSe
   const say = (m) => callbacks.get(heard)?.({ event: "engine", id: 0, payload: { person: "asha", gen: 1, line: JSON.stringify(m) } });
   /** End a company scan with what it found. */
   t.finish = (s, r = {}) => { t.scans = t.scans.filter((x) => x !== s); say({ id: s.id, status: 200, json: { scanned: 1, found: 5, filtered: 0, duplicates: 0, added: 0, addedUrls: [], failed: [], skipped: 0, ...r } }); };
+  // Files in scripts/screens add answers of their own: t.more.push((m, ok, say) => true when it answered).
+  t.more = [];
   const answer = (m) => {
     const ok = (json) => setTimeout(() => say({ id: m.id, status: 200, json }), 5);
     const a = m.latex;
+    if (!m.cancel && t.more.some((f) => f(m, ok, say))) return;
     if (m.cancel) { const s = t.scans.find((x) => x.id === m.id); if (s) t.finish(s, { stopped: true }); return; }
     if (m.route === "pipeline") return ok({ applications: t.apps, inbox: t.inbox });
     if (m.route === "documents") return ok([]);
@@ -305,6 +309,7 @@ async function open(due, { start = "Find jobs", phone, ...o } = {}) {
     await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   } else if (shots) await cdp("Emulation.setDeviceMetricsOverride", { width: 1300, height: 900, deviceScaleFactor: 1, mobile: false });
   await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(${pretend})(${JSON.stringify({ due, ...o })})` });
+  for (const x of extra) if (x.pretend) await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `if (window.t) (${x.pretend})(window.t, ${JSON.stringify(o)})` });
   await cdp("Page.navigate", { url });
   const page = {
     js, until,
@@ -332,7 +337,11 @@ async function open(due, { start = "Find jobs", phone, ...o } = {}) {
 }
 
 /* ===== What someone does ===== */
+// Parts with a file of their own: { pretend(t, o), cases({ open, assert, sleep }) }.
+const partsDir = path.join(import.meta.dirname, "screens");
+const extra = await Promise.all(fs.readdirSync(partsDir).filter((f) => f.endsWith(".mjs")).sort().map((f) => import(pathToFileURL(path.join(partsDir, f)).href)));
 const cases = {
+  ...Object.assign({}, ...extra.map((x) => x.cases?.({ open, assert, sleep }) ?? {})),
   "update: it downloads by itself, asks, waits for work that goes on and installs": async () => {
     const p = await open(false, { start: "My jobs", newest: { version: "0.3.8", notes: "## New\n\n- **Faster lists** on every page." }, resumes: true });
     await p.until("the download to start", () => !!window.t.got && !!window.t.progress);

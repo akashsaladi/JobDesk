@@ -50,6 +50,7 @@ jobs:
       - name: Resume templates and what each resume was used for
         run: |
           npm run engine:deps
+          node scripts/test-engine-replies.mjs
           node scripts/test-one-page.mjs
           node scripts/test-resumes.mjs
           node scripts/test-resumes.mjs --browser

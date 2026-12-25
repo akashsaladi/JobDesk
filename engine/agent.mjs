@@ -13,7 +13,7 @@ export async function runAgent({ kind, prompt, cli = "claude", timeoutMs = 300_0
   const web = path.join(codeRoot(), "web", "src", "lib");
   const imp = (f) => import(pathToFileURL(path.join(web, f)).href);
   const [{ resolveCliOrFallback }, { spawnHeadlessCli }, { claudeCliArgs }, { capabilitiesFor }, support] = await Promise.all([
-    imp("clis.ts"), imp("spawn-cli.mjs"), imp("claude-invocation.mjs"), imp("worker-capabilities.mjs"), imp("run-cli-support.mjs"),
+    import("./ai-clis.mjs"), import("./ai-launch.mjs"), imp("claude-invocation.mjs"), imp("worker-capabilities.mjs"), imp("run-cli-support.mjs"),
   ]);
   const resolved = resolveCliOrFallback(cli);
   if (!resolved) throw new Error("No AI assistant is installed. Install Claude Code, then try again.");
