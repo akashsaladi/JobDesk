@@ -34,7 +34,7 @@ Your files stay in a folder on your computer. Scoring and writing use an AI assi
 
 ### Find jobs and check the fit
 
-Follow companies, search across job sites, paste a link or a LinkedIn alert, or sync Haveloc if your college uses it. **Check fit** gives a job a score out of 5 and a report on what matches, what is missing and what the pay looks like.
+Follow companies, search across job sites, paste a link or a LinkedIn alert, or sync Haveloc if your college uses it. Say whether you want internships, full-time jobs or both. Jobs outside your field are left out, and your computer can notify you when a new one turns up. **Check fit** gives a job a score out of 5 and a report on what matches, what is missing and what the pay looks like.
 
 | Find jobs | Fit report |
 |---|---|
@@ -54,7 +54,7 @@ Each resume is on the shelf once, with the companies you sent it to and how many
 
 ### Write your own resume too
 
-Press **New resume** on the shelf to start from a template, a blank page, a copy of one you have, or LaTeX code from Overleaf or anywhere else. Name it, rename it or duplicate it, give it your own label, and use it for any job. To use a LaTeX file you have as your main resume, choose **Use my LaTeX file** on its card.
+Press **New resume** on the shelf to start from a template, a blank page, a copy of one you have, or LaTeX code from Overleaf or anywhere else. Name it, rename it or duplicate it, give it your own label, and use it for any job. **Make it the main resume** puts any of them in the main one's place. To use a LaTeX file you have as your main resume, choose **Use my LaTeX file** on its card.
 
 ### A LaTeX editor, with the PDF beside it
 
@@ -104,7 +104,7 @@ chmod +x <file>.AppImage && ./<file>.AppImage
 ### Get started
 
 1. Open Job Desk and choose where to keep your files. It suggests `Documents/JobDesk`.
-2. Add your details, choose your resume (PDF, Word or LaTeX) and pick the jobs you want.
+2. Choose your resume (PDF, Word or LaTeX), check your details and pick the jobs you want.
 3. [Choose an AI assistant](#choose-an-ai-assistant), then press **Install**, **Sign in** and **Test it**.
 4. For the **Simple** and **Classic** templates, choose **Install** next to MiKTeX (BasicTeX on a Mac, TeX Live on Linux). It is free, about 150 MB on Windows, 210 MB on a Mac and up to 900 MB on Linux. The web page templates need Chrome, Edge, Brave or Chromium instead.
 
@@ -127,7 +127,7 @@ Then run `claude`, `agy` or `codex` once to sign in.
 
 ### Update
 
-When a new version is out, a note in Job Desk tells you what changed. Choose **Update now** and it downloads the new version, checks that it is genuine, installs it and opens again. On Android the note has a download button, and you install the APK yourself. You can look any time with **Settings > About > Check for updates**.
+Job Desk downloads a new version in the background, checks that it is genuine, and tells you when it is ready. Choose **Restart to update**: it closes for a moment and opens again by itself. On Android the note has a download button, and you install the APK yourself. You can look any time with **Settings > About > Check for updates**.
 
 Versions before 0.3.7 can't do this yet. Close Job Desk and install the newer version over it once. Your files stay where they are.
 

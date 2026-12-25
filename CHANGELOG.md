@@ -2,6 +2,32 @@
 
 Older versions are described on the [releases page](https://github.com/akashsaladi/JobDesk/releases).
 
+## 0.3.9
+
+Your resume comes first now, Find jobs keeps to your field, and updates install without an installer window.
+
+### New
+
+- **Your resume comes first.** The first setup starts by asking for it, as a PDF, Word or LaTeX file, and fills in your name and email from it. A profile without a resume is asked for one when Job Desk opens, and again before a fit check, because every score compares the job with it. A LaTeX file becomes your main resume too.
+- **Only jobs in your field.** Find jobs leaves out jobs in another field, such as an electrical job when you look for AI work, and jobs that ask for years of experience when you look for an internship. It says how many it left out, and **Show them** brings them back.
+- **Internships, with one click.** Choose **Internships**, **Full-time jobs** or both on Find jobs. With internships on, searches also find titles like "AI Intern". The inbox can show only internships or only jobs.
+- **Notifications for new jobs.** Set **Look for new jobs and tell me** on Find jobs. When a new job in your field turns up, your computer shows a notification, also while Job Desk is minimised. Job Desk has to be open for this.
+- **Make any resume the main one.** Every resume on the shelf has **Make it the main resume**. The one before stays on the shelf, and applications you sent keep the resume they went out with.
+- **The LaTeX editor asks what to open** when you start it from More tools: one of your resumes, a new one, or a file you have.
+
+### Better
+
+- **Updates like you know them from other apps.** Job Desk downloads a new version in the background and then asks. Choose **Restart to update**: it closes for a moment and opens again by itself, with no installer window.
+- **Notes don't stay in the way.** Every note leaves the screen by itself. Esc closes them all, and the X closes one. They stay in the bell, with their buttons, and so does the progress of work that is still going on.
+
+### Fixed
+
+- The page of a job moved sideways when its report had long lines.
+
+### Good to know
+
+- The update from 0.3.8 to this version is still done by the old version, so its installer window shows one last time.
+
 ## 0.3.8
 
 This one fixes saving your resume in My profile. Please update.
