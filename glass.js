@@ -68,7 +68,8 @@ function glass() {
     vec2 d = texture(field, (q + 70.) / vec2(440., 378.)).rg - length(p - q);
     float b = drop.z - length(p - drop.xy);
     float m = melt(d.y, b, 34.);
-    return vec2(max(d.x + m - d.y, b), m);
+    // Where the drop pulls on the logo, the soft shape makes the edge, so the neck stays smooth.
+    return vec2(max(mix(d.x + m - d.y, m, smoothstep(0., 2.5, m - d.y)), b), m);
   }
   float high(vec2 p) {
     float t = clamp((melt(texture(field, (p + 70.) / vec2(440., 378.)).g, drop.z - length(p - drop.xy), 34.) + 1.5) / 19., 0., 1.);
