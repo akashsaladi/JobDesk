@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Desk: download for Windows, Mac, Linux and Android</title>
+<meta name="description" content="Find jobs, see how well they fit, and make a resume for each one. Job Desk is a free, open source app for Windows, macOS, Linux and Android.">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<link rel="canonical" href="https://akashsaladi.github.io/JobDesk/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Job Desk">
+<meta property="og:description" content="Find jobs, see how well they fit, and make a resume for each one. Free and open source.">
+<meta property="og:url" content="https://akashsaladi.github.io/JobDesk/">
+<meta property="og:image" content="https://akashsaladi.github.io/JobDesk/assets/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/favicon.ico" sizes="32x32">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preload" href="assets/geist-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <canvas class="glass-mark" aria-hidden="true"></canvas>
+    <svg class="flat-mark" viewBox="0 0 300 238" role="img" aria-label="Job Desk logo"><path fill-rule="evenodd" d="M113 0L223 0C268 0 300 36 300 83L300 155C300 202 273 238 223 238L78 238C31 238 0 204 0 156L0 139L39 139L39 154C39 178 53 197 76 197C98 197 113 178 113 152L113 0ZM149 35L221 35C249 35 265 60 265 95L265 150C265 181 248 202 221 202L149 202Z"/><path d="M145 125L244 125L244 138L145 138ZM217 130L230 130L230 208L217 208Z"/></svg>
+
+    <div class="words">
+      <h1>Job Desk</h1>
+      <p class="lead">Find jobs, see how well they fit, and make a resume for each one. A free, open source app.</p>
+
+      <div class="get" id="download">
+        <div class="tabs" role="tablist" aria-label="Your device">
+          <span class="thumb" aria-hidden="true"></span>
+          <button role="tab" id="t-windows" aria-controls="p-windows" aria-selected="true">Windows</button>
+          <button role="tab" id="t-mac" aria-controls="p-mac" aria-selected="false" tabindex="-1">Mac</button>
+          <button role="tab" id="t-linux" aria-controls="p-linux" aria-selected="false" tabindex="-1">Linux</button>
+          <button role="tab" id="t-android" aria-controls="p-android" aria-selected="false" tabindex="-1">Android</button>
+        </div>
+
+        <div class="panels">
+          <div class="panel on" role="tabpanel" id="p-windows" aria-labelledby="t-windows">
+            <a class="main" data-file="windows_x64-setup.exe" href="https://github.com/akashsaladi/JobDesk/releases/download/v0.4.0/JobDesk_0.4.0_windows_x64-setup.exe">Download for Windows <span class="size">39 MB</span></a>
+            <p class="more"><a data-file="windows_arm64-setup.exe" href="https://github.com/akashsaladi/JobDesk/releases/download/v0.4.0/JobDesk_0.4.0_windows_arm64-setup.exe">Windows on ARM</a></p>
+            <p class="note">For Windows 10 and 11. If Windows shows a warning the first time, choose <b>More info</b>, then <b>Run anyway</b>.</p>
+          </div>
+          <div class="panel" role="tabpanel" id="p-mac" aria-labelledby="t-mac">
+            <a class="main" data-file="macos_apple-silicon.dmg" href="https://github.com/akashsaladi/JobDesk/releases/download/v0.4.0/JobDesk_0.4.0_macos_apple-silicon.dmg">Download for Apple chip <span class="size">63 MB</span></a>
+            <p class="more"><a data-file="macos_intel.dmg" href="https://github.com/akashsaladi/JobDesk/releases/download/v0.4.0/JobDesk_0.4.0_macos_intel.dmg">Mac with an Intel chip</a></p>
+            <p class="note">M1 or newer has an Apple chip. If the Mac blocks it the first time, go to <b>System Settings</b>, <b>Privacy &amp; Security</b>, and choose <b>Open Anyway</b>.</p>
+          </div>
+          <div class="panel" role="tabpanel" id="p-linux" aria-labelledby="t-linux">
+            <a class="main" data-file="linux_x64.deb" href="https://github.com/akashsaladi/JobDesk/releases/download/v0.4.0/JobDesk_0.4.0_linux_x64.deb">Download .deb <span class="size">71 MB</span></a>
+            <p class="more"><a data-file="linux_x64.rpm" href="https://github.com/akashsaladi/JobDesk/releases/download/v0.4.0/JobDesk_0.4.0_linux_x64.rpm">.rpm</a><a data-file="linux_x64.AppImage" href="https://github.com/akashsaladi/JobDesk/releases/download/v0.4.0/JobDesk_0.4.0_linux_x64.AppImage">AppImage</a><a href="https://github.com/akashsaladi/JobDesk/releases/latest">ARM files</a></p>
+            <p class="note">Use .deb for Ubuntu, Debian and Mint, .rpm for Fedora and openSUSE, and AppImage for the rest.</p>
+          </div>
+          <div class="panel" role="tabpanel" id="p-android" aria-labelledby="t-android">
+            <a class="main" data-file="android.apk" href="https://github.com/akashsaladi/JobDesk/releases/download/v0.4.0/JobDesk_0.4.0_android.apk">Download for Android <span class="size">47 MB</span></a>
+            <p class="more"><a href="https://github.com/akashsaladi/JobDesk#add-your-phone">How to add your phone</a></p>
+            <p class="note">For Android 7 and newer. The phone app works with Job Desk on your computer, so install that one first.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="look">
+    <figure>
+      <img src="assets/home.webp" width="2560" height="1600" loading="lazy" alt="Job Desk's Home screen, with the next job to apply to, a box to check a new job, and jobs that close soon">
+      <figcaption>The Home screen, with a made-up person and made-up companies.</figcaption>
+    </figure>
+    <div class="facts">
+      <p>Your files stay in a folder on your computer. There is no Job Desk account and no tracking.</p>
+      <p>Scoring and writing use an AI assistant you sign in to yourself, such as Claude Code, Antigravity or Codex. Your resume and the job posting go to its provider.</p>
+      <p>You read everything first, and you press Submit.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>An app by <a href="https://github.com/akashsaladi">Akash Saladi</a></p>
+  <nav aria-label="More">
+    <a href="https://github.com/akashsaladi/JobDesk">Source code</a>
+    <a href="https://github.com/akashsaladi/JobDesk/releases/latest">All files<span id="version"></span></a>
+    <a href="https://github.com/akashsaladi/JobDesk/issues">Report a problem</a>
+  </nav>
+</footer>
+<script src="page.js" defer></script>
+<script src="glass.js" defer></script>
+</body>
+</html>
