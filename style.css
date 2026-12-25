@@ -97,6 +97,8 @@ footer h2 { font-size: .9375rem; font-weight: 600; color: #fff; margin-bottom: 6
 footer nav a { display: block; width: fit-content; padding: 6px 0; text-decoration-color: transparent; }
 footer nav a:hover { color: #fff; text-decoration-color: #fff; }
 .big { margin: 56px 0 0 -.02em; font: 400 calc((100vw - 2 * var(--edge)) * .267)/1.12 "Geist Serif", Georgia, serif; letter-spacing: -.03em; color: #fff; white-space: nowrap; user-select: none; }
+.follow { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.pill svg.solid { width: 15px; height: 15px; fill: currentColor; stroke: none; }
 .by { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 32px; margin-top: 28px; }
 
 @media (max-width: 900px) {
