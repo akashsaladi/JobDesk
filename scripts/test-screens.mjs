@@ -1185,7 +1185,7 @@ const cases = {
   },
   "scan: new jobs in their field are told about on the computer, others aren't": async () => {
     const prefs = { roles: ["AI/ML Engineer Intern"], titleWords: ["AI", "New Grad"], places: [], workplace: [], jobTypes: ["internship"] };
-    const p = await open(true, { prefs, start: "Home" });
+    const p = await open(true, { prefs, start: "Home", two: true });
     const found = async (...roles) => {
       await p.until("the scheduled scan", () => window.t.scans.length === 1);
       await sleep(150); // a scan never ends in the moment it starts
@@ -1201,11 +1201,22 @@ const cases = {
     assert.deepEqual(await p.js(() => window.t.notices), [{ title: "New job for you: AI Intern", body: "Firm 3" }]);
     await p.click("See them");
     await p.says("New openings that match you");
+    // Someone else is on the screen when the next scan ends: it is still said, and opens the right jobs.
+    await p.js(() => window.t.due());
+    await p.until("another scan", () => window.t.scans.length === 1);
+    await p.js(() => document.querySelector(".person").click());
+    await p.until("Ben in the menu", () => { const b = [...document.querySelectorAll(".pswitch.on .pi")].find((e) => e.textContent.includes("Ben Example")); b?.click(); return !!b; });
+    await p.until("Ben", () => document.querySelector(".person .nm").textContent === "Ben Example");
+    await found("Deep Learning Intern");
+    await p.says("New job for Asha Rao: Deep Learning Intern");
+    await p.click("See them");
+    await p.until("Asha again", () => document.querySelector(".person .nm").textContent === "Asha Rao");
   },
   "editor: from More tools it asks which resume to open": async () => {
     const p = await open(false, { resumes: true, start: "More tools" });
     await p.until("the editor's card", () => { const e = [...document.querySelectorAll(".card.tool")].find((x) => x.innerText.startsWith("LaTeX editor")); e?.click(); return !!e; });
     await p.says("Which resume do you want to open?");
+    await p.until("the resumes", () => !!document.querySelector(".es-row"));
     assert.deepEqual(await p.js(() => [...document.querySelectorAll(".es-row .t")].map((e) => e.textContent)), ["Asha Rao.pdf", "Acme · Backend Engineer"]);
     assert.equal(await p.js(() => !!document.querySelector(".cm-content")), false);
     await p.says("2 resumes were made from a web page");
@@ -1316,7 +1327,7 @@ async function pictures() {
   fs.mkdirSync(shots, { recursive: true });
   for (const phone of [false, true]) for (const dark of [false, true]) {
     const as = `${phone ? "phone" : "desk"}-${dark ? "dark" : "light"}`;
-    if (!as.includes(only)) continue;
+    if (!only.some((x) => as.includes(x))) continue;
     const p = await open(false, { resumes: true, dark, phone, start: phone ? "Resumes" : "Resume shelf" });
     await p.says("used 2 times");
     await p.shot(`${as}-shelf`);

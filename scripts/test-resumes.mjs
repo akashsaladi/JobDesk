@@ -893,6 +893,15 @@ async function mainFile() {
     await refused(e.latex("resume-make-main", { name: "Not there" }), /isn't there any more/);
     assert.match((await e.latex("resume-words", { name: "Full" })).words, /Two pages/);
   });
+  await test("the first setup reads a resume before there is anybody, and writes nothing", async () => {
+    const home = path.join(root, "new home"), file = path.join(root, "given.tex");
+    fs.mkdirSync(home);
+    put(file, TEX("Built a stock counter in Python"));
+    const h = start({ at: home }, "none");
+    assert.match((await h.latex("profile", { op: "file", path: file })).words, /stock counter/);
+    await h.stop();
+    assert.deepEqual(fs.readdirSync(home), []);
+  });
   await test("a LaTeX main resume fills an empty profile, and never one that is there", async () => {
     const cv = path.join(p.at, "cv.md"), body = TEX("Built a stock counter in Python that forty shops use every day");
     assert.equal((await e.latex("resume-main-file", { content: body })).filled, false);
