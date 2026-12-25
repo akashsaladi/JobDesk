@@ -41,3 +41,26 @@ fetch("https://api.github.com/repos/akashsaladi/JobDesk/releases/latest")
     document.getElementById("version").textContent = " in " + release.tag_name.replace("v", "");
   })
   .catch(() => {});
+
+// Sharing: the phone's own share menu on a phone, a copied message or WhatsApp on a computer.
+// The WhatsApp link in index.html has the same message.
+const invite = "Try Job Desk! It finds jobs, shows how well they fit and makes a resume for each one. It's free.";
+const address = document.querySelector("link[rel=canonical]").href;
+const copy = document.querySelector(".copy"), send = document.querySelector(".send");
+if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+  send.hidden = false;
+  document.querySelector(".whatsapp").hidden = true;
+  send.addEventListener("click", () => {
+    navigator.share({ title: "Job Desk", text: invite, url: address }).catch(() => {});
+  });
+} else if (navigator.clipboard) {
+  const say = copy.querySelector(".say");
+  let back;
+  copy.hidden = false;
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(invite + " " + address); say.textContent = "Copied"; }
+    catch { say.textContent = "Couldn't copy"; }
+    clearTimeout(back);
+    back = setTimeout(() => { say.textContent = "Copy invite"; }, 2500);
+  });
+}
