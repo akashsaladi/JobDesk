@@ -236,7 +236,7 @@ function questions(doc) {
     const qAt = col(/\bquestion|\bprompt\b|\basks?\b/i);
     const cells = qAt >= 0 ? [n.cells[qAt] ?? ""] : n.cells;
     for (const c of cells) {
-      const hit = asked(c, qAt >= 0 && !!ctx.loose);
+      const hit = asked(c, qAt >= 0);
       if (!hit) continue;
       const src = col(/\bsource|\bwhere\b/i);
       const from = hit.from ?? (src >= 0 && n.cells[src] ? sourced(`[source: ${n.cells[src]}]`).from : null);
@@ -263,7 +263,7 @@ function questions(doc) {
       else c = { ...c, round };
     } else if (n.type !== "root") {
       const label = labelOf(n.text);
-      const hit = !ctx.skip && (n.type !== "quote" || ctx.loose) && !(label && ASK_THEM.test(label[0])) ? asked(n.text, ctx.loose) : null;
+      const hit = !ctx.skip && (n.type !== "quote" || ctx.loose) && !(label && (ASK_THEM.test(label[0]) || /^(?:how to prepare|what they evaluate)/i.test(label[0]))) ? asked(n.text, ctx.loose) : null;
       if (hit) {
         const group = !hit.sure && !hit.rest && n.kids.filter(strict).length > 1;
         if (!group) return put(ctx.ask ? ask : list, make(hit, ctx, under(n, hit.rest)));

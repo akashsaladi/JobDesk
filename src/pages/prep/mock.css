@@ -1,0 +1,26 @@
+/* Practice tests and coding problems. */
+.mock { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.mock .row { flex-wrap: wrap; gap: 8px; }
+.mock h2, .mock h3 { margin: 0; overflow-wrap: anywhere; }
+.mock .card > .small { margin: 6px 0 12px; }
+.mock-parts, .mock-options { display: grid; gap: 8px; margin: 0 0 14px; }
+.mock-parts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.mock-parts label, .mock-options label { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.mock-parts label > span, .mock-options label > span { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.mock-parts .small { display: block; }
+.mock-parts label.on, .mock-options label.on { border-color: var(--brand); background: var(--brand-soft); }
+.mock-parts input, .mock-options input { margin-top: 4px; }
+.mock-clock { font-variant-numeric: tabular-nums; font-weight: 650; }
+.mock-dots { display: flex; flex-wrap: wrap; gap: 6px; }
+.mock-dots button { min-width: 32px; height: 32px; font: inherit; font-size: var(--t-small); color: var(--muted); background: none; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.mock-dots .done { background: var(--brand-soft); color: var(--text); }
+.mock-dots .later { border-style: dashed; border-color: var(--warn); }
+.mock-dots .now { border: 2px solid var(--brand); color: var(--text); }
+.mock-q { display: grid; gap: 10px; }
+.mock-q p { margin: 0; }
+.mock-q pre { margin: 0; padding: 12px; overflow-x: auto; background: var(--subtle); border-radius: var(--radius-sm); }
+.mock-score { padding-left: 18px; line-height: 1.7; }
+.mock-list { list-style: none; margin: 0; padding: 0; }
+.mock-list li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid var(--hair); }
+.mock-list .input { width: 170px; }
+.mock-pattern > summary, .mock-list summary { cursor: pointer; }

@@ -7,6 +7,7 @@ import { store } from "../state";
 import { Icon } from "../icons";
 import { AGENTS, ByHand, openSetup, type AgentId, type Tools } from "./Installs";
 import { plainError } from "./notify";
+import { aiProblem } from "./ai-errors";
 
 type Test = { state: "" | "busy" | "ok" | "bad"; said?: string };
 
@@ -52,7 +53,7 @@ export function AiChoice({ person, tools, onReady }: { person: string; tools: To
           </li>
           <li className={test.state === "ok" ? "done" : ""}>
             <div><b>Test it</b>
-              <span className="small" role="status">{test.state === "busy" ? "Asking it a one-word question. This can take a minute…" : test.state === "ok" ? `${agent.name} answered. You're ready.` : test.state === "bad" ? `It didn't answer as expected. Sign in again, then test once more.${test.said ? ` It said: ${test.said}` : ""}` : "Checks that Job Desk can use it."}</span></div>
+              <span className="small" role="status">{test.state === "busy" ? "Asking it a one-word question. This can take a minute…" : test.state === "ok" ? `${agent.name} answered. You're ready.` : test.state === "bad" ? aiProblem(test.said) ? test.said : `It didn't answer as expected. Sign in again, then test once more.${test.said ? ` It said: ${test.said}` : ""}` : "Checks that Job Desk can use it."}</span></div>
             <button type="button" className="btn" disabled={!installed || test.state === "busy"} onClick={run}>{test.state === "busy" ? <><Icon name="loader" size="sm" className="spin" />Testing</> : "Test it"}</button>
           </li>
         </ol>

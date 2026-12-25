@@ -1,0 +1,14 @@
+/* Questions: the card of the day and the topics. */
+.qs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.qs .row { flex-wrap: wrap; gap: 8px; }
+.qs-head p { margin: 0; }
+.qs h3 { margin: 0 0 8px; }
+.qs form .input { flex: 1 1 220px; width: auto; min-width: 0; }
+.qs-card { display: grid; gap: 12px; }
+.qs-card h2, .qs-card p { margin: 0; overflow-wrap: anywhere; }
+.qs-card ul { margin: 0; padding-left: 18px; line-height: 1.6; }
+.qs-mine { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--subtle); white-space: pre-wrap; }
+.qs-topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 8px; margin-top: 8px; }
+.qs-topics button { display: grid; gap: 2px; padding: 9px 12px; text-align: left; font: inherit; color: var(--muted); background: none; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.qs-topics button.on { color: var(--text); background: var(--brand-soft); border-color: var(--brand); }
+.qs-topics button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }

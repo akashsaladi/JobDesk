@@ -3,6 +3,7 @@
 // The agent replies with text; Job Desk's backend decides what, if anything, to save.
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { explain } from "./ai-errors.mjs";
 
 const codeRoot = () => process.env.CAREER_OPS_CODE_ROOT;
 const dataRoot = () => process.env.CAREER_OPS_ROOT;
@@ -12,8 +13,8 @@ const dataRoot = () => process.env.CAREER_OPS_ROOT;
 export async function runAgent({ kind, prompt, cli = "claude", timeoutMs = 300_000, onEvent }, signal) {
   const web = path.join(codeRoot(), "web", "src", "lib");
   const imp = (f) => import(pathToFileURL(path.join(web, f)).href);
-  const [{ resolveCliOrFallback }, { spawnHeadlessCli }, { claudeCliArgs }, { capabilitiesFor }, support] = await Promise.all([
-    import("./ai-clis.mjs"), import("./ai-launch.mjs"), imp("claude-invocation.mjs"), imp("worker-capabilities.mjs"), imp("run-cli-support.mjs"),
+  const [{ resolveCliOrFallback }, { spawnHeadlessCli }, { claudeCliArgs }, { capabilitiesFor }, support, shared] = await Promise.all([
+    import("./ai-clis.mjs"), import("./ai-launch.mjs"), imp("claude-invocation.mjs"), imp("worker-capabilities.mjs"), imp("run-cli-support.mjs"), imp("cli-failure-patterns.mjs"),
   ]);
   const resolved = resolveCliOrFallback(cli);
   if (!resolved) throw new Error("No AI assistant is installed. Install Claude Code, then try again.");
@@ -25,14 +26,17 @@ export async function runAgent({ kind, prompt, cli = "claude", timeoutMs = 300_0
     : (spec.streamArgs ?? spec.args)(prompt);
 
   const child = spawnHeadlessCli(binPath, args, { cwd: dataRoot(), env: process.env }, { cliId: spec.id, capabilities });
+  let late = false, started = null, err = "", odd = "";
+  const errors = [];
   const kill = () => { try { child.kill("SIGTERM"); } catch { /* gone */ } };
   signal?.addEventListener("abort", kill, { once: true });
-  const timer = setTimeout(kill, timeoutMs);
+  const timer = setTimeout(() => { late = true; kill(); }, timeoutMs);
   child.stdout.setEncoding("utf8");
-  child.stderr?.resume();
+  // Its last words, to say why when it fails.
+  child.stderr?.setEncoding("utf8").on("data", (d) => { err = (err + d).slice(-8000); });
   const join = support.createAgentTextJoiner();
   let buf = "", text = "";
-  const take = (line) => { const ev = spec.parseEvent(line); if (ev) onEvent?.(ev); const t = join(ev); if (t) text += t; };
+  const take = (line) => { const ev = spec.parseEvent(line); if (ev) onEvent?.(ev); if (ev?.error) errors.push(String(ev.error)); if (!ev && !line.startsWith("{")) odd = `${odd}${line}\n`.slice(-4000); const t = join(ev); if (t) text += t; };
   child.stdout.on("data", (chunk) => {
     if (!spec.parseEvent) { text += chunk; return; }
     buf += chunk; let nl;
@@ -41,10 +45,13 @@ export async function runAgent({ kind, prompt, cli = "claude", timeoutMs = 300_0
       if (line) take(line);
     }
   });
-  const code = await new Promise((res) => { child.on("close", res); child.on("error", () => res(-1)); });
+  const code = await new Promise((res) => { child.on("close", res); child.on("error", (e) => { started = e; res(-1); }); });
   clearTimeout(timer);
   if (signal?.aborted) throw new Error("Stopped.");
   if (buf.trim() && spec.parseEvent) take(buf.trim());
+  const why = explain({ cli: spec.id, name: spec.name, code, errors, err, out: odd, text, started, minutes: late ? Math.round(timeoutMs / 60_000) : undefined, shared });
+  // An answer that came whole is used, even when the program ended badly after it.
+  if (why && !/<<\/|\{/.test(text)) throw new Error(why.message);
   return { text, code };
 }
 

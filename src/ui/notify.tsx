@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "../icons";
 import { hidePaths } from "../os";
+import { aiActions, aiProblem } from "./ai-errors";
 
 export type NoteType = "ok" | "error" | "info" | "work";
 export type NoteAction = { label: string; primary?: boolean; run?: () => void };
@@ -58,12 +59,15 @@ function putAway(id: number) {
   setTimeout(() => { notes = notes.map((x) => (x.id === id ? { ...x, leaving: false, tucked: true } : x)); emit(); }, 280);
 }
 export const ok = (title: string, desc?: string, actions?: NoteAction[]) => notify({ type: "ok", title, desc, actions });
-export const fail = (title: string, desc?: unknown, actions?: NoteAction[]) => notify({ type: "error", title, desc: plainError(desc), actions });
+export const fail = (title: string, desc?: unknown, actions?: NoteAction[]) => notify({ type: "error", title, desc: plainError(desc), actions: [...aiActions(desc), ...(actions ?? [])] });
 /** Engine errors are written for developers: keep the first sentence, with what the AI said
  *  after it, and hide file paths. A long one is cut between two words. */
 export function plainError(e: unknown) {
   if (e == null || e === "") return undefined;
   const msg = e instanceof Error ? e.message : String(e);
+  // A reason in plain words already, with what to do in its next sentences.
+  const ai = aiProblem(msg);
+  if (ai) return ai.message;
   if (/no supported CLI is installed|No AI assistant is installed/i.test(msg)) return "No AI assistant is installed yet. Open Help (the ? at the top) and do step 1.";
   const said = hidePaths(msg.split(/(?<=\.)\s(?!(?:It|The AI) (?:said|answered|wrote)\b)/)[0]).trim();
   return said.length > 240 ? `${said.slice(0, 240).replace(/\s+\S*$/, "")}…` : said;

@@ -5,7 +5,8 @@ import { Icon } from "../../icons";
 import { Dialog, Empty, Skeleton } from "../../ui/bits";
 import { Field, FormNote, rules, useForm } from "../../ui/form";
 import { fail, notify } from "../../ui/notify";
-import { kitNow } from "./common";
+import { kitNow, useAsked } from "./common";
+import Mock from "./Mock";
 import "./kit.css";
 
 type Result = "waiting" | "cleared" | "not-cleared";
@@ -20,7 +21,21 @@ const nice = (d: string) => new Date(`${d}T12:00`).toLocaleDateString(undefined,
 /** The result word, or cleared / not cleared from the score and pass mark. */
 const outcome = (t: Test): Result | null => t.result ?? (t.score != null && t.threshold != null ? (t.score >= t.threshold ? "cleared" : "not-cleared") : null);
 
+/** The tests a company sent, and practice for the next one. */
 export default function Tests() {
+  const asked = useAsked("tests");
+  const [view, setView] = useState<"log" | "test" | "code">(asked ? "test" : "log");
+  return (
+    <>
+      <div className="seg" role="group" aria-label="Online tests" style={{ marginBottom: 14 }}>
+        {([["log", "My tests"], ["test", "Practice test"], ["code", "Coding problems"]] as const).map(([k, label]) => <button key={k} className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => setView(k)}>{label}</button>)}
+      </div>
+      {view === "log" ? <Log /> : <Mock key={view} view={view} job={asked?.job} />}
+    </>
+  );
+}
+
+function Log() {
   const { person } = useApp();
   const [tests, setTests] = useState<Test[] | null>(null);
   const [adding, setAdding] = useState(false);

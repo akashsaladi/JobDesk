@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { setOpenSettings } from "./ui/ai-errors";
 import { Boundary } from "./ui/Boundary";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -58,6 +59,9 @@ export default function App() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [back]);
+
+  // A note that says why an AI run failed can open Settings.
+  useEffect(() => setOpenSettings(() => go({ name: "settings" })), [go]);
 
   // Going to another screen closes an open PDF.
   useEffect(() => closePdf(), [page]);

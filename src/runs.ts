@@ -6,6 +6,7 @@ import { run as engineRun, type RunEvent } from "./engine";
 import { notify, plainError, type NoteAction } from "./ui/notify";
 import { store } from "./state";
 import { isOffline } from "./phone";
+import { aiActions, whyRunFailed } from "./ui/ai-errors";
 
 export type RunKind = "evaluate" | "pdf" | "cover" | "research";
 export type Run = {
@@ -50,13 +51,14 @@ export function startRun(o: {
     note.update({ pct });
   }, 1000);
 
+  const cli = cliId(), errors: string[] = [];
   const onEvent = (e: RunEvent) => {
     const cur = runs.find((x) => x.id === id);
     if (!cur) return;
     if (e.type === "text") patch(id, { log: (cur.log + e.text).slice(-60_000) });
     else if (e.type === "status") { patch(id, { step: e.label, log: cur.log + `\n• ${e.label}\n` }); note.update({ desc: e.label }); }
     else if (e.type === "tool") { const step = toolStep(e.name); if (step) { patch(id, { step }); note.update({ desc: step }); } }
-    else if (e.type === "error") patch(id, { error: e.msg });
+    else if (e.type === "error") { errors.push(e.msg); patch(id, { error: e.msg }); }
     else if (e.type === "done") patch(id, { reportN: e.reportN, state: cur.error ? "failed" : "done" });
   };
 
@@ -69,6 +71,7 @@ export function startRun(o: {
     .finally(async () => {
       clearInterval(tick);
       note.close();
+      if (errors.length) patch(id, { error: whyRunFailed(errors, cli, runs.find((x) => x.id === id)?.log ?? "") });
       const fin = runs.find((x) => x.id === id)!;
       const state = fin.state === "stopped" ? "stopped" : fin.error ? "failed" : "done";
       patch(id, { state, ended: Date.now(), cancel: undefined });
@@ -82,7 +85,7 @@ export function startRun(o: {
         const saved = await o.rescue?.().catch(() => null);
         notify({
           type: "error", title: `${failTitle(o.kind)} ${o.label}`, desc: plain(done.error),
-          actions: [...(saved ? [saved] : []), { label: "Try again", primary: !saved, run: () => startRun(o) }, ...(o.actions?.(done).filter((a) => a.label === "Show the log") ?? [])],
+          actions: [...(saved ? [saved] : []), ...aiActions(done.error), { label: "Try again", primary: !saved, run: () => startRun(o) }, ...(o.actions?.(done).filter((a) => a.label === "Show the log") ?? [])],
         });
       } else {
         notify({ type: "info", title: "Stopped", desc: `${VERB[o.kind]} ${o.label} was stopped.` });
@@ -152,7 +155,7 @@ export function task<T>(o: {
     .catch((e) => {
       if (stopped) notify({ type: "info", title: "Stopped", desc: o.title });
       else if (isOffline(e)) goesOn(o.title);
-      else notify({ type: "error", title: o.failTitle, desc: plain(e instanceof Error ? e.message : String(e)), actions: o.retry === false ? undefined : [{ label: "Try again", primary: true, run: () => { if (o.again) o.again(); else task(o); } }] });
+      else notify({ type: "error", title: o.failTitle, desc: plain(e instanceof Error ? e.message : String(e)), actions: o.retry === false ? undefined : [...aiActions(e), { label: "Try again", primary: true, run: () => { if (o.again) o.again(); else task(o); } }] });
       return null;
     })
     .finally(() => { clearInterval(tick); note.close(); tasks.delete(o.title); });
