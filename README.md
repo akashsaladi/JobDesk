@@ -15,7 +15,7 @@ A free, open source app for Windows, macOS, Linux and Android.
 [![Build](https://github.com/akashsaladi/JobDesk/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/akashsaladi/JobDesk/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[Download](#download) · [Features](#features) · [Phone app](#add-your-phone) · [Privacy](#privacy) · [Help](#troubleshooting) · [Contribute](CONTRIBUTING.md)
+[Website](https://saladi.dev/jobdesk) · [Download](#download) · [Features](#features) · [Phone app](#add-your-phone) · [Privacy](#privacy) · [Help](#troubleshooting) · [Contribute](CONTRIBUTING.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
@@ -71,7 +71,9 @@ The PDF updates when you pause, and the new one arrives through a drop of liquid
 
 ## Download
 
-Get the file for your device from the [latest release](https://github.com/akashsaladi/JobDesk/releases/latest), under **Assets**.
+The easiest way is **[saladi.dev/jobdesk](https://saladi.dev/jobdesk)**, which picks the right file for your device.
+
+You can also get it from the [latest release](https://github.com/akashsaladi/JobDesk/releases/latest), under **Assets**.
 
 | Your device | File ends in |
 |---|---|
