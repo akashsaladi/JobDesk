@@ -23,6 +23,10 @@ const cases = {
     for (const t of ["CTO - Quantum Engineering - Architect", "Group Leader, Quantum HPC Group", "Research Fellow in Quantum Algorithms", "Senior Machine Learning Engineer", "Staff Software Engineer", "Postdoc Fabrication of Strain-Tunable 2D Quantum Devices"]) assert.equal(says(student, t), "level", t);
     assert.equal(says({ roles: ["AI/ML Engineer"], titleWords: [], jobTypes: ["full_time"] }, "Senior Machine Learning Engineer"), "yes", "only for someone who looks for a first job");
   },
+  "a title that names no field at all is shown": () => {
+    for (const t of ["Graduate Engineer Trainee", "Engineering Intern", "Summer Intern 2027", "Campus Hire - Graduate Trainee Program", "Associate Engineer (Fresher)", "Intern/Trainee & Graduate"]) assert.equal(says(student, t), "yes", t);
+    for (const t of ["Graduate Engineer Trainee - Mechanical", "Graduate Trainee, Quality"]) assert.equal(says(student, t), "field", t);
+  },
   "it goes by what the person wants, not by one field": () => {
     const core = { roles: ["Electrical Engineer"], titleWords: ["Electrical Engineer"], jobTypes: [] };
     assert.equal(says(core, "Electrical Engineer 1 - New Graduate"), "yes");

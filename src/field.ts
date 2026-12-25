@@ -25,6 +25,9 @@ const EARLY = /\b(?:interns?|internships?|co-?ops?|trainees?|apprentices?|new\s*
 
 export const isIntern = (title: string) => /\b(?:interns?|internships?|co-?ops?|apprentices?(?:hips?)?|working student|werkstudent(?:in)?)\b/i.test(title);
 
+// What is left of "Graduate Engineer Trainee" or "Summer Intern 2027": nothing that names a field.
+const SMALL = /\b(?:and|the|a|for|of|in|at|to|with|m|f|x|d|w|i|ii|hires?|hiring|programs?|programme|batch|india|remote|hybrid|on-?site|full|part|time|\d+)\b/gi;
+
 const clean = (s: string) => s.replace(/[()[\],:;|–—-]+/g, " ").replace(/\s+/g, " ").trim();
 const without = (s: string, re: RegExp) => clean(s.replace(re, " "));
 const lit = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "[\\s-]+");
@@ -74,7 +77,7 @@ export function fieldOf({ roles, titleWords, jobTypes }: Wants): Fits {
   return (title) => {
     const t = title.replace(/\s+/g, " ");
     const mine = own?.test(t) ? !theirJob.test(t) : !!some?.test(t) && !foreign.test(t) && !!t.match(WORKS);
-    if (!mine) return "field";
+    if (!mine && /\p{L}/u.test(without(without(without(t, LEVEL), WORKS), SMALL))) return "field";
     return early && senior.test(t) && !EARLY.test(t) ? "level" : "yes";
   };
 }
