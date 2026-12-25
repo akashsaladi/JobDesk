@@ -1,6 +1,6 @@
 # Job Desk download page
 
-The page at https://akashsaladi.github.io/JobDesk/. GitHub Pages serves this branch as it is, with no build step.
+The page at https://saladi.dev/jobdesk. GitHub Pages serves this branch as it is, with no build step, at https://akashsaladi.github.io/JobDesk/, and saladi.dev shows it from there.
 
 - `index.html`, `style.css`: the page
 - `page.js`: the device picker, and links to the newest release
