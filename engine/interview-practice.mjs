@@ -207,6 +207,7 @@ const STORIES = [
   "Tell me about a time you got feedback you did not like. What did you do with it?",
   "Tell me about a time you took on something nobody asked you to do.",
   "Tell me about a time you had to decide without knowing everything you wanted to know.",
+  "Tell me about a time you made a mistake that others noticed. What did you do next?",
 ];
 const EDGES = ["When would that go wrong, and what would you do then?", "What happens if the input is empty, very large or simply wrong?", "How would you test that before anyone uses it?"];
 
@@ -257,10 +258,10 @@ export async function ready(a) {
     resume: () => [...plain.slice(0, count >= 8 ? 2 : 1), opener, ...dig.slice(0, 4), needs[0] ? `What did you learn in ${P ?? "that work"} that helps with ${needs[0].name} in this job?` : null, ...dig.slice(4), ...plain.slice(2)],
     "system-design": () => [found[0] ?? (skills[0] ? `Design a system for this part of the job: ${skills[0].name}. What would you ask me before you start?` : "Design a service that thousands of people use at the same time. What would you ask me before you start?"),
       "Now draw it in words. What are the main parts, and how does one request go through them?", "One of those parts stops working. What do people see, and what does your design do?", "How would you know, after it goes live, that it is doing its job?",
-      "You have half the time and half the money. What do you leave out first, and why?", "Which choice in your design are you least sure about?", ...found.slice(1)],
+      "You have half the time and half the money. What do you leave out first, and why?", "Which choice in your design are you least sure about?", ...found.slice(1), "How would you keep people's data safe in this design?", "What would a first version look like if you had one week?"],
     behavioral: () => [missing ? `This job needs ${missing.name}, which I don't see on your resume. Tell me about a time you had to learn something new quickly. How did you do it?` : null, ...weave(found, story)],
     screen: () => ["Tell me about yourself, in about a minute.", company ? `Why ${company}, and why this role?` : "What kind of role are you looking for, and why?", gaps[0] ? `This job needs ${gaps[0].name}, and I don't see much of it on your resume. Can you tell me more?` : null, ...weave(found, [
-      "When could you start, and is the place of work fine for you?", "What pay do you have in mind?", P ? `In two sentences, what is ${P}?` : null, "Are you talking to other companies too?", "What would you like to ask us?"].filter(Boolean))],
+      "When could you start, and is the place of work fine for you?", "What pay do you have in mind?", P ? `In two sentences, what is ${P}?` : null, "Are you talking to other companies too?", "What would you like to ask us?"].filter(Boolean)), "What do you do when you are stuck on something and nobody is there to ask?"],
     "hiring-manager": () => ["Walk me through your background, with this job in mind.", opener, ...weave(gapQs, found, [
       "Why this role, and why now?", needs[0] ? `Say you start on Monday, and the first thing on your desk is ${needs[0].name}. What do you do in the first two weeks?` : "What would you do in your first two weeks here?", "What do you need from your manager to do your best work?", "What are you still learning, and how?"], story)],
     "ai-screen": () => ["Please introduce yourself in one minute.", ...weave(skillQs.length ? skillQs : plain, EDGES, gapQs), opener, ...dig],

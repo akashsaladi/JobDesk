@@ -25,7 +25,7 @@ await test("a resume round asks about a project that is really there", async () 
 await test("each kind of interview has questions, without a job too", async () => {
   for (const round of ["screen", "hiring-manager", "technical", "system-design", "behavioral", "resume", "ai-screen"]) for (const count of [3, 8]) {
     const r = await handle({ action: "kit-practice-ready", company: "", role: "", round, count });
-    assert.equal(new Set(r.questions).size, r.questions.length); assert.ok(r.questions.length >= Math.min(count, 7) && r.questions.length <= count, `${round} ${count}: ${r.questions.length}`);
+    assert.equal(new Set(r.questions).size, count, `${round} ${count}`);
   }
 });
 await test("the transcript keeps answers and ratings, in career-ops' format", async () => {

@@ -12,3 +12,4 @@
 .qs-topics button { display: grid; gap: 2px; padding: 9px 12px; text-align: left; font: inherit; color: var(--muted); background: none; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
 .qs-topics button.on { color: var(--text); background: var(--brand-soft); border-color: var(--brand); }
 .qs-topics button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.qs-say .btn .small { color: inherit; opacity: .75; }
