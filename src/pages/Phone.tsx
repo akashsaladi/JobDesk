@@ -10,6 +10,7 @@ import { connect, forgetComputer, pair, settle, startPhone, usePhone, type Waiti
 import { Dialog, statusLabel } from "../ui/bits";
 import { ago, fail, plainError } from "../ui/notify";
 import { Appearance } from "../App";
+import { AiModels } from "../ui/AiModel";
 import { UpdateButton, UpdateSwitch } from "../ui/UpdateDialog";
 import { REPO } from "../update";
 
@@ -193,6 +194,7 @@ export function PhoneSettings() {
             {!clis.some((c) => c.id === cli) && <option value={cli}>Choose one</option>}
             {clis.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select></div>}
+        {clis.length > 0 && <AiModels key={person} person={person} clis={clis} inUse={cli} off={!connected} />}
         <div className="setting"><div><b>Forget this computer</b><span className="small">Deletes the copy on this phone. Nothing changes on the computer.</span></div><button className="btn" onClick={() => setAsk(true)}>Forget</button></div>
       </div>
 

@@ -1,0 +1,36 @@
+/* Practice interview. The chat itself is in kit.css. */
+.pr-setup { max-width: 680px; } .pr-setup > h2 { margin-top: 0; }
+.pr-setup .seg { max-width: 100%; }
+.pr-label { font-weight: 600; margin-bottom: 6px; }
+.pr-under { margin-top: 7px; }
+.pr-pair { display: flex; flex-wrap: wrap; gap: 14px 28px; } .pr-pair:empty { display: none; }
+.pr-given { margin: 0 0 6px; padding-left: 20px; } .pr-given li { margin: 3px 0; }
+.pr-about { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--subtle); color: var(--text); }
+.card.pr-note { background: var(--info-soft); box-shadow: none; margin-bottom: 10px; padding: 10px 14px; color: var(--text); }
+.pr-head { margin-bottom: 10px; gap: 10px; flex-wrap: wrap; }
+[data-theme="dark"] .pr .kit-msg.me .who { color: rgba(13,26,30,.72); }
+
+.pr-say { display: flex; margin: 6px 0 -4px -10px; padding: 3px 10px; font-size: var(--t-small); }
+.pr-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 8px; align-self: flex-end; max-width: 78%; text-align: right; margin-top: -6px; }
+.pr-said b { color: var(--text); font-weight: 600; }
+.pr-listen .btn { padding: 3px 9px; font-size: var(--t-small); font-variant-numeric: tabular-nums; }
+.pr-old { align-self: flex-end; max-width: 78%; } .pr-old summary { cursor: pointer; text-align: right; } .pr-old .chip { margin-left: 8px; }
+.pr-old-in { margin-top: 6px; padding: 11px 14px; border-radius: 14px; background: var(--subtle); overflow-wrap: anywhere; }
+.pr-felt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: 28px; }
+.pr-felt .btn { padding: 5px 12px; }
+.pr-again { margin-top: 10px; }
+
+.pr-redo { align-items: flex-start; margin-bottom: 8px; }
+.pr-hint { margin: 0 0 8px; padding: 9px 12px 9px 28px; border-radius: var(--radius-sm); background: var(--highlight-soft); color: var(--text); }
+.pr-tools { margin-top: 8px; flex-wrap: wrap; } .pr-left { flex-wrap: wrap; gap: 6px; }
+.pr-rec { font-variant-numeric: tabular-nums; }
+.pr-rec.on { background: var(--bad-soft); color: var(--bad); }
+.pr-rec i { width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
+.pr-level { width: 44px; height: 5px; border-radius: 99px; background: var(--surface); overflow: hidden; }
+.pr-level > span { display: block; height: 100%; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform .18s linear; }
+.pr-clock { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; } .pr-clock.low { color: var(--bad); font-weight: 600; }
+
+@media (max-width: 560px) {
+  .pr .kit-msg, .pr-said, .pr-old { max-width: 92%; }
+  .pr .kit-feedback, .pr-felt { margin-left: 0; }
+}

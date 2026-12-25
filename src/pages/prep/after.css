@@ -1,0 +1,73 @@
+/* After an interview, Your progress, and the story starts in My stories. */
+.af-head { display: grid; grid-template-columns: 2fr 1.3fr 1fr; gap: 10px; }
+.af-turns, .af-steps, .af-skills, .af-sessions, .af-read { list-style: none; margin: 0; padding: 0; }
+.af-turns { display: grid; gap: 14px; margin-top: 16px; }
+.af-turn { display: grid; gap: 8px; }
+.af-turn > textarea, .af-turn > .seg { margin-left: 28px; width: auto; }
+.af-turn > .seg { justify-self: start; }
+.af-turn textarea { min-height: 58px; }
+.af-n { width: 20px; text-align: right; flex-shrink: 0; color: var(--faint); font-weight: 600; font-variant-numeric: tabular-nums; }
+.af-end { justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
+.btn.af-same { flex-direction: column; align-items: flex-start; text-align: left; white-space: normal; height: auto; gap: 2px; }
+
+/* How it went. The dot always comes with its word. */
+.af-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--faint); }
+.af-dot.strong, .af-bar .strong { background: var(--ok); }
+.af-dot.solid, .af-bar .solid { background: var(--info); }
+.af-dot.gap, .af-bar .gap { background: var(--bad); }
+
+.af-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.af-two .md > :last-child { margin-bottom: 0; }
+.af-read { display: grid; gap: 16px; }
+.af-read li + li { border-top: 1px solid var(--hair); padding-top: 16px; }
+.af-read p { margin: 6px 0 0; }
+.af-read .chip, .af-past .chip { flex-shrink: 0; }
+.af-better { margin-top: 8px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--subtle); }
+.af-better .md > p { margin: 4px 0 0; }
+.af-check { display: flex; align-items: baseline; gap: 6px; color: var(--warn); margin: 8px 0 0; }
+.af-check .ic { align-self: center; }
+.af-note { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--subtle); }
+
+.af-steps { display: grid; gap: 12px; }
+.af-steps li, .af-skills li { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.af-steps li > div, .af-skills li > div { min-width: 0; overflow-wrap: anywhere; }
+.af-steps .btn, .af-skills .chip { flex-shrink: 0; }
+.af-skills li { padding: 8px 0; border-top: 1px solid var(--hair); }
+.af-skills li:first-child { border-top: 0; }
+
+.af-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 4px; }
+.af-sessions li { border-top: 1px solid var(--hair); }
+.af-sessions li:first-child { border-top: 0; }
+.af-sessions button { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 260px) 16px; align-items: center; gap: 14px; width: 100%; padding: 10px 8px; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; cursor: pointer; }
+.af-sessions button:hover { background: var(--subtle); }
+.af-sessions button > .ic { color: var(--faint); }
+.af-what, .af-how { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.af-bar { display: flex; gap: 2px; height: 8px; }
+.af-bar i { flex: 1 1 0; min-width: 3px; background: var(--border); }
+.af-bar i:last-child { border-radius: 0 4px 4px 0; }
+
+.af-past { display: grid; gap: 16px; max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+.af-said { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0; color: var(--muted); }
+.af-kept { border-top: 1px solid var(--hair); padding-top: 16px; }
+
+/* Story starts: what the resume says, and what is still open. */
+.af-start { padding: 14px; border-radius: var(--radius-sm); border: 1px dashed var(--border); display: flex; flex-direction: column; align-items: flex-start; }
+.af-start .kit-star { width: 100%; }
+.af-start > .row { margin-top: auto; }
+.af-from { display: block; color: var(--faint); }
+.af-open dd, .af-ask { color: var(--highlight); font-weight: 550; }
+.af-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.af-themes button { display: grid; gap: 2px; align-content: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: none; text-align: left; cursor: pointer; }
+.af-themes button:hover { background: var(--subtle); }
+.af-sessions button:focus-visible, .af-themes button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+@media (max-width: 700px) {
+  .af-head { grid-template-columns: 1fr; }
+  .af-turn > textarea, .af-turn > .seg { margin-left: 0; }
+  .af-steps li { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .af-sessions button { grid-template-columns: minmax(0, 1fr) 16px; }
+  .af-how { grid-column: 1; }
+  .af-sessions button > .ic { grid-column: 2; grid-row: 1 / span 2; }
+  .af-start { padding: 12px; }
+  .kit-stories:has(.af-start) { grid-template-columns: 1fr; }
+}

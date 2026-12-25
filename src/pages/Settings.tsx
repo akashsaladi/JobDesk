@@ -12,6 +12,7 @@ import { HavelocAdvanced } from "../haveloc";
 import { PhoneCard } from "../ui/PhoneCard";
 import { ByHand, openSetup, useTools } from "../ui/Installs";
 import { AiAccount } from "../ui/AiAccount";
+import { AiModels } from "../ui/AiModel";
 import { UpdateButton, UpdateSwitch } from "../ui/UpdateDialog";
 import { REPO } from "../update";
 import { TemplateDialog } from "../ui/TemplateDialog";
@@ -71,6 +72,7 @@ function ComputerSettings() {
             {clis && !found.some((c) => c.id === cli) && <option value={cli}>{found.length ? "Choose one" : "None installed yet"}</option>}
           </select></div>
         {(clis === null || found.some((c) => c.id === cli)) && <AiAccount cli={cli} name={clis?.find((c) => c.id === cli)?.name ?? "this assistant"} />}
+        {found.length > 0 && <AiModels key={person} person={person} clis={found} inUse={cli} />}
         <div className="setting"><div><b>Installed on this computer</b><span className="small">{clis === null ? "Checking…" : found.map((c) => c.name).join(", ") || "None found. Choose one to check jobs and write resumes. Antigravity works with a free Google account."}</span></div>
           {clis && !found.length && <button className="btn" onClick={() => go({ name: "help" })}>Choose and install</button>}</div>
       </div>

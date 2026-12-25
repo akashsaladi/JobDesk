@@ -1,0 +1,95 @@
+{
+  "about": "Well known coding problems by pattern, in the order to try them. Titles and links only: the problems are on leetcode.com. The hints are our own.",
+  "patterns": [
+    { "id": "arrays", "name": "Arrays and hashing", "cue": "Try it when you look for a match, a count or a repeat.", "problems": [
+      {"id":"two-sum","title":"Two Sum","level":"easy","url":"https://leetcode.com/problems/two-sum/","hint":"Keep the numbers you have seen in a dictionary, and ask it for the one that is missing."},
+      {"id":"contains-duplicate","title":"Contains Duplicate","level":"easy","url":"https://leetcode.com/problems/contains-duplicate/","hint":"A set tells you at once if a value came before."},
+      {"id":"valid-anagram","title":"Valid Anagram","level":"easy","url":"https://leetcode.com/problems/valid-anagram/","hint":"Count the letters of both words and compare the counts."},
+      {"id":"group-anagrams","title":"Group Anagrams","level":"medium","url":"https://leetcode.com/problems/group-anagrams/","hint":"Give each word a key that all its anagrams share, such as its sorted letters."},
+      {"id":"top-k-frequent-elements","title":"Top K Frequent Elements","level":"medium","url":"https://leetcode.com/problems/top-k-frequent-elements/","hint":"Count first. Then put values in buckets by their count, so you don't need a full sort."},
+      {"id":"product-of-array-except-self","title":"Product of Array Except Self","level":"medium","url":"https://leetcode.com/problems/product-of-array-except-self/","hint":"For each place, multiply what is on its left by what is on its right. Two passes are enough."},
+      {"id":"longest-consecutive-sequence","title":"Longest Consecutive Sequence","level":"medium","url":"https://leetcode.com/problems/longest-consecutive-sequence/","hint":"Put all numbers in a set, and start counting only at a number whose left neighbour is not there."},
+      {"id":"maximum-subarray","title":"Maximum Subarray","level":"medium","url":"https://leetcode.com/problems/maximum-subarray/","hint":"At each number, choose: add it to the run so far, or start again from it."}
+    ] },
+    { "id": "two-pointers", "name": "Two pointers", "cue": "Try it on sorted data, or when you compare the two ends.", "problems": [
+      {"id":"valid-palindrome","title":"Valid Palindrome","level":"easy","url":"https://leetcode.com/problems/valid-palindrome/","hint":"Walk in from both ends and skip what is not a letter or a digit."},
+      {"id":"move-zeroes","title":"Move Zeroes","level":"easy","url":"https://leetcode.com/problems/move-zeroes/","hint":"One pointer reads, the other marks where the next non-zero number goes."},
+      {"id":"two-sum-ii-input-array-is-sorted","title":"Two Sum II - Input Array Is Sorted","level":"medium","url":"https://leetcode.com/problems/two-sum-ii-input-array-is-sorted/","hint":"Start at both ends. If the sum is too big, move the right one. If too small, move the left one."},
+      {"id":"3sum","title":"3Sum","level":"medium","url":"https://leetcode.com/problems/3sum/","hint":"Sort, fix one number, then use two pointers for the other two. Skip equal neighbours."},
+      {"id":"container-with-most-water","title":"Container With Most Water","level":"medium","url":"https://leetcode.com/problems/container-with-most-water/","hint":"Start wide and always move the shorter side, because it is what limits the water."}
+    ] },
+    { "id": "sliding-window", "name": "Sliding window", "cue": "Try it when the question is about the best run of items next to each other.", "problems": [
+      {"id":"best-time-to-buy-and-sell-stock","title":"Best Time to Buy and Sell Stock","level":"easy","url":"https://leetcode.com/problems/best-time-to-buy-and-sell-stock/","hint":"Remember the lowest price so far, and check what selling today would give."},
+      {"id":"maximum-average-subarray-i","title":"Maximum Average Subarray I","level":"easy","url":"https://leetcode.com/problems/maximum-average-subarray-i/","hint":"Keep the sum of the window: add the new item and take off the one that leaves."},
+      {"id":"longest-substring-without-repeating-characters","title":"Longest Substring Without Repeating Characters","level":"medium","url":"https://leetcode.com/problems/longest-substring-without-repeating-characters/","hint":"Grow the window to the right. When a letter repeats, move the left side past its last place."},
+      {"id":"longest-repeating-character-replacement","title":"Longest Repeating Character Replacement","level":"medium","url":"https://leetcode.com/problems/longest-repeating-character-replacement/","hint":"A window works while its size minus its most common letter is at most k."},
+      {"id":"permutation-in-string","title":"Permutation in String","level":"medium","url":"https://leetcode.com/problems/permutation-in-string/","hint":"Slide a window as long as the short word and compare letter counts."},
+      {"id":"minimum-window-substring","title":"Minimum Window Substring","level":"hard","url":"https://leetcode.com/problems/minimum-window-substring/","hint":"Grow until everything needed is inside, then shrink from the left while it still is."}
+    ] },
+    { "id": "stack", "name": "Stack", "cue": "Try it when the newest open thing must be closed first, or for the next bigger item.", "problems": [
+      {"id":"valid-parentheses","title":"Valid Parentheses","level":"easy","url":"https://leetcode.com/problems/valid-parentheses/","hint":"Push what opens. What closes must match the top of the stack."},
+      {"id":"next-greater-element-i","title":"Next Greater Element I","level":"easy","url":"https://leetcode.com/problems/next-greater-element-i/","hint":"Keep numbers that still wait for a bigger one on a stack, and pop them when it comes."},
+      {"id":"min-stack","title":"Min Stack","level":"medium","url":"https://leetcode.com/problems/min-stack/","hint":"Store the smallest value so far next to each item."},
+      {"id":"evaluate-reverse-polish-notation","title":"Evaluate Reverse Polish Notation","level":"medium","url":"https://leetcode.com/problems/evaluate-reverse-polish-notation/","hint":"Push numbers. An operator takes the top two and pushes the result."},
+      {"id":"daily-temperatures","title":"Daily Temperatures","level":"medium","url":"https://leetcode.com/problems/daily-temperatures/","hint":"Keep the days that wait for a warmer one on a stack, and store their index."}
+    ] },
+    { "id": "binary-search", "name": "Binary search", "cue": "Try it on sorted data, or when you can check a guess and rule out half.", "problems": [
+      {"id":"binary-search","title":"Binary Search","level":"easy","url":"https://leetcode.com/problems/binary-search/","hint":"Look at the middle and drop the half that can't hold the answer."},
+      {"id":"search-insert-position","title":"Search Insert Position","level":"easy","url":"https://leetcode.com/problems/search-insert-position/","hint":"Find the first place whose value is not smaller than the target."},
+      {"id":"search-a-2d-matrix","title":"Search a 2D Matrix","level":"medium","url":"https://leetcode.com/problems/search-a-2d-matrix/","hint":"Read the rows as one long sorted list and work out row and column from the index."},
+      {"id":"koko-eating-bananas","title":"Koko Eating Bananas","level":"medium","url":"https://leetcode.com/problems/koko-eating-bananas/","hint":"Search over the speed. If a speed is fast enough, every higher one is too."},
+      {"id":"find-minimum-in-rotated-sorted-array","title":"Find Minimum in Rotated Sorted Array","level":"medium","url":"https://leetcode.com/problems/find-minimum-in-rotated-sorted-array/","hint":"Compare the middle with the right end to see which side has the break."},
+      {"id":"search-in-rotated-sorted-array","title":"Search in Rotated Sorted Array","level":"medium","url":"https://leetcode.com/problems/search-in-rotated-sorted-array/","hint":"One half is always in order. Check if the target lies in that half."}
+    ] },
+    { "id": "linked-list", "name": "Linked list", "cue": "Think of changing the links, and of a slow and a fast pointer.", "problems": [
+      {"id":"reverse-linked-list","title":"Reverse Linked List","level":"easy","url":"https://leetcode.com/problems/reverse-linked-list/","hint":"Keep the previous node, and save the next one before you turn the link around."},
+      {"id":"merge-two-sorted-lists","title":"Merge Two Sorted Lists","level":"easy","url":"https://leetcode.com/problems/merge-two-sorted-lists/","hint":"Start with a dummy node and always attach the smaller head."},
+      {"id":"linked-list-cycle","title":"Linked List Cycle","level":"easy","url":"https://leetcode.com/problems/linked-list-cycle/","hint":"Move one pointer by one and another by two. In a loop they meet."},
+      {"id":"remove-nth-node-from-end-of-list","title":"Remove Nth Node From End of List","level":"medium","url":"https://leetcode.com/problems/remove-nth-node-from-end-of-list/","hint":"Send one pointer n steps ahead, then move both until it reaches the end."},
+      {"id":"reorder-list","title":"Reorder List","level":"medium","url":"https://leetcode.com/problems/reorder-list/","hint":"Three small steps: find the middle, reverse the second half, then weave the two."},
+      {"id":"lru-cache","title":"LRU Cache","level":"medium","url":"https://leetcode.com/problems/lru-cache/","hint":"A dictionary finds the item, and a doubly linked list keeps the order of use."}
+    ] },
+    { "id": "trees", "name": "Trees", "cue": "Ask what each node needs from its children, then let recursion do the rest.", "problems": [
+      {"id":"invert-binary-tree","title":"Invert Binary Tree","level":"easy","url":"https://leetcode.com/problems/invert-binary-tree/","hint":"Swap the two children of a node, then do the same for each child."},
+      {"id":"maximum-depth-of-binary-tree","title":"Maximum Depth of Binary Tree","level":"easy","url":"https://leetcode.com/problems/maximum-depth-of-binary-tree/","hint":"The depth is one more than the deeper of the two children."},
+      {"id":"same-tree","title":"Same Tree","level":"easy","url":"https://leetcode.com/problems/same-tree/","hint":"Compare the two nodes, then their left sides, then their right sides."},
+      {"id":"binary-tree-level-order-traversal","title":"Binary Tree Level Order Traversal","level":"medium","url":"https://leetcode.com/problems/binary-tree-level-order-traversal/","hint":"Use a queue, and note its length before each level."},
+      {"id":"validate-binary-search-tree","title":"Validate Binary Search Tree","level":"medium","url":"https://leetcode.com/problems/validate-binary-search-tree/","hint":"Pass down the lowest and highest value allowed. Checking only the parent is not enough."},
+      {"id":"lowest-common-ancestor-of-a-binary-search-tree","title":"Lowest Common Ancestor of a Binary Search Tree","level":"medium","url":"https://leetcode.com/problems/lowest-common-ancestor-of-a-binary-search-tree/","hint":"Walk down from the root until the two values go different ways."},
+      {"id":"kth-smallest-element-in-a-bst","title":"Kth Smallest Element in a BST","level":"medium","url":"https://leetcode.com/problems/kth-smallest-element-in-a-bst/","hint":"An in-order walk gives sorted values, so stop at the k-th."}
+    ] },
+    { "id": "graphs", "name": "Graphs", "cue": "Try it for grids, maps, and things that depend on each other. Mark what you visited.", "problems": [
+      {"id":"flood-fill","title":"Flood Fill","level":"easy","url":"https://leetcode.com/problems/flood-fill/","hint":"From the start, visit neighbours of the same colour. Watch for a new colour equal to the old one."},
+      {"id":"number-of-islands","title":"Number of Islands","level":"medium","url":"https://leetcode.com/problems/number-of-islands/","hint":"Each time you find new land, count one and mark everything joined to it."},
+      {"id":"rotting-oranges","title":"Rotting Oranges","level":"medium","url":"https://leetcode.com/problems/rotting-oranges/","hint":"Put all the rotten ones in a queue at the start. Each round of the queue is one minute."},
+      {"id":"clone-graph","title":"Clone Graph","level":"medium","url":"https://leetcode.com/problems/clone-graph/","hint":"Keep a dictionary from each old node to its copy, so a loop does not run for ever."},
+      {"id":"course-schedule","title":"Course Schedule","level":"medium","url":"https://leetcode.com/problems/course-schedule/","hint":"Take courses that need nothing first. If some are never free, there is a loop."}
+    ] },
+    { "id": "heap", "name": "Heap", "cue": "Try it when you need the largest, the smallest or the top k again and again.", "problems": [
+      {"id":"last-stone-weight","title":"Last Stone Weight","level":"easy","url":"https://leetcode.com/problems/last-stone-weight/","hint":"You need the two largest each time, so keep the stones in a max heap."},
+      {"id":"kth-largest-element-in-an-array","title":"Kth Largest Element in an Array","level":"medium","url":"https://leetcode.com/problems/kth-largest-element-in-an-array/","hint":"Keep a min heap of size k. Its top is the answer."},
+      {"id":"k-closest-points-to-origin","title":"K Closest Points to Origin","level":"medium","url":"https://leetcode.com/problems/k-closest-points-to-origin/","hint":"Compare squared distances, no square root needed, and keep the k smallest."},
+      {"id":"merge-k-sorted-lists","title":"Merge k Sorted Lists","level":"hard","url":"https://leetcode.com/problems/merge-k-sorted-lists/","hint":"Keep the head of each list in a heap and take the smallest one out each time."},
+      {"id":"find-median-from-data-stream","title":"Find Median from Data Stream","level":"hard","url":"https://leetcode.com/problems/find-median-from-data-stream/","hint":"Use two heaps: one for the lower half, one for the upper half, about the same size."}
+    ] },
+    { "id": "dp", "name": "Dynamic programming", "cue": "Try it when a big answer is built from the same smaller answers.", "problems": [
+      {"id":"climbing-stairs","title":"Climbing Stairs","level":"easy","url":"https://leetcode.com/problems/climbing-stairs/","hint":"You reach a step from one or two below it, so add those two answers."},
+      {"id":"house-robber","title":"House Robber","level":"medium","url":"https://leetcode.com/problems/house-robber/","hint":"At each house, choose the better of two: skip it, or take it with the best from two houses back."},
+      {"id":"unique-paths","title":"Unique Paths","level":"medium","url":"https://leetcode.com/problems/unique-paths/","hint":"The paths to a square are those to the one above plus those to the one on the left."},
+      {"id":"coin-change","title":"Coin Change","level":"medium","url":"https://leetcode.com/problems/coin-change/","hint":"Build up from amount 0. For each amount, try every coin as the last one."},
+      {"id":"longest-increasing-subsequence","title":"Longest Increasing Subsequence","level":"medium","url":"https://leetcode.com/problems/longest-increasing-subsequence/","hint":"For each item, take the best run that ends before it with a smaller value."},
+      {"id":"longest-common-subsequence","title":"Longest Common Subsequence","level":"medium","url":"https://leetcode.com/problems/longest-common-subsequence/","hint":"Fill a table for the two words. Equal letters extend the diagonal, others take the larger side."},
+      {"id":"word-break","title":"Word Break","level":"medium","url":"https://leetcode.com/problems/word-break/","hint":"Mark each place in the text you can reach with whole words, from left to right."}
+    ] },
+    { "id": "sql", "name": "SQL", "cue": "Asked in almost every data job. Say which rows you want before you write the join.", "problems": [
+      {"id":"combine-two-tables","title":"Combine Two Tables","level":"easy","url":"https://leetcode.com/problems/combine-two-tables/","hint":"People with no address must stay, so think about which join keeps them."},
+      {"id":"employees-earning-more-than-their-managers","title":"Employees Earning More Than Their Managers","level":"easy","url":"https://leetcode.com/problems/employees-earning-more-than-their-managers/","hint":"Join the table to itself: once as the employee, once as the manager."},
+      {"id":"duplicate-emails","title":"Duplicate Emails","level":"easy","url":"https://leetcode.com/problems/duplicate-emails/","hint":"Group by the email and keep groups with more than one row."},
+      {"id":"customers-who-never-order","title":"Customers Who Never Order","level":"easy","url":"https://leetcode.com/problems/customers-who-never-order/","hint":"Left join the orders and keep the rows where nothing matched."},
+      {"id":"rising-temperature","title":"Rising Temperature","level":"easy","url":"https://leetcode.com/problems/rising-temperature/","hint":"Join each day to the day before it with the date, not with the id."},
+      {"id":"second-highest-salary","title":"Second Highest Salary","level":"medium","url":"https://leetcode.com/problems/second-highest-salary/","hint":"Think about equal salaries, and about what to give back when there is no second one."},
+      {"id":"rank-scores","title":"Rank Scores","level":"medium","url":"https://leetcode.com/problems/rank-scores/","hint":"A window function can rank without leaving gaps after equal scores."},
+      {"id":"department-highest-salary","title":"Department Highest Salary","level":"medium","url":"https://leetcode.com/problems/department-highest-salary/","hint":"Find the highest salary per department first, then join back to get the names."}
+    ] }
+  ]
+}

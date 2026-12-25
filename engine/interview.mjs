@@ -27,6 +27,7 @@ export async function handle(a, send, signal) {
   if (/^kit-practice/.test(act)) return (await import("./interview-practice.mjs")).handle(a, send, signal);
   if (/^kit-test/.test(act)) return (await import("./interview-tests.mjs")).handle(a);
   if (/^kit-plan/.test(act)) return (await import("./interview-plan.mjs")).handle(a, send, signal);
+  if (/^kit-pack/.test(act)) return (await import("./interview-pack.mjs")).handle(a, send, signal);
   if (/^kit-ready/.test(act)) return (await import("./interview-ready.mjs")).handle(a, send, signal);
   if (/^kit-question/.test(act)) return (await import("./interview-questions.mjs")).handle(a, send, signal);
   if (/^kit-mock/.test(act)) return (await import("./interview-mock.mjs")).handle(a, send, signal);

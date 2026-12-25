@@ -1,0 +1,60 @@
+/* The preparation for one job. */
+.jp { gap: 26px; max-width: 860px; }
+.jp h2 { margin: 0 0 4px; }
+.jp section > .small { margin: 0 0 10px; }
+.jp-start { max-width: 640px; }
+.jp-start h2 { margin-top: 0; }
+.jp-start ul { margin: 0 0 16px; padding-left: 20px; line-height: 1.6; }
+.jp-start .small { margin: 10px 0 0; }
+
+/* Tonight */
+.jp-tonight { list-style: none; counter-reset: jp; margin: 4px 0 0; padding: 0; }
+.jp-tonight li { counter-increment: jp; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--hair); }
+.jp-tonight li:first-child { border-top: 0; }
+.jp-tonight li::before { content: counter(jp); align-self: start; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--highlight); color: var(--surface); font-size: var(--t-small); font-weight: 700; }
+.jp-tonight p { margin: 2px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+
+.jp-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: var(--radius-sm); background: var(--warn-soft); }
+.jp-note .btn, .jp-foot .btn { flex-shrink: 0; }
+
+/* Skills */
+.jp-group { margin-top: 16px; }
+.jp-group h3 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: var(--t-body); }
+.jp-group h3 span { color: var(--muted); font-weight: 500; }
+.jp-group > .small { margin: 2px 0 8px; }
+.jp-group.strong h3 .ic { color: var(--ok); }
+.jp-group.some h3 .ic { color: var(--warn); }
+.jp-group.none h3 .ic { color: var(--bad); }
+.jp-skills { list-style: none; margin: 0; padding: 0; }
+.jp-skill { padding: 13px 16px; border-top: 1px solid var(--hair); }
+.jp-skill:first-child { border-top: 0; }
+.jp-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.jp-skill dl { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 4px 12px; margin: 8px 0 0; font-size: var(--t-small); line-height: 1.5; }
+.jp-skill dt { color: var(--muted); }
+.jp-skill dd { margin: 0; overflow-wrap: anywhere; }
+.jp-skill dd.proof { font-weight: 600; }
+
+/* Questions */
+.jp-head { flex-wrap: wrap; margin-bottom: 4px; }
+.jp-head .row { flex-wrap: wrap; }
+.jp-q { border-top: 1px solid var(--hair); }
+.jp-q:first-child { border-top: 0; }
+.jp-q summary { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 12px 16px; cursor: pointer; list-style: none; line-height: 1.45; }
+.jp-q summary::-webkit-details-marker { display: none; }
+.jp-q summary:hover { background: var(--subtle); }
+.jp-q summary:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.jp-q[open] summary .ic { transform: rotate(90deg); }
+.jp-q > div { padding: 2px 16px 14px 44px; }
+.jp-q ul { margin: 4px 0 8px; padding-left: 18px; line-height: 1.55; }
+.jp-q p { margin: 0; }
+.jp-ask { margin: 0; padding: 14px 18px 14px 34px; line-height: 1.6; }
+.jp-foot { gap: 12px; }
+
+@media (max-width: 560px) {
+  .jp-tonight li { grid-template-columns: 26px minmax(0, 1fr); }
+  .jp-tonight li > .btn { grid-column: 2; justify-self: start; margin-top: 6px; }
+  .jp-note, .jp-foot { flex-direction: column; align-items: flex-start; }
+  .jp-skill dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .jp-skill dd { margin-bottom: 6px; }
+  .jp-q > div { padding-left: 16px; }
+}
