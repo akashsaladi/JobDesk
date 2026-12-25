@@ -31,7 +31,7 @@ import { ImportResumeDialog } from "../ui/profile/ImportResume";
 import "../ui/profile/profile.css";
 
 type Step = "where" | "resume" | "you" | "jobs" | "ai" | "latex" | "tour";
-const STEPS: [Step, string][] = [["where", "Your folder"], ["resume", "Your resume"], ["you", "About you"], ["jobs", "Jobs"], ["ai", "Your AI"], ["latex", "LaTeX"], ["tour", "How it works"]];
+const STEPS: [Step, string][] = [["where", "Folder"], ["resume", "Resume"], ["you", "You"], ["jobs", "Jobs"], ["ai", "AI"], ["latex", "LaTeX"], ["tour", "How it works"]];
 
 const slug = (name: string) => name.normalize("NFKD").replace(/[^\w\s-]/g, "").trim().split(/\s+/)[0]?.toLowerCase().replace(/[^a-z0-9_-]/g, "") || "me";
 
@@ -254,7 +254,7 @@ function About({ home, page, onPage, onDone }: { home: string; page: AboutPage; 
     <Card title="First, your resume" text="Every score compares a job with it, and tailored resumes are made from it. JobDesk may reword it for a job, but never adds to it.">
       <form className="stack" style={{ gap: 12 }} noValidate onSubmit={(e) => { e.preventDefault(); paper.submit(() => { know(file?.words ?? f.cv); onPage("you"); })(); }}>
         <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
-          <button type="button" className={`btn pill big${file ? "" : " primary"}`} disabled={reading} onClick={choose}><Icon name="upload" size="sm" />{reading ? "Reading the file…" : file ? "Choose another file" : "Choose your resume"}</button>
+          <button type="button" className={`btn${file ? "" : " primary"}`} disabled={reading} onClick={choose}><Icon name="upload" size="sm" />{reading ? "Reading the file…" : file ? "Choose another file" : "Choose your resume"}</button>
           {file ? <><span className="small" style={{ overflowWrap: "anywhere" }}>{file.name}</span><button type="button" className="link-btn" onClick={() => setFile(null)}>Remove</button></> : <span className="small">PDF, Word or LaTeX (.tex). It stays on this computer.</span>}
         </div>
         {!file && <Field label="Or paste it here" error={paper.error("cv")}><textarea className="input" rows={6} value={f.cv} onChange={set("cv")} {...paper.bind("cv")} /></Field>}
