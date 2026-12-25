@@ -1188,6 +1188,7 @@ const cases = {
     const p = await open(true, { prefs, start: "Home" });
     const found = async (...roles) => {
       await p.until("the scheduled scan", () => window.t.scans.length === 1);
+      await sleep(150); // a scan never ends in the moment it starts
       await p.js((roles) => { document.hasFocus = () => false; const now = roles.map((role) => ({ ...window.t.job(window.t.inbox.length + 1 + roles.indexOf(role)), role })); window.t.inbox = [...window.t.inbox, ...now]; window.t.finish(window.t.scans[0], { added: now.length, addedUrls: now.map((j) => j.url) }); }, roles);
     };
     await found("Electrical Engineer, New Grad");
@@ -1203,7 +1204,7 @@ const cases = {
   },
   "editor: from More tools it asks which resume to open": async () => {
     const p = await open(false, { resumes: true, start: "More tools" });
-    await p.js(() => [...document.querySelectorAll(".card.tool")].find((e) => e.innerText.startsWith("LaTeX editor")).click());
+    await p.until("the editor's card", () => { const e = [...document.querySelectorAll(".card.tool")].find((x) => x.innerText.startsWith("LaTeX editor")); e?.click(); return !!e; });
     await p.says("Which resume do you want to open?");
     assert.deepEqual(await p.js(() => [...document.querySelectorAll(".es-row .t")].map((e) => e.textContent)), ["Asha Rao.pdf", "Acme · Backend Engineer"]);
     assert.equal(await p.js(() => !!document.querySelector(".cm-content")), false);
