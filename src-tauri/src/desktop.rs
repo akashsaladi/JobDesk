@@ -17,7 +17,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::programs::{self, NODE};
 use crate::phones::{self, Phones, Root};
-use crate::{account, haveloc, terminal, update, valid_person};
+use crate::{account, haveloc, notice, terminal, update, valid_person};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
