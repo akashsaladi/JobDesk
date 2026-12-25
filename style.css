@@ -89,8 +89,15 @@ figcaption { padding: 12px 10px 4px; font-size: .875rem; color: var(--soft); }
 .facts { display: grid; gap: 22px; max-width: 34em; color: #d6d6d6; }
 .facts p:first-child { font: 400 1.75rem/1.25 "Geist Serif", Georgia, serif; letter-spacing: -.01em; color: #fff; text-wrap: balance; }
 
-footer { padding: 28px var(--edge) 36px; border-top: 1px solid #262626; display: flex; flex-wrap: wrap; gap: 8px 32px; justify-content: space-between; font-size: .9375rem; color: var(--soft); }
-footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+footer { padding: 72px var(--edge) 32px; border-top: 1px solid #262626; font-size: .9375rem; color: var(--soft); overflow: hidden; }
+.foot { display: grid; grid-template-columns: minmax(0, 2.4fr) repeat(3, minmax(0, 1fr)); gap: 48px 5vw; }
+.about { display: grid; gap: 14px; max-width: 34em; text-wrap: pretty; }
+.lead-line { font: 400 1.75rem/1.25 "Geist Serif", Georgia, serif; letter-spacing: -.01em; color: #fff; }
+footer h2 { font-size: .9375rem; font-weight: 600; color: #fff; margin-bottom: 6px; }
+footer nav a { display: block; width: fit-content; padding: 6px 0; text-decoration-color: transparent; }
+footer nav a:hover { color: #fff; text-decoration-color: #fff; }
+.big { margin: 56px 0 0 -.02em; font: 400 calc((100vw - 2 * var(--edge)) * .267)/1.12 "Geist Serif", Georgia, serif; letter-spacing: -.03em; color: #fff; white-space: nowrap; user-select: none; }
+.by { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 32px; margin-top: 28px; }
 
 @media (max-width: 900px) {
   .hero { min-height: 0; grid-template-columns: minmax(0, 1fr); align-content: start; row-gap: 32px; padding-top: 44px; }
@@ -98,7 +105,15 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; }
   .words { grid-row: 2; width: 100%; max-width: 520px; margin: 0 auto; }
   .look { grid-template-columns: minmax(0, 1fr); gap: 40px; padding-block: 40px 72px; }
 }
+@media (max-width: 900px) {
+  footer { padding-top: 48px; }
+  .foot { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 24px; }
+  .about { grid-column: 1 / -1; }
+}
 @media (max-width: 480px) {
+  .foot { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  footer nav a { padding: 10px 0; }
+  .big { margin-top: 40px; }
   h1 { font-size: 3.5rem; }
   .lead { font-size: 1.0625rem; margin-top: 14px; }
   .get { margin-top: 26px; border-radius: 28px; }
