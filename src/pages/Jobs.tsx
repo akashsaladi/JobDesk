@@ -3,6 +3,8 @@ import { Icon } from "../icons";
 import { useApp, scoreOf } from "../state";
 import { Skeleton } from "../ui/bits";
 import { JobRow } from "./Home";
+import { jobKey, MOST } from "../compare";
+import { savePicks } from "./compare-picks";
 import { JobsUpkeep } from "./tracker/Upkeep";
 
 const FILTERS: [string, string, string[]][] = [
@@ -14,7 +16,10 @@ const FILTERS: [string, string, string[]][] = [
 ];
 
 export default function Jobs() {
-  const { data, fresh, go, loading, refresh } = useApp();
+  const { data, person, fresh, go, loading, refresh } = useApp();
+  // Choosing jobs to compare. null: rows open the job, as always.
+  const [picks, setPicks] = useState<string[] | null>(null);
+  const pick = (n: string) => setPicks((p) => (!p ? p : p.includes(n) ? p.filter((x) => x !== n) : p.length < MOST ? [...p, n] : p));
   const [f, setF] = useState("all");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"new" | "fit">("new");
@@ -28,7 +33,9 @@ export default function Jobs() {
   return (
     <div className="page on">
       <div className="row between"><h1>My jobs</h1>
-        <button className="btn ghost" onClick={() => refresh()} title="Reload from the tracker"><Icon name="refresh" size="sm" className={loading ? "spin" : ""} />Reload</button></div>
+        <div className="row" style={{ gap: 8 }}>
+          {data.applications.length > 1 && !picks && <button className="btn" onClick={() => setPicks([])}><Icon name="compare" size="sm" />Compare jobs</button>}
+          <button className="btn ghost" onClick={() => refresh()} title="Reload from the tracker"><Icon name="refresh" size="sm" className={loading ? "spin" : ""} />Reload</button></div></div>
       <p className="lead">Every job you have checked, {sort === "fit" ? "best fit first" : "newest first"}.</p>
       <JobsUpkeep />
       <div className="row between" style={{ marginBottom: 14, flexWrap: "wrap", gap: 10 }}>
@@ -45,7 +52,18 @@ export default function Jobs() {
       </div>
       {!fresh && data.applications.length === 0 ? <Skeleton rows={5} /> :
         list.length === 0 ? <div className="card" style={{ textAlign: "center", color: "var(--muted)" }}>{data.applications.length ? "No jobs match." : "No jobs yet. Check one from Home."}</div> :
-          <div className="list">{list.map((a) => <JobRow key={a.n} a={a} onOpen={() => go({ name: "job", n: a.n })} />)}</div>}
+          <div className="list">{list.map((a) => picks
+            ? <JobRow key={a.n} a={a} picked={picks.includes(a.n)} off={picks.length >= MOST && !picks.includes(a.n)} onOpen={() => pick(a.n)} />
+            : <JobRow key={a.n} a={a} onOpen={() => go({ name: "job", n: a.n })} />)}</div>}
+      {picks && (
+        <div className="cmp-bar" role="group" aria-label="Compare jobs">
+          <span role="status">{picks.length === 0 ? `Choose 2 to ${MOST} jobs from the list.` : `${picks.length} chosen${picks.length === 1 ? ". Choose at least one more." : picks.length >= MOST ? ", the most that fit side by side." : "."}`}</span>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn ghost" onClick={() => setPicks(null)}>Cancel</button>
+            <button className="btn primary" disabled={picks.length < 2} onClick={() => { savePicks(person, picks.map(jobKey)); go({ name: "compare" }); }}>Compare</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

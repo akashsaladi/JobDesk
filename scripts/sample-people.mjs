@@ -30,7 +30,9 @@ const PEOPLE = {
       J("silent", "Quill Data", "Software Engineer", "Pune", "You will build and run our reporting service with a small team. You will write clear code and talk to the people who use it."),
       J("unread", "Solstice", "Backend Developer", "Mumbai", null),
     ],
-    jobs: [["Hooli Example", "Backend Developer", "3.6/5", "Evaluated", "Skip"], ["Initech Example", "Software Engineer", "4.4/5", "Evaluated", "Apply"], ["Globex Example", "QA Engineer", "4.1/5", "Applied", "Apply"], ["Umbra Example", "Software Engineer", "N/A", "Evaluated", ""]],
+    jobs: [["Hooli Example", "Backend Developer", "3.6/5", "Evaluated", "Skip", "- 2+ years of experience in backend development.\n- Bachelor's degree in Computer Science.\nSalary: ₹9 - 12 LPA.\nOn-site in Pune.", ["SQL|high|✅ Strong", "Backend work in a company|critical|❌ Missing", "Docker|high|❌ Missing", "REST APIs|high|⚠️ Partial"]],
+      ["Initech Example", "Software Engineer", "4.4/5", "Evaluated", "Apply", "Freshers can apply.\nFinal-year B.Tech students graduating in 2027 can apply.\nSalary: ₹7 - 9 LPA.\nHybrid, two days a week in Pune.\nApply by 20 January 2027.", ["Python|critical|✅ Strong", "SQL|high|✅ Strong", "Data structures|high|✅ Strong", "Cloud basics|meaningful|⚠️ Partial"]],
+      ["Globex Example", "QA Engineer", "4.1/5", "Applied", "Apply", "Freshers with 0-2 years of experience can apply.\nYou will test our billing product with two other testers.", ["Test writing|critical|✅ Strong", "Python|high|✅ Strong", "Selenium|high|❌ Missing"]], ["Umbra Example", "Software Engineer", "N/A", "Evaluated", ""]],
   },
   vikram: {
     answers: { name: "Vikram Shah", email: "vikram@example.com", city: "Bengaluru", country: "India", roles: ["Platform Engineer", "Senior Backend Engineer"], jobTypes: ["full_time"], currency: "INR", timezone: "Asia/Kolkata",
@@ -56,9 +58,12 @@ function fill(id, p) {
   if (r.status !== 0) throw new Error(r.stderr);
   put("data/pipeline.md", `# Pipeline\n\n## Pending\n\n${p.inbox.map((j) => `- [ ] ${url(j.id)} | ${j.company} | ${j.role} | ${j.place}`).join("\n")}\n\n## Processed\n`);
   for (const j of p.inbox) if (j.posting) put(`jds/${day}_${slug(j.company)}_${slug(j.role)}_${createHash("sha256").update(url(j.id)).digest("hex").slice(0, 16)}.md`, `# ${j.role}\n\n**Company:** ${j.company}\n\n${j.posting}\n`);
-  const rows = p.jobs.map(([company, role, score, status, decision], i) => {
+  const rows = p.jobs.map(([company, role, score, status, decision, posting, points], i) => {
     const n = i + 1, num = String(n).padStart(3, "0"), file = `${num}-${slug(company)}-${day}.md`, link = url(`${id}-${n}`);
-    const body = sample.slice(sample.search(/^## /m));
+    let body = sample.slice(sample.search(/^## /m));
+    // Its own posting and match, so two jobs can be told apart when they are compared.
+    if (posting) body = body.replace(/(## Job Description[^\n]*\n)[\s\S]*?(?=\n## Machine Summary)/, (_, h) => `${h}\n${role} at ${company}\n\n${posting}\n`);
+    if (points) body = body.replace(/(## B\) Match with CV\s*\n)[\s\S]*?(?=\n### Gaps)/, (_, h) => `${h}\n| Requirement | Importance | Match | JD signal | Evidence / gap |\n|---|---|---|---|---|\n${points.map((x) => { const [what, weight, match] = x.split("|"); return `| ${what} | ${weight} (stated) | ${match} | "${what}" | Made up |`; }).join("\n")}\n`);
     put(`reports/${file}`, `# Evaluation: ${company} - ${role}\n\n**Date:** ${day}\n**URL:** ${link}\n**Score:** ${score}\n${decision ? `**Decision:** ${decision}\n` : ""}**Legitimacy:** High Confidence\n\n---\n\n${score === "N/A" ? "Moved to My jobs from the inbox without a fit check.\n" : body}`);
     return `| ${n} | ${day} | ${company} | ${role} | ${score} | ${status} | ❌ | [${num}](../reports/${file}) | Made-up job |`;
   });

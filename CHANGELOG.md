@@ -10,6 +10,7 @@ Find jobs is simpler and says what each posting asks for, and scores and reports
 
 - **Student jobs.** A switch on Find jobs sorts the inbox by what each title and posting says: final year, third-year internships, internships or freshers. Jobs that don't say, or that nobody has read, are listed as "Not clear yet". Job Desk doesn't decide if you can apply.
 - **What a job asks for.** Years of experience, degree, batch, college limits, pay, remote or on site and the closing date, each with the sentence it comes from. What the posting leaves out is listed too. **Read what jobs ask for** opens up to 25 postings on their job sites when you press it, without AI.
+- **Compare jobs side by side.** Choose two to four in My jobs, or from the shortlist in Find jobs. You see the fit, the advice, your gaps, who can apply, pay, place and closing date in one table, with the postings' own words if you want them. It works without AI, and says "Not stated" or "Posting not read" where nothing is known.
 - **One row for a role listed twice.** The other cities open under it.
 - **Places to start** in Follow companies: 60 large employers in five groups. Nothing is followed until you choose it.
 

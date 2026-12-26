@@ -10,8 +10,9 @@ type All = Record<string, Requirements>;
 type Failed = Record<string, "site" | "closed" | "error">;
 const cache = new Map<string, { sig: string; jobs: All }>();
 
-/** What is known about every open inbox job, and a way to read more. `sig` changes with the inbox. */
-export function useRequirements(person: string, sig: string) {
+/** What is known about every open inbox job, and a way to read more. `sig` changes with the inbox.
+ *  `on` false: nothing here needs it, so the engine isn't asked. */
+export function useRequirements(person: string, sig: string, on = true) {
   const [jobs, setJobs] = useState<All>(() => cache.get(person)?.jobs ?? {});
   const [state, setState] = useState<"loading" | "ready" | "failed">(() => (cache.get(person)?.sig === sig ? "ready" : "loading"));
   const [reading, setReading] = useState<{ done: number; total: number; urls: string[] } | null>(null);
@@ -26,7 +27,7 @@ export function useRequirements(person: string, sig: string) {
       .catch(() => { if (now.current === person) setState((s) => (s === "ready" ? s : "failed")); });
   }, [person, sig]);
   useEffect(() => { setJobs(cache.get(person)?.jobs ?? {}); setFailed({}); setNote(""); }, [person]);
-  useEffect(() => { load(); return onConnected(load); }, [load]);
+  useEffect(() => { if (!on) return; load(); return onConnected(load); }, [load, on]);
 
   /** Reads these postings from their sites. Only when someone presses the button. */
   const read = async (urls: string[]) => {

@@ -215,6 +215,32 @@ export function splitUnchecked(text: string): { shown: string; unchecked: string
   return { shown, unchecked: apart.join("\n") };
 }
 
+/* ----- The match, counted ----- */
+type Point = { what: string; /** critical, high or meaningful, in the report's own word. */ weight: string };
+export type Match = { strong: number; total: number; partial: Point[]; missing: Point[] };
+/** The points of the resume match table. null: this report has no such table, so nothing is known.
+ *  A point the posting says nothing about isn't a gap, and one that doesn't apply isn't counted. */
+export function matchOf(body: string): Match | null {
+  const text = splitReport(body).filter((s) => s.id === "match").map((s) => s.text).join("\n\n");
+  const out: Match = { strong: 0, total: 0, partial: [], missing: [] };
+  walk(text, (l) => l, (head, rows) => {
+    const at = head.findIndex((h) => /^match$/i.test(h)), heavy = head.findIndex((h) => /^importance$/i.test(h));
+    if (at < 1) return null;
+    for (const cells of rows) {
+      const said = (cells[at] ?? "").replace(/^[^\p{L}]+/u, "").toLowerCase();
+      const point = { what: words((cells[0] ?? "").replace(/\*\*|__|`/g, "").replace(/\\\|/g, "|")).trim(), weight: heavy < 0 ? "" : (cells[heavy] ?? "").replace(/\*|\(.*$/g, "").trim().toLowerCase() };
+      if (!point.what) continue;
+      if (said.startsWith("strong")) out.strong++;
+      else if (said.startsWith("partial")) out.partial.push(point);
+      else if (said.startsWith("missing") && !postingSilent(head, cells, at)) out.missing.push(point);
+      else continue;
+      out.total++;
+    }
+    return null;
+  });
+  return out.total ? out : null;
+}
+
 /* ----- Advice ----- */
 export type Verdict = "apply" | "consider" | "skip" | "research";
 export type Advice = { verdict: Verdict | null; words: string; from: "decision" | "summary" | null; hardStops: string[]; workAuth: string };

@@ -109,15 +109,16 @@ export default function Home() {
   );
 }
 
-export function JobRow({ a, onOpen }: { a: Application; onOpen: () => void }) {
+/** `picked`: the row is being chosen from a list instead of opened. */
+export function JobRow({ a, onOpen, picked, off }: { a: Application; onOpen: () => void; picked?: boolean; off?: boolean }) {
   const [c1, c2] = colorsFor(a.company);
   return (
-    <div className="item job" {...asButton(onOpen)}>
+    <div className={`item job${picked ? " cmp-on" : ""}`} {...asButton(onOpen)} {...(picked == null ? {} : { role: "checkbox", "aria-checked": picked, "aria-disabled": off })}>
       <div className="co" style={{ background: `linear-gradient(135deg, ${c1}, ${c2})` }}>{companyMark(a.company)}</div>
       <div style={{ minWidth: 0 }}><div className="t">{a.role}</div><div className="s">{a.company}{a.location ? ` · ${a.location}` : ""} · {a.date}</div></div>
       <StatusChip status={a.status} />
       <Score value={scoreOf(a.score)} />
-      <Icon name="right" size="sm" style={{ color: "var(--faint)" }} />
+      {picked == null ? <Icon name="right" size="sm" style={{ color: "var(--faint)" }} /> : <span className="cmp-box" aria-hidden="true">{picked && <Icon name="check" size="sm" />}</span>}
     </div>
   );
 }

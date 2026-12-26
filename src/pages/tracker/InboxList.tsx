@@ -13,6 +13,8 @@ import { companyMark } from "../../ui/bits";
 import { trackerNow, type Fit, type FitResult } from "../../tracker";
 import { useShortlist, toggleShort, addShort, dropShort, useQueue, startQueue, stopQueue, clearQueue } from "../../queue";
 import { isHaveloc, openHaveloc } from "../../haveloc";
+import { inboxKey, MOST } from "../../compare";
+import { savePicks } from "../compare-picks";
 import { isIntern } from "../../field";
 import { suits, useFits } from "../../my-field";
 import { canRead, groupSame, LEVELS, studentFit, type Level } from "../../student";
@@ -62,7 +64,7 @@ const places = (g: { job: InboxJob; others: InboxJob[] }) => {
   return all.length < 2 ? "" : all.length > 3 ? `${all.slice(0, 3).join(", ")} and more` : all.join(", ");
 };
 const isClosed = (j: InboxJob, now: number) => { const d = closesAt(j); return !!d && d.getTime() < now; };
-const shortDay = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + (d.getHours() || d.getMinutes() ? (d.getHours() === 23 && d.getMinutes() === 59 ? "" : `, ${d.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" })}`) : "");
+export const shortDay = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + (d.getHours() || d.getMinutes() ? (d.getHours() === 23 && d.getMinutes() === 59 ? "" : `, ${d.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" })}`) : "");
 type Source = "all" | "haveloc" | "other";
 type Sort = "fit" | "new" | "closing";
 type Posted = 0 | 7 | 30;
@@ -320,6 +322,7 @@ export function InboxList({ jobs, student, onCheck, onSkip }: { jobs: InboxJob[]
               <div className="small">Check all of them in one go. Job Desk checks one at a time (2 to 4 minutes each) and uses your AI plan for each one. You can keep working meanwhile.</div></div>
             <div className="row" style={{ gap: 8 }}>
               <button className="btn ghost" onClick={() => dropShort(person, short.map((s) => s.url))}>Clear</button>
+              {short.length > 1 && <button className="btn" title="Side by side, from what is known already. No AI." onClick={() => { savePicks(person, short.slice(0, MOST).map((s) => inboxKey(s.url))); go({ name: "compare" }); }}><Icon name="compare" size="sm" />Compare {short.length > MOST ? `the first ${MOST}` : "them"}</button>}
               <button className="btn primary" onClick={checkAll}><Icon name="zap" size="sm" />Check all shortlisted</button>
             </div>
           </div>

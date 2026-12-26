@@ -38,6 +38,7 @@ Run `npm run build` and exercise the changed screen with `npm run app`. Pick the
 | `node scripts/test-requirements.mjs` | Checks what is read from postings about who can apply. Needs `engine:deps` |
 | `node scripts/test-directory.mjs` | Checks the employer list and following an employer. Needs `engine:deps` |
 | `node scripts/test-report-view.mjs` | Checks how a job report is sorted and worded |
+| `node scripts/test-compare.mjs` | Checks what is shown when jobs are compared side by side |
 | `node scripts/test-run-times.mjs` | Checks the local record of how long AI runs take |
 | `node scripts/sample-people.mjs <new folder>` | Makes a data folder with two made-up people to try the app with |
 | `node scripts/test-phone-queue.mjs` | Checks offline status changes |
