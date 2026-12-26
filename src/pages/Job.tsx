@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { openPdf, useFileSrc } from "../ui/PdfReader";
 import { isPhone } from "../os";
@@ -10,7 +10,10 @@ import { startRun, useRuns } from "../runs";
 import { copyName, isOldDraft, labelsOf, listOf, lookOf, madeForJob, mainResume, newName, othersUsing, ownResume, reportKey, sentWith, titleOf, shelfOf, type Resume, type Resumes, type Template } from "../resumes";
 import { layOut, makeMain, readResumes, useTemplates } from "../resume-work";
 import { Dialog, StatusChip, companyMark, statusLabel } from "../ui/bits";
-import { Markdown } from "../ui/Markdown";
+import { ReportView } from "../ui/ReportView";
+import { JobRequirements } from "../ui/Requirements";
+import { advice, legitimacy } from "../report-view";
+import { fitBand } from "../fit";
 import { notify, fail, plainError } from "../ui/notify";
 import { confetti, askForStarOnce } from "../ui/celebrate";
 import { CoverDialog, writeCover } from "../ui/CoverDialog";
@@ -26,6 +29,15 @@ const PdfView = lazy(() => import("../ui/PdfView").then((m) => ({ default: m.Pdf
 
 
 type Header = { title: string; fields: { label: string; value: string }[]; legitimacy?: string; body: string };
+
+const TABS = [["report", "Fit report"], ["resume", "Tailored resume"], ["notes", "Notes"]] as const;
+/** The arrow keys, Home and End move between tabs, as in any row of tabs. */
+function tabKeys(e: KeyboardEvent<HTMLElement>) {
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=tab]")], at = all.indexOf(e.target as HTMLElement);
+  const to = e.key === "ArrowRight" ? (at + 1) % all.length : e.key === "ArrowLeft" ? (at - 1 + all.length) % all.length : e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : -1;
+  if (at < 0 || to < 0) return;
+  e.preventDefault(); all[to].focus(); all[to].click();
+}
 
 const STAGES = ["Checked", "Applied", "Interview", "Result"];
 function stageOf(status: string) {
@@ -56,6 +68,8 @@ export default function Job({ n }: { n: string }) {
   // After the weak-fit warning: assisted apply, or their own site.
   const [next, setNext] = useState<"apply" | "site">("apply");
 
+  const says = useMemo(() => (report ? advice(report.fields, report.body) : null), [report]);
+
   const [stamp, setStamp] = useState(0);
   const loadReport = useCallback(async () => {
     if (!rn) { setReport(null); return; }
@@ -82,6 +96,12 @@ export default function Job({ n }: { n: string }) {
   if (!a) return <div className="page on"><h1>Job not found</h1><p className="lead">It may belong to another person, or was removed.</p><button className="btn" onClick={() => go({ name: "jobs" })}>Back to my jobs</button></div>;
 
   const score = scoreOf(a.score);
+  const band = fitBand(score);
+  const weak = score != null && score < 4;
+  // What the report suggests, apart from the person's own status, which only they change.
+  const against = says?.verdict === "skip" || says?.verdict === "research" ? says.verdict : null;
+  const doubt = weak || !!against;
+  const genuine = report?.legitimacy ? legitimacy(report.legitimacy) : null;
   const stage = stageOf(a.status);
   const field = (l: string) => report?.fields.find((f) => f.label.toLowerCase() === l.toLowerCase())?.value;
   const [c1, c2] = colorsFor(a.company);
@@ -171,11 +191,14 @@ export default function Job({ n }: { n: string }) {
           <h1>{a.role}</h1>
           <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
             <span className="small">{a.company}{a.location ? ` · ${a.location}` : ""} · checked {a.date}</span>
-            <StatusChip status={a.status} />
-            {report?.legitimacy && <span className="chip plain c-neutral" title="Is the posting genuine?">{report.legitimacy}</span>}
+            <span className="row" style={{ gap: 6 }}><span className="small">Your status:</span><StatusChip status={a.status} /></span>
+            {genuine && <span className={`chip plain ${genuine.tone}`} title={`Posting check. The report's own words: ${report!.legitimacy}`}>{genuine.label}</span>}
           </div>
         </div>
-        <div className="ring" style={{ ["--p" as string]: String(((score ?? 0) / 5) * 100) }} title={`Fit ${score ?? "?"} out of 5`}><div>{score?.toFixed(1) ?? "–"}</div></div>
+        <div className="fit-ring" role="img" aria-label={score == null ? "Fit: not checked" : `Fit ${score} out of 5: ${band.label}`} title={score == null ? "No fit score" : `Fit ${score} out of 5`}>
+          <div className="ring" style={{ background: `conic-gradient(${band.tone} ${((score ?? 0) / 5) * 100}%, var(--subtle) 0)` }}><div>{score?.toFixed(1) ?? "–"}</div></div>
+          <span className="small">{band.label}</span>
+        </div>
       </div>
 
       <div className="steps" style={{ margin: "22px 0 6px" }}>
@@ -184,21 +207,27 @@ export default function Job({ n }: { n: string }) {
         ))}
       </div>
 
-      {score != null && score < 4 && a.status === "Evaluated" && (
+      {score == null && a.status === "Evaluated" && report !== undefined && (
+        <p className="small" style={{ margin: "14px 0 0" }}>{report ? "This report gives no fit score, so how well the job fits you is not known." : "This job hasn't been checked against your resume yet, so how well it fits you is not known."}</p>
+      )}
+      {weak && !against && report !== undefined && a.status === "Evaluated" && (
         <div className="card" style={{ margin: "16px 0", background: "var(--warn-soft)", boxShadow: "none" }}>
           <div className="row"><Icon name="alert" style={{ color: "var(--warn)" }} /><div><b>A weak fit for you ({score} out of 5)</b><div className="small">Job Desk suggests spending your time on better-matched jobs. Apply only if you have a specific reason.</div></div></div>
         </div>
       )}
 
-      <div className="two" style={{ marginTop: 18 }}>
+      <div className={`two${tab === "report" ? " with-report" : ""}`} style={{ marginTop: 18 }}>
         <div className="card" style={{ minWidth: 0 }}>
-          <div className="tabs" style={{ marginTop: 0 }}>
-            <button className={`tab${tab === "report" ? " on" : ""}`} onClick={() => setTab("report")}>Fit report</button>
-            <button className={`tab${tab === "resume" ? " on" : ""}`} onClick={() => setTab("resume")}>Tailored resume</button>
-            <button className={`tab${tab === "notes" ? " on" : ""}`} onClick={() => setTab("notes")}>Notes</button>
+          <div className="tabs" role="tablist" aria-label="About this job" style={{ marginTop: 0 }} onKeyDown={tabKeys}>
+            {TABS.map(([id, label]) => (
+              <button key={id} id={`job-tab-${id}`} role="tab" aria-selected={tab === id} aria-controls="job-panel" tabIndex={tab === id ? 0 : -1} className={`tab${tab === id ? " on" : ""}`} onClick={() => setTab(id)}>{label}</button>
+            ))}
           </div>
+          <div role="tabpanel" id="job-panel" aria-labelledby={`job-tab-${tab}`}>
           {tab === "report" && (report === undefined ? <div className="stack"><div className="shimmer" /><div className="shimmer" style={{ width: "80%" }} /><div className="shimmer" style={{ width: "60%" }} /></div>
-            : report ? <Markdown text={report.body} /> : <p className="hint">{away ? "This report isn't on your phone yet. Connect to your computer to read it." : "No report is linked to this job yet."}</p>)}
+            : report ? <ReportView key={`${person} ${rn}`} body={report.body} says={says!} score={score} onOpen={postUrl ? () => openPosting(postUrl) : undefined}>
+                <JobRequirements person={person} report={rn} title={a.role} />
+              </ReportView> : <p className="hint">{away ? "This report isn't on your phone yet. Connect to your computer to read it." : "No report is linked to this job yet."}</p>)}
           {tab === "resume" && (resumes === undefined ? <div className="stack"><div className="shimmer" /><div className="shimmer" style={{ width: "70%" }} /></div> : shown ? (<>
             <div className="res-head">
               <div className="res-what">
@@ -233,6 +262,7 @@ export default function Job({ n }: { n: string }) {
             </div>
           ))}
           {tab === "notes" && <p className="note-text">{a.notes || "No notes."}</p>}
+          </div>
         </div>
 
         <div className="stack">
@@ -242,8 +272,8 @@ export default function Job({ n }: { n: string }) {
             ))}
             {isActive(ap) && !isPhone && <button className="btn primary full" onClick={() => go({ name: "apply", n: a.n })}><Icon name="send" size="sm" />Continue applying</button>}
             {a.status === "Evaluated" && !isActive(ap) && <>
-              {!haveloc && !isPhone && <button className="btn primary full" disabled={!postUrl} onClick={() => (score != null && score < 4 ? (setNext("apply"), setDlg("lowfit")) : go({ name: "apply", n: a.n }))}><Icon name="send" size="sm" />Apply with Job Desk</button>}
-              <button className="btn full" onClick={() => (score != null && score < 4 ? (setNext("site"), setDlg("lowfit")) : (postUrl && openPosting(postUrl), setDlg("applied")))}><Icon name="ext" size="sm" />{haveloc ? "Apply on Haveloc" : "Apply on their site"}</button>
+              {!haveloc && !isPhone && <button className={`btn full${doubt ? "" : " primary"}`} disabled={!postUrl} onClick={() => (doubt ? (setNext("apply"), setDlg("lowfit")) : go({ name: "apply", n: a.n }))}><Icon name="send" size="sm" />Apply with Job Desk</button>}
+              <button className="btn full" onClick={() => (doubt ? (setNext("site"), setDlg("lowfit")) : (postUrl && openPosting(postUrl), setDlg("applied")))}><Icon name="ext" size="sm" />{haveloc ? "Apply on Haveloc" : "Apply on their site"}</button>
               <button className="btn full" onClick={() => setDlg("applied")}>I already applied</button>
             </>}
             {stage >= 1 && stage < 3 && <button className="btn primary full" onClick={() => setDlg("result")}><Icon name="flag" size="sm" />Record what happened</button>}
@@ -262,7 +292,7 @@ export default function Job({ n }: { n: string }) {
             <div className="card">
               <h2>Details</h2>
               <div className="kv">
-                {["Archetype", "Date", "Legitimacy", "URL"].map((l) => field(l) && <Fragment key={l}><span>{l === "Archetype" ? "Role type" : l === "Legitimacy" ? "Genuine?" : l}</span><span style={{ overflowWrap: "anywhere" }}>{l === "URL" ? <button className="link-btn" onClick={() => openPosting(field(l)!)}>{field(l)}</button> : field(l)}</span></Fragment>)}
+                {["Archetype", "Date", "Legitimacy", "URL"].map((l) => field(l) && <Fragment key={l}><span>{l === "Archetype" ? "Role type" : l === "Legitimacy" ? "Genuine?" : l}</span><span style={{ overflowWrap: "anywhere" }}>{l === "URL" ? <button className="link-btn" onClick={() => openPosting(field(l)!)}>{field(l)}</button> : l === "Legitimacy" ? legitimacy(field(l)!).label : field(l)}</span></Fragment>)}
                 <span>Report</span><span>#{rn}</span>
               </div>
             </div>
@@ -271,10 +301,10 @@ export default function Job({ n }: { n: string }) {
         </div>
       </div>
 
-      <Dialog open={dlg === "lowfit"} onClose={() => setDlg("")} kind="alert" label="Weak fit">
+      <Dialog open={dlg === "lowfit"} onClose={() => setDlg("")} kind="alert" label={weak ? "Weak fit" : "The report's advice"}>
         <div className="badge b-warn"><Icon name="alert" size="lg" /></div>
-        <h3>Apply to a weak fit?</h3>
-        <p>This job scored {score} out of 5 for you. A few well-matched applications usually do better than many weak ones.</p>
+        <h3>{weak ? "Apply to a weak fit?" : "Apply anyway?"}</h3>
+        <p>{[weak && `This job scored ${score} out of 5 for you.`, against === "skip" && "The report suggests skipping this job.", against === "research" && "The report suggests finding out more before you decide."].filter(Boolean).join(" ")} It can be wrong, and the decision is yours.</p>
         <div className="actions"><button className="btn" onClick={() => setDlg("")}>Don't apply</button><button className="btn primary" onClick={() => { if (next === "apply") { setDlg(""); go({ name: "apply", n: a.n }); } else { if (postUrl) openPosting(postUrl); setDlg("applied"); } }}>I have a reason, go on</button></div>
       </Dialog>
 
@@ -329,19 +359,30 @@ const RESULTS: [string, string, string][] = [
   ["Discarded", "Closed", "The posting closed, or you withdrew"],
 ];
 function ResultDialog({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (s: string) => void }) {
-  const [pick, setPick] = useState("Interview");
+  return <Dialog open={open} onClose={onClose} label="Record what happened"><ResultChoices onClose={onClose} onPick={onPick} /></Dialog>;
+}
+/** Drawn only while the dialog is open, so nothing is chosen each time it opens. */
+function ResultChoices({ onClose, onPick }: { onClose: () => void; onPick: (s: string) => void }) {
+  const [pick, setPick] = useState("");
+  // The arrow keys, Home and End choose, as in any group of radio buttons.
+  const keys = (e: KeyboardEvent<HTMLElement>) => {
+    const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=radio]")], at = all.indexOf(e.target as HTMLElement), n = all.length;
+    const to = e.key === "ArrowDown" || e.key === "ArrowRight" ? (at + 1) % n : e.key === "ArrowUp" || e.key === "ArrowLeft" ? (at - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+    if (at < 0 || to < 0) return;
+    e.preventDefault(); all[to].focus(); setPick(RESULTS[to][0]);
+  };
   return (
-    <Dialog open={open} onClose={onClose} label="Record what happened">
+    <>
       <h3>What happened?</h3><p>Job Desk uses this to plan follow-ups and learn which jobs suit you.</p>
-      <div className="stack" style={{ gap: 6 }}>
-        {RESULTS.map(([s, t, d]) => (
-          <button key={s} className={`choice${pick === s ? " on" : ""}`} onClick={() => setPick(s)} style={{ textAlign: "left", border: 0, width: "100%", cursor: "pointer" }}>
+      <div className="stack" style={{ gap: 6 }} role="radiogroup" aria-label="What happened" onKeyDown={keys}>
+        {RESULTS.map(([s, t, d], i) => (
+          <button key={s} type="button" role="radio" aria-checked={pick === s} tabIndex={pick === s || (!pick && i === 0) ? 0 : -1} className={`choice${pick === s ? " on" : ""}`} onClick={() => setPick(s)} style={{ textAlign: "left", border: 0, width: "100%", cursor: "pointer" }}>
             <span className="radio" /><div><b>{t}</b><div className="hint">{d}</div></div>
           </button>
         ))}
       </div>
-      <div className="actions"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={() => onPick(pick)}>Save</button></div>
-    </Dialog>
+      <div className="actions"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!pick} style={pick ? undefined : { opacity: .5, cursor: "default" }} title={pick ? undefined : "Choose what happened first"} onClick={() => onPick(pick)}>Save</button></div>
+    </>
   );
 }
 

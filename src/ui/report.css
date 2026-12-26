@@ -1,0 +1,55 @@
+/* The job report: advice, parts, tables that turn into cards on a narrow page, and closed details. */
+.fit-ring { display: grid; justify-items: center; gap: 4px; flex-shrink: 0; }
+.fit-ring .small { font-weight: 600; white-space: nowrap; }
+.report { container: report / inline-size; min-width: 0; }
+.rep-bar { display: flex; justify-content: flex-end; margin: -6px 0 10px; }
+.rep-bar .btn { padding: 4px 10px; font-size: var(--t-small); }
+.rep-bar .btn[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+.rep-advice { padding: 14px 16px; margin-bottom: 16px; border-radius: var(--radius-sm); background: var(--subtle); border-left: 4px solid var(--border); overflow-wrap: anywhere; }
+.rep-advice.warn { background: var(--warn-soft); border-left-color: var(--warn); }
+.rep-advice.bad { background: var(--bad-soft); border-left-color: var(--bad); }
+.rep-advice h2 { margin-bottom: 6px; }
+.rep-advice ul { margin: 4px 0 10px; padding-left: 20px; }
+.rep-advice p { margin: 0 0 8px; } .rep-advice > p:last-child { margin-bottom: 0; }
+.rep-advice .small { color: var(--text); }
+.rep-part { padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--hair); }
+.rep-part .md > :first-child, .rep-more .md > :first-child { margin-top: 0; }
+.rep-care { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); font-size: var(--t-small); }
+.rep-more { border-top: 1px solid var(--hair); }
+.rep-more > summary { padding: 11px 2px; cursor: pointer; font-weight: 600; }
+.rep-more > div { padding-bottom: 14px; min-width: 0; }
+.rep-more > div > .btn { margin-bottom: 12px; }
+.rep-more > summary:focus-visible, .rt-in:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+
+/* Tables. The first column stays while the others scroll. */
+.rt { position: relative; margin: 8px 0 14px; }
+.rt-hint { margin: 0 0 4px; font-size: var(--t-small); color: var(--muted); }
+.md .rt-hint[hidden] { display: none; }
+.rt-in { overflow-x: auto; }
+.md .rt table { display: table; overflow: visible; margin: 0; }
+.md .rt th, .md .rt td { min-width: 90px; }
+.md .rt th:first-child, .md .rt td:first-child { position: sticky; left: 0; background: var(--surface); }
+
+/* Four columns or more don't fit beside each other here: each row is a card, with the column names. */
+@container report (max-width: 780px) {
+  .rt.some thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .md .rt.some :is(table, tbody, tr) { display: block; }
+  .md .rt.some tr { padding: 8px 12px; margin-bottom: 8px; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--border); }
+  .md .rt.some td { display: grid; grid-template-columns: minmax(90px, 26%) minmax(0, 1fr); gap: 10px; min-width: 0; padding: 4px 0; border: 0; overflow-wrap: anywhere; position: static; background: none; }
+  .md .rt.some td:first-child { font-weight: 600; }
+  .md .rt.some td::before { content: attr(data-label); color: var(--muted); font-weight: 600; }
+  .md .rt.some td:has(> div:empty) { display: none; }
+  .rt.some .rt-in { padding: 1px; }
+}
+
+/* The report needs the width more than the buttons beside it do. */
+@media (min-width: 1201px) { .two.with-report { grid-template-columns: minmax(0, 1fr) 250px; } }
+/* One column: what to do with the job comes first, in a row of its own, not under the whole report. */
+@media (max-width: 1200px) {
+  .two.with-report { grid-template-columns: minmax(0, 1fr); }
+  .two.with-report > .stack { display: contents; }
+  .two.with-report > .stack > .split-actions { order: -1; display: flex; flex-flow: row wrap; gap: 8px; }
+  .two.with-report .split-actions .btn.full { width: auto; }
+  .two.with-report .split-actions .section { display: none; }
+  .two.with-report .split-actions .run-row { flex: 1 1 100%; }
+}
