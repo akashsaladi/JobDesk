@@ -57,7 +57,7 @@ export function ResumeChecks({ person, report, pdf }: { person: string; report: 
   return (
     <div className="card rc">
       <h2>Check before sending</h2>
-      <p className="small">Checks this job's resume and cover letter for facts your main resume doesn't back up, text that can't be read, missing keywords and stock wording. It runs on your computer, with no AI, and sends nothing.</p>
+      <p className="small">Checks this job's resume and cover letter for facts your profile doesn't back up, text that can't be read, missing keywords and stock wording. It runs on your computer, with no AI, and sends nothing.</p>
       <label className="rc-opt"><input type="checkbox" checked={links} onChange={(e) => setLinks(e.target.checked)} /> Also open each link on my resume to see if it works. This one uses the internet.</label>
       <button className="btn full" disabled={!report || !!busy} onClick={runAll}>
         {busy === "all" ? <><Icon name="loader" size="sm" className="spin" />Checking…</> : <><Icon name="shield" size="sm" />Run all checks</>}
