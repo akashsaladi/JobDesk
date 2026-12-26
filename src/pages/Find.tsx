@@ -2,11 +2,11 @@
 // and the big job sites), and ways in from outside (a LinkedIn job-alert email, or one job).
 import { useMemo, useRef, useState } from "react";
 import { Icon } from "../icons";
-import { useApp, reportNum, type InboxJob } from "../state";
+import { useApp, reportNum, store, type InboxJob } from "../state";
 import { call } from "../engine";
 import { startRun } from "../runs";
 import { notify, fail } from "../ui/notify";
-import { Dialog, Empty } from "../ui/bits";
+import { Dialog, Empty, Skeleton } from "../ui/bits";
 import { InboxList } from "./tracker/InboxList";
 import { CheckJob } from "../ui/CheckJob";
 import { FindScan } from "../ui/FindScan";
@@ -18,7 +18,10 @@ import { suits, useFits } from "../my-field";
 import { needResume } from "../ui/ResumeFirst";
 
 export default function Find() {
-  const { person, data, refresh, go } = useApp();
+  const { person, data, fresh, refresh, go } = useApp();
+  const [adding, setAdding] = useState(false);
+  const [student, setStudentState] = useState(() => store.get<string>("inboxView", "all") === "student");
+  const setStudent = (on: boolean) => { setStudentState(on); store.set("inboxView", on ? "student" : "all"); };
   const [q, setQ] = useState("");
   const [paste, setPaste] = useState(false);
   const [manage, setManage] = useState(false);
@@ -54,40 +57,38 @@ export default function Find() {
   return (
     <div className="page on">
       <div className="row between">
-        <div><h1>Find jobs</h1><p className="lead">New openings that match you. Check one to see how well you fit.</p></div>
-        <div className="row" style={{ gap: 8 }}>
-          <button className="btn" onClick={() => setPaste(true)}><Icon name="mail" size="sm" />Paste a LinkedIn alert</button>
+        <div><h1>Find jobs</h1><p className="lead">New openings in your field. See what each one asks for, then check your fit.</p></div>
+        <div className="row" style={{ gap: 10, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <div className="seg find-view" role="radiogroup" aria-label="Which jobs to show">
+            <button role="radio" aria-checked={!student} className={!student ? "on" : ""} onClick={() => setStudent(false)}>All jobs</button>
+            <button role="radio" aria-checked={student} className={student ? "on" : ""} onClick={() => setStudent(true)}><Icon name="book" size="sm" />Student jobs</button>
+          </div>
+          <button className="btn" onClick={() => setAdding(true)}><Icon name="plus" size="sm" />Add a job</button>
         </div>
       </div>
-
-      {!isPhone && <HavelocCard />}
 
       <FindScan onCheck={check} onManage={() => setManage(true)} listStamp={listStamp} />
+      {!isPhone && <HavelocCard />}
 
-      <div className="row between" style={{ margin: "6px 0 12px" }}>
-        <h2 style={{ margin: 0 }}>Inbox <span className="small">{mine}</span></h2>
-        <input className="input search-in" placeholder="Search company, role or place" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="row between find-head">
+        <h2 style={{ margin: 0 }}>{student ? "Student jobs in your inbox" : "Inbox"} <span className="small">{mine}</span></h2>
+        <input className="input search-in" placeholder="Search company, role or place" aria-label="Search your inbox" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      {inbox.length === 0
+      {!fresh && !data.inbox.length ? <Skeleton rows={4} /> : inbox.length === 0
         ? <Empty icon="inbox" title={data.inbox.some((j) => !j.done) ? "No jobs match" : "Your inbox is empty"}>
-            <p className="small">Scan the companies you follow, search the big job sites, paste a LinkedIn job alert, or check one job below.</p>
+            <p className="small">Scan the companies you follow, search the big job sites, or add a job you found somewhere else.</p>
           </Empty>
-        : <InboxList jobs={inbox} onCheck={check} onSkip={skip} />}
+        : <InboxList jobs={inbox} student={student} onCheck={check} onSkip={skip} />}
 
-      <div className="card" style={{ marginTop: 22 }}>
-        <h2>Check one job</h2>
-        <p className="small" style={{ marginTop: -4, marginBottom: 12 }}>Found a job somewhere else? Paste its link or its text, or open its file. Check your fit now, or save it to your inbox for later.</p>
-        <CheckJob onCheck={check} />
-      </div>
-
-      <div className="card" style={{ marginTop: 16 }}>
-        <h2>Where jobs come from</h2>
-        <div className="grid wide">
-          <Source icon="building" title="Company career pages" text="Job Desk reads the career pages of the companies you follow, and searches the big job sites for the job titles you want. It is free and uses no AI." />
-          <Source icon="mail" title="LinkedIn job alerts" text="Turn on job alerts in LinkedIn. Open an alert email, select all, copy, and paste it here. Job Desk can't read Naukri or Indeed alerts yet; check those jobs one at a time." />
-          <Source icon="link" title="Any job, even behind a login" text="Paste a job's link. For your college placement portal or a site you sign in to, copy the posting's text and paste that instead." />
+      <Dialog open={adding} onClose={() => setAdding(false)} label="Add a job" wide>
+        <div className="row between"><h2 style={{ margin: 0 }}>Add a job</h2><button className="btn ghost" onClick={() => setAdding(false)} aria-label="Close"><Icon name="x" size="sm" /></button></div>
+        <p className="small">Paste its link or its text, or open its file. For your college placement portal or a site you sign in to, copy the posting's text. Pasted text also shows what the job asks for right away.</p>
+        <CheckJob onCheck={(url, label) => { setAdding(false); check(url, label); }} />
+        <div className="find-line">
+          <div className="find-what"><b>From a LinkedIn alert email</b><div className="small">Copy the whole email and paste it. Alerts from Naukri and Indeed can't be read yet.</div></div>
+          <button className="btn" onClick={() => { setAdding(false); setPaste(true); }}><Icon name="mail" size="sm" />Paste a LinkedIn alert</button>
         </div>
-      </div>
+      </Dialog>
 
       <AlertDialog open={paste} onClose={() => setPaste(false)} />
       <CompaniesDialog open={manage} onClose={() => setManage(false)} person={person} onChanged={() => setListStamp((n) => n + 1)} />
@@ -104,7 +105,7 @@ function AlertDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
     text: [rules.required("the alert email"),
       // career-ops reads LinkedIn alerts only (lib/linkedin-import.mjs).
       (v) => !/linkedin\.com|lnkd\.in/i.test(v) && (/naukri\.com|indeed\.|foundit\.|internshala\.com|glassdoor\./i.test(v)
-        ? "Job Desk can only read LinkedIn job alerts. For a job from this email, open it and paste its link or its text under Check one job."
+        ? "Job Desk can only read LinkedIn job alerts. For a job from this email, open it and paste its link or its text under Add a job."
         : `I can't find any LinkedIn job links in this. Open the alert email, press ${modKey} A to select all of it, then copy and paste again.`),
       rules.max(400000)],
   });
@@ -121,7 +122,7 @@ function AlertDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
   return (
     <Dialog open={open} onClose={onClose} label="Paste a LinkedIn job alert" wide>
       <h2>Paste a LinkedIn job alert</h2>
-      <p className="small">Open the alert email from LinkedIn, press {modKey} A then {modKey} C, and paste it here. Job Desk picks out the jobs and adds the new ones to your inbox. Alerts from Naukri, Indeed and other sites can't be read yet: check those jobs one at a time below.</p>
+      <p className="small">Open the alert email from LinkedIn, press {modKey} A then {modKey} C, and paste it here. Job Desk picks out the jobs and adds the new ones to your inbox. Alerts from Naukri, Indeed and other sites can't be read yet: use Add a job for each of those.</p>
       <Field error={form.error("text")}>
         <textarea className="input" rows={10} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste the whole email here" {...form.bind("text")}
           ref={(el) => { box.current = el; form.bind("text").ref(el); }} />
@@ -132,8 +133,4 @@ function AlertDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
       </div>
     </Dialog>
   );
-}
-
-function Source({ icon, title, text }: { icon: string; title: string; text: string }) {
-  return <div className="row" style={{ alignItems: "flex-start", gap: 12 }}><div className="badge b-brand"><Icon name={icon} /></div><div><b>{title}</b><div className="small">{text}</div></div></div>;
 }

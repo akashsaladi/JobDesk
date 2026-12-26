@@ -1,0 +1,16 @@
+/* What a posting asks for: tags on a row, and the sentences behind them. */
+.rq-limits { background: var(--warn-soft); color: var(--warn); }
+.rq-asks { background: var(--info-soft); color: var(--info); }
+.rq-open { background: var(--ok-soft); color: var(--ok); }
+.rq-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.rq-tags .chip { max-width: 100%; white-space: normal; }
+.rq-box { grid-column: 1 / -1; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--subtle); display: grid; gap: 10px; cursor: default; }
+.rq-box p { margin: 0; }
+.rq-group ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.rq-group li { display: grid; grid-template-columns: minmax(120px, 210px) minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; }
+.rq-group li .chip { justify-self: start; white-space: normal; }
+.rq-group q { overflow-wrap: anywhere; }
+.rq-acts { gap: 8px; flex-wrap: wrap; }
+.rq-why { color: var(--warn); }
+.rq-job { margin: 0 0 14px; } .rq-job > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+@media (max-width: 760px) { .rq-group li { grid-template-columns: 1fr; } }

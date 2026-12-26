@@ -120,6 +120,9 @@
       "../engine/apply.mjs": "engine/apply.mjs",
       "../engine/haveloc.mjs": "engine/haveloc.mjs",
       "../engine/find.mjs": "engine/find.mjs",
+      "../engine/requirements.mjs": "engine/requirements.mjs",
+      "../engine/employer-picks.json": "engine/employer-picks.json",
+      "../engine/run-times.mjs": "engine/run-times.mjs",
       "../engine/jd-pdf-text.mjs": "engine/jd-pdf-text.mjs"
     },
     "icon": [
