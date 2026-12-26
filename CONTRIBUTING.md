@@ -35,6 +35,11 @@ Run `npm run build` and exercise the changed screen with `npm run app`. Pick the
 | `node scripts/test-one-page.mjs` | Tests the Simple template. Add `--latex` to compile it too |
 | `node scripts/test-resumes.mjs` | Tests choosing a template and which resume each job uses, with a test assistant. `--latex` and `--browser` run the parts that make PDFs |
 | `node scripts/test-tex-words.mjs` | Checks that a word clicked in the PDF is found in the LaTeX |
+| `node scripts/test-requirements.mjs` | Checks what is read from postings about who can apply. Needs `engine:deps` |
+| `node scripts/test-directory.mjs` | Checks the employer list and following an employer. Needs `engine:deps` |
+| `node scripts/test-report-view.mjs` | Checks how a job report is sorted and worded |
+| `node scripts/test-run-times.mjs` | Checks the local record of how long AI runs take |
+| `node scripts/sample-people.mjs <new folder>` | Makes a data folder with two made-up people to try the app with |
 | `node scripts/test-phone-queue.mjs` | Checks offline status changes |
 | `node scripts/template-previews.mjs` | Makes the template pictures again after a layout change |
 | `node scripts/readme-shots.mjs --list` | Lists the sample screenshots. Omit `--list` to regenerate them with Chrome or Edge and pdfLaTeX |

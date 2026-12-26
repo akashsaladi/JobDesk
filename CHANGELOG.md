@@ -2,6 +2,33 @@
 
 Older versions are described on the [releases page](https://github.com/akashsaladi/JobDesk/releases).
 
+## Next version
+
+Find jobs is simpler and says what each posting asks for, and scores and reports say what they do and don't know.
+
+### New
+
+- **Student jobs.** A switch on Find jobs sorts the inbox by what each title and posting says: final year, third-year internships, internships or freshers. Jobs that don't say, or that nobody has read, are listed as "Not clear yet". Job Desk doesn't decide if you can apply.
+- **What a job asks for.** Years of experience, degree, batch, college limits, pay, remote or on site and the closing date, each with the sentence it comes from. What the posting leaves out is listed too. **Read what jobs ask for** opens up to 25 postings on their job sites when you press it, without AI.
+- **One row for a role listed twice.** The other cities open under it.
+- **Places to start** in Follow companies: 60 large employers in five groups. Nothing is followed until you choose it.
+
+### Better
+
+- Find jobs shows the scan, the search and the inbox first. The settings are folded away, and **Add a job** has the link, text, file and LinkedIn alert.
+- The quick label is now "title match". It compares the title, place and pay, and never read the posting.
+- Home no longer says to apply to a weak fit, and the score ring has the colour of the score.
+- The job report starts with its advice, kept apart from your own status. Wide tables turn into cards in a small window. The unchanged report is one press away.
+- The employer list opens faster after the first time, and has Try again when it takes too long.
+
+### Fixed
+
+- The health check said everything was in place when it hadn't finished. It can also be closed while it runs.
+- A check that stops on purpose was shown as done, and left the shortlist.
+- Insights showed raw data with few applications, a bar for zero, and a 1% rate as 100%.
+- Jobs that could not be added to the inbox were thrown away with "Added 0 jobs".
+- Follow-ups no longer promises more replies. There was no source for it.
+
 ## 0.4.0
 
 Interview prep is built around the job you pick, you choose the model your AI assistant uses, your resume comes first, and updates install without an installer window.
