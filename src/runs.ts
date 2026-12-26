@@ -4,14 +4,17 @@
 import { useSyncExternalStore } from "react";
 import { run as engineRun, type RunEvent } from "./engine";
 import { notify, plainError, type NoteAction } from "./ui/notify";
-import { store } from "./state";
+import { store, type InboxJob } from "./state";
 import { isOffline } from "./phone";
+import { hidePaths } from "./os";
 import { aiActions, whyRunFailed } from "./ui/ai-errors";
 
 export type RunKind = "evaluate" | "pdf" | "cover" | "research";
 export type Run = {
   id: number; person: string; kind: RunKind; input: string; label: string;
   state: "running" | "done" | "failed" | "stopped"; step: string; log: string; error?: string;
+  /** Why the check ended on purpose before a score. Its state is "stopped", as nothing was made. */
+  gate?: string;
   reportN?: number; started: number; ended?: number; cancel?: () => void;
 };
 
@@ -59,6 +62,7 @@ export function startRun(o: {
     else if (e.type === "status") { patch(id, { step: e.label, log: cur.log + `\n• ${e.label}\n` }); note.update({ desc: e.label }); }
     else if (e.type === "tool") { const step = toolStep(e.name); if (step) { patch(id, { step }); note.update({ desc: step }); } }
     else if (e.type === "error") { errors.push(e.msg); patch(id, { error: e.msg }); }
+    else if (e.type === "gated") { const gate = gateReason(e.reason, e.message); patch(id, { gate, log: cur.log + `\n• Stopped before scoring: ${gate}\n` }); }
     else if (e.type === "done") patch(id, { reportN: e.reportN, state: cur.error ? "failed" : "done" });
   };
 
@@ -73,7 +77,7 @@ export function startRun(o: {
       note.close();
       if (errors.length) patch(id, { error: whyRunFailed(errors, cli, runs.find((x) => x.id === id)?.log ?? "") });
       const fin = runs.find((x) => x.id === id)!;
-      const state = fin.state === "stopped" ? "stopped" : fin.error ? "failed" : "done";
+      const state = fin.state === "stopped" ? "stopped" : fin.error ? "failed" : fin.gate ? "stopped" : "done";
       patch(id, { state, ended: Date.now(), cancel: undefined });
       const done = runs.find((x) => x.id === id)!;
       if (state === "done") {
@@ -86,6 +90,12 @@ export function startRun(o: {
         notify({
           type: "error", title: `${failTitle(o.kind)} ${o.label}`, desc: plain(done.error),
           actions: [...(saved ? [saved] : []), ...aiActions(done.error), { label: "Try again", primary: !saved, run: () => startRun(o) }, ...(o.actions?.(done).filter((a) => a.label === "Show the log") ?? [])],
+        });
+      } else if (done.gate) {
+        notify({
+          type: "info", title: `Not scored: ${o.label}`, dur: 15000,
+          desc: `Stopped before scoring: ${done.gate} No score was made, and ${inInbox(o) ? "the job is still in your inbox" : "the job was not added to My jobs"}.`,
+          actions: o.actions?.(done).filter((a) => a.label === "Show the log"),
         });
       } else {
         notify({ type: "info", title: "Stopped", desc: `${VERB[o.kind]} ${o.label} was stopped.` });
@@ -122,6 +132,19 @@ function toolStep(name: string) {
 }
 const doneTitle = (k: RunKind, l: string) => ({ evaluate: `Checked: ${l}`, pdf: `Your resume for ${l} is ready`, cover: `Cover letter for ${l} is ready`, research: `Research on ${l} is ready` }[k]);
 const failTitle = (k: RunKind) => ({ evaluate: "Could not check", pdf: "Could not make the resume for", cover: "Could not write the cover letter for", research: "Could not research" }[k]);
+const GATE: Record<string, string> = {
+  dealbreaker: "The job goes against one of your dealbreakers.",
+  agency_confirmation: "The job comes from an agency, so the real employer has to be confirmed first.",
+};
+/** Why a check ended on purpose: the kind of stop, then what the AI said, cut between two words. */
+function gateReason(reason: string, message?: string) {
+  const all = hidePaths(message ?? "").replace(/\s+/g, " ").trim();
+  const said = all.length > 300 ? `${all.slice(0, 300).replace(/\s+\S*$/, "")}…` : all;
+  return [GATE[reason] ?? (said ? "" : "The AI needs more from you first."), said && !/[.!?…]$/.test(said) ? `${said}.` : said].filter(Boolean).join(" ");
+}
+/** A Haveloc job is checked from its saved posting, so its inbox link is in sourceUrl. */
+const inInbox = (o: { person: string; input: string; extra?: Record<string, unknown> }) =>
+  store.get<{ inbox?: InboxJob[] }>(`data.${o.person}`, {}).inbox?.some((j) => !j.done && (j.url === o.input || j.url === o.extra?.sourceUrl)) ?? false;
 const secs = (r: Run) => `Took ${Math.round(((r.ended ?? Date.now()) - r.started) / 1000)} s.`;
 const plain = (msg?: string) => plainError(msg) ?? "Something went wrong.";
 
