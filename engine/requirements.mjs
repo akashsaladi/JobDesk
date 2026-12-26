@@ -153,6 +153,8 @@ const degreeLabel = (q) => {
   const has = (re) => re.test(q);
   const names = [has(/\bB\.?\s?Tech|\bB\.E\.?|\bBE\s?\//) && "B.Tech or B.E.", has(/\bM\.?\s?Tech|\bM\.E\./) && "M.Tech", has(/\bBCA\b/) && "BCA", has(/\bMCA\b/) && "MCA", has(/\bB\.?\s?Sc\b/) && "B.Sc", has(/\bM\.?\s?Sc\b/) && "M.Sc", has(/\bMBA\b/) && "MBA", has(/\bPh\.?\s?D\b/) && "PhD",
     has(/[Aa]ny graduate/) && "any degree"].filter(Boolean);
+  // "Open to engineering students" names the subject; it doesn't ask for a finished degree.
+  if (!names.length && has(/[Ee]ngineering (?:students?|graduates?)/)) return "Subject: engineering";
   return names.length ? `Degree: ${names.join(", ")}` : "Asks for a degree";
 };
 

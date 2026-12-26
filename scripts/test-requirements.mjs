@@ -51,6 +51,7 @@ const cases = {
     assert.equal(!!get(f, "final-year"), true); assert.equal(get(f, "third-year"), undefined);
     assert.deepEqual(get(f, "batch").years, [2027]);
     const t = of("Summer Intern", "Open to pre-final year and 3rd year engineering students.");
+    assert.equal(get(t, "degree").label, "Subject: engineering", "a student isn't asked for a finished degree");
     assert.equal(!!get(t, "third-year"), true); assert.equal(get(t, "final-year"), undefined, "pre-final isn't final");
     assert.equal(t.early, "says");
   },
