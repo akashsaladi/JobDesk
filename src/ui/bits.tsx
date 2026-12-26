@@ -1,9 +1,10 @@
 // Small shared pieces: dialogs, avatars, status chips, score, empty states.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as KeyPress, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Icon } from "../icons";
 import { colorsFor, initials } from "../state";
 import { isPhone } from "../os";
+import { fitBand } from "../fit";
 
 /** A pop-up. "sheet" slides down from the toolbar (forms); "alert" sits in the middle (yes/no). */
 export function Dialog({ open, onClose, kind = "sheet", wide, className = "", children, label }: { open: boolean; onClose: () => void; kind?: "sheet" | "alert"; wide?: boolean; className?: string; children: ReactNode; label: string }) {
@@ -36,7 +37,7 @@ export function Avatar({ id, name, size, className = "" }: { id: string; name: s
 }
 
 const STATUS: Record<string, [string, string]> = {
-  Evaluated: ["c-ready", "Ready to apply"], Applied: ["c-applied", "Applied"], Responded: ["c-info", "They replied"],
+  Evaluated: ["c-ready", "Not applied yet"], Applied: ["c-applied", "Applied"], Responded: ["c-info", "They replied"],
   Assessment: ["c-info", "Test or task"], Interview: ["c-info", "Interview"], Offer: ["c-applied", "Offer"], Hired: ["c-applied", "Hired"],
   Rejected: ["c-bad", "Not selected"], Discarded: ["c-neutral", "Closed"], SKIP: ["c-neutral", "Skipped"], Speculative: ["c-info", "Pitch sent"],
 };
@@ -48,10 +49,17 @@ export function StatusChip({ status }: { status: string }) {
 export const statusLabel = (s: string) => STATUS[s]?.[1] ?? s;
 
 export function Score({ value }: { value: number | null }) {
-  if (value == null) return <span className="score" style={{ color: "var(--faint)" }}>–</span>;
-  const tone = value >= 4 ? "var(--ok)" : value >= 3.5 ? "var(--warn)" : "var(--bad)";
-  return <span className="score" style={{ color: tone }} title={`Fit ${value} out of 5`}>{value.toFixed(1)}</span>;
+  const { label, tone } = fitBand(value);
+  // The colour alone says nothing to someone who can't see it.
+  const said = value == null ? "Fit not checked" : `Fit ${value} out of 5, ${label.toLowerCase()}`;
+  return <span className="score" style={{ color: tone }} role="img" aria-label={said} title={said}>{value == null ? "–" : value.toFixed(1)}</span>;
 }
+
+/** For a row or a card that opens something: the mouse, Enter and Space all work. */
+export const asButton = (run: () => void) => ({
+  role: "button", tabIndex: 0, onClick: run,
+  onKeyDown: (e: KeyPress) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); if (!e.repeat) run(); } },
+});
 
 export function Empty({ icon, title, children }: { icon: string; title: string; children?: ReactNode }) {
   return (

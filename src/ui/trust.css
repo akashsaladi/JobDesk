@@ -1,0 +1,19 @@
+/* Notes in the resume file, the health check, and the patterns on Insights. */
+.resume-notes { margin-bottom: 14px; box-shadow: 0 0 0 1px var(--highlight-line); }
+.resume-notes h2 { margin: 0 0 4px; }
+.resume-notes p { margin: 0; }
+.resume-notes ul { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.resume-notes li { padding: 8px 12px; border-radius: var(--radius-sm); background: var(--subtle); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.health h3 { font-size: var(--t-body); margin: 14px 0 6px; }
+.health ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.health li { display: flex; gap: 8px; align-items: flex-start; }
+.health li .ic { color: var(--warn); margin-top: 2px; }
+.health li span, .health .said { min-width: 0; overflow-wrap: anywhere; }
+
+.patterns h3 { font-size: var(--t-body); margin: 16px 0 6px; }
+.patterns ul { margin: 0; padding-left: 20px; }
+.patterns li { margin-bottom: 8px; overflow-wrap: anywhere; }
+.full-data { margin-top: 14px; font-size: var(--t-small); }
+.full-data summary { width: fit-content; cursor: pointer; color: var(--brand); }
+.full-data .log { overflow-wrap: anywhere; }

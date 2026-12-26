@@ -2,19 +2,33 @@ import { useMemo } from "react";
 import { Icon } from "../icons";
 import { useApp, scoreOf, reportNum, type Application } from "../state";
 import { startRun, useRuns } from "../runs";
-import { companyMark, Score, StatusChip, Skeleton } from "../ui/bits";
+import { asButton, companyMark, Score, StatusChip, Skeleton } from "../ui/bits";
 import { colorsFor } from "../state";
 import { HomeUpkeep } from "./tracker/HomeUpkeep";
 import { CheckJob } from "../ui/CheckJob";
 import { StartCard } from "../ui/StartCard";
 import { needResume } from "../ui/ResumeFirst";
+import { nextUp, type NextUp } from "../fit";
+
+/** The words of the "Next up" card. Only a good fit is put forward. */
+function nextWords({ job, kind, score }: NextUp<Application>) {
+  const name = `${job.company}, ${job.role}`;
+  const fit = score == null ? "" : ` (${score} out of 5)`;
+  if (kind === "good") return { eyebrow: "Next up", title: `Good fit to look at next: ${name}`, text: `Fit ${score} out of 5` };
+  if (kind === "unchecked") return { eyebrow: "Not checked yet", title: name, text: "This job has no fit score yet, so Job Desk can't say how well it matches." };
+  return {
+    eyebrow: "Worth a second look", title: name,
+    text: `${kind === "skip" ? `The report advises skipping this one${fit}.` : `Best of the jobs you haven't decided on, but a weak fit${fit}.`} Read the report before you spend time on it.`,
+  };
+}
 
 export default function Home() {
   const { personName, person, data, fresh, go, refresh } = useApp();
   const runs = useRuns().filter((r) => r.person === person);
   const apps = data.applications;
 
-  const next = useMemo(() => apps.filter((a) => a.status === "Evaluated").sort((a, b) => (scoreOf(b.score) ?? 0) - (scoreOf(a.score) ?? 0))[0], [apps]);
+  const next = useMemo(() => nextUp(apps), [apps]);
+  const words = next && nextWords(next);
   const count = (s: string[]) => apps.filter((a) => s.includes(a.status)).length;
   const hour = new Date().getHours();
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
@@ -37,20 +51,20 @@ export default function Home() {
     <div className="page on">
       <h1>{hello}, {personName.split(" ")[0]}</h1>
       <p className="lead">
-        {count(["Evaluated"])} ready to apply · {count(["Applied", "Responded"])} waiting for a reply · {count(["Interview", "Assessment"])} in interviews
+        {count(["Evaluated"])} to decide on · {count(["Applied", "Responded"])} waiting for a reply · {count(["Interview", "Assessment"])} in interviews
       </p>
 
       <StartCard />
 
-      {next && (
+      {next && words && (
         <div className="card next" style={{ marginBottom: 16 }}>
           <div className="row between" style={{ gap: 16 }}>
             <div style={{ minWidth: 0 }}>
-              <div className="eyebrow">Next up</div>
-              <h2 style={{ margin: 0 }}>Apply to {next.company}, {next.role}</h2>
-              <div className="small">Fit {scoreOf(next.score) ?? "?"} out of 5{next.notes ? ` · ${next.notes.split(";")[0]}` : ""}</div>
+              <div className="eyebrow">{words.eyebrow}</div>
+              <h2 style={{ margin: 0, overflowWrap: "anywhere" }}>{words.title}</h2>
+              <div className="small">{words.text}</div>
             </div>
-            <button className="btn primary pill" onClick={() => go({ name: "job", n: next.n })}>Open <span className="arr"><Icon name="arrow" size="sm" /></span></button>
+            <button className="btn primary pill" onClick={() => go({ name: "job", n: next.job.n })}>Open <span className="arr"><Icon name="arrow" size="sm" /></span></button>
           </div>
         </div>
       )}
@@ -76,8 +90,8 @@ export default function Home() {
       <HomeUpkeep />
 
       <div className="grid" style={{ marginBottom: 22 }}>
-        <div className="card stat"><b>{apps.length}</b><span>Jobs checked</span></div>
-        <div className="card stat"><b>{count(["Evaluated"])}</b><span>Ready to apply</span></div>
+        <div className="card stat"><b>{apps.filter((a) => scoreOf(a.score) != null).length}</b><span>Jobs checked</span></div>
+        <div className="card stat"><b>{count(["Evaluated"])}</b><span>To decide on</span></div>
         <div className="card stat"><b>{count(["Applied", "Responded", "Assessment", "Interview", "Offer", "Hired"])}</b><span>Applied</span></div>
         <div className="card stat"><b>{count(["Interview", "Assessment", "Offer", "Hired"])}</b><span>Interviews</span></div>
       </div>
@@ -98,7 +112,7 @@ export default function Home() {
 export function JobRow({ a, onOpen }: { a: Application; onOpen: () => void }) {
   const [c1, c2] = colorsFor(a.company);
   return (
-    <div className="item job" onClick={onOpen} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
+    <div className="item job" {...asButton(onOpen)}>
       <div className="co" style={{ background: `linear-gradient(135deg, ${c1}, ${c2})` }}>{companyMark(a.company)}</div>
       <div style={{ minWidth: 0 }}><div className="t">{a.role}</div><div className="s">{a.company}{a.location ? ` · ${a.location}` : ""} · {a.date}</div></div>
       <StatusChip status={a.status} />

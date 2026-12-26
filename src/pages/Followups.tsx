@@ -1,10 +1,10 @@
 // Follow-ups: who to nudge and when, from career-ops' follow-up cadence.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "../state";
 import { call } from "../engine";
 import { onConnected } from "../phone";
 import { Icon } from "../icons";
-import { Dialog, Empty, Skeleton, StatusChip } from "../ui/bits";
+import { asButton, Dialog, Empty, Skeleton, StatusChip } from "../ui/bits";
 import { notify, fail } from "../ui/notify";
 import { Field, rules, useForm } from "../ui/form";
 
@@ -24,17 +24,32 @@ function when(u: Up) {
 }
 const tone = (u: Up) => (u.daysUntilNext ?? 99) <= 0 || /overdue|urgent/i.test(u.urgency) ? "var(--bad)" : (u.daysUntilNext ?? 99) <= 2 ? "var(--warn)" : "var(--muted)";
 
+const applied = (days?: number) => (days == null ? "" : days <= 0 ? " · applied today" : ` · applied ${days} ${days === 1 ? "day" : "days"} ago`);
+/** Why the dates could not be worked out, without the names of the engine's scripts. */
+function plainly(e: unknown) {
+  const said = e instanceof Error ? e.message : String(e);
+  if (/timed out/i.test(said)) return "Your computer took too long to work out the dates.";
+  return /\.mjs\b/.test(said) ? "Job Desk could not work out the dates." : said;
+}
+
 export default function Followups() {
   const { person, data: app, go } = useApp();
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState("");
   const [log, setLog] = useState<Up | null>(null);
 
+  const [slow, setSlow] = useState(false);
+  // Only the newest request counts; none does once the screen is gone or shows someone else.
+  const asked = useRef(0);
   const load = useCallback(async () => {
-    try { setData(await call<Data>(person, "followups")); setErr(""); }
-    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    const mine = ++asked.current;
+    setErr(""); setSlow(false);
+    const t = setTimeout(() => { if (asked.current === mine) setSlow(true); }, 4000);
+    try { const d = await call<Data>(person, "followups"); if (asked.current === mine) setData(d); }
+    catch (e) { if (asked.current === mine) { setData(null); setErr(plainly(e)); } }
+    finally { clearTimeout(t); if (asked.current === mine) setSlow(false); }
   }, [person]);
-  useEffect(() => { load(); return onConnected(load); }, [load]);
+  useEffect(() => { setData(null); load(); const off = onConnected(load); return () => { asked.current++; off(); }; }, [load]);
 
   const open = (num: number) => {
     const a = app.applications.find((x) => Number(x.n) === num);
@@ -46,8 +61,9 @@ export default function Followups() {
   return (
     <div className="page on">
       <h1>Follow-ups</h1>
-      <p className="lead">A short, polite nudge after you apply doubles your chance of a reply. Job Desk tells you when.</p>
-      {err ? <div className="card c-bad">{err}</div> :
+      <p className="lead">A short, polite follow-up can remind a recruiter about your application. Job Desk suggests a day; you decide whether to write.</p>
+      <div role="status" className="small">{slow && <p style={{ margin: "0 0 12px" }}>Still working it out...</p>}</div>
+      {err ? <div className="card" role="alert"><p style={{ margin: "0 0 12px", overflowWrap: "anywhere" }}>{err}</p><button className="btn" onClick={load}>Try again</button></div> :
         !data ? <Skeleton rows={4} /> :
           !data.available || data.upcoming.length === 0
             ? <Empty icon="send" title="Nothing to follow up yet"><p className="small">When you apply to a job, it shows up here with the right day to follow up.</p></Empty>
@@ -82,10 +98,10 @@ function Section({ title, rows, onLog, onOpen }: { title: string; rows: Up[]; on
         {rows.map((u) => (
           <div key={u.num} className="item act">
             <div className="co" style={{ background: "var(--brand)" }}>{u.company.slice(0, 2).toUpperCase()}</div>
-            <div style={{ minWidth: 0, cursor: "pointer" }} onClick={() => onOpen(u.num)}>
+            <div style={{ minWidth: 0, cursor: "pointer" }} {...asButton(() => onOpen(u.num))}>
               <div className="t">{u.company}, {u.role}</div>
               <div className="s">
-                <StatusChip status={u.status} /> · applied {u.daysSinceApplication ?? "?"} days ago · {u.followupCount ? `${u.followupCount} sent` : "none sent yet"}
+                <StatusChip status={u.status} />{applied(u.daysSinceApplication)} · {u.followupCount ? `${u.followupCount} sent` : "none sent yet"}
                 {u.contacts ? ` · ${u.contacts}` : ""}
               </div>
             </div>
