@@ -25,10 +25,13 @@ export function AddEntryDialog({ open, onClose, person, cv, onSaved }: {
   const sections = sectionsOf(cv);
   const project = kind === "project";
 
-  // The section it goes under: one the resume already has, when there is one.
+  // The section it goes under: one the resume already has, when there is one. An internship
+  // goes under Internships, never by itself under work experience; the person can choose another.
   useEffect(() => {
-    const want = project ? /^projects?$/i : /experience/i;
-    setSection(sections.find((s) => want.test(s)) ?? (project ? "Projects" : "Work Experience"));
+    const has = (re: RegExp, not?: RegExp) => sections.find((s) => re.test(s) && !not?.test(s));
+    setSection(project ? has(/^projects?$/i) ?? "Projects"
+      : kind === "internship" ? has(/\binternships?\b/i) ?? "Internships"
+      : has(/experience/i, /\bintern/i) ?? has(/\bwork experience\b/i) ?? "Work Experience");
   }, [kind, open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!open) { setF(EMPTY); setPreview(null); setErr(""); setCurrent(false); } }, [open]);
 
@@ -113,6 +116,7 @@ export function AddEntryDialog({ open, onClose, person, cv, onSaved }: {
                   </select></label>
               : <span className="small">It goes in date order, newest first.</span>}
           </div>
+          {section && !sections.includes(section) && <p className="small" style={{ margin: 0 }}>Your resume has no {section} section yet, so a new one is added at the end.</p>}
           {err && <div className="small" role="alert" style={{ color: "var(--bad)" }}>{err}</div>}
           <div className="actions"><button type="button" className="btn" onClick={onClose}>Cancel</button><FormNote form={form} /><button type="submit" className="btn primary" disabled={busy}>{busy ? "One moment…" : "See the change"}</button></div>
         </form>

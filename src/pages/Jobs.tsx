@@ -7,7 +7,7 @@ import { JobsUpkeep } from "./tracker/Upkeep";
 
 const FILTERS: [string, string, string[]][] = [
   ["all", "All", []],
-  ["ready", "Ready to apply", ["Evaluated"]],
+  ["ready", "Not applied yet", ["Evaluated"]],
   ["waiting", "Waiting for reply", ["Applied", "Responded"]],
   ["interviews", "Interviews", ["Assessment", "Interview", "Offer", "Hired"]],
   ["closed", "Closed", ["Rejected", "Discarded", "SKIP"]],
@@ -29,18 +29,18 @@ export default function Jobs() {
     <div className="page on">
       <div className="row between"><h1>My jobs</h1>
         <button className="btn ghost" onClick={() => refresh()} title="Reload from the tracker"><Icon name="refresh" size="sm" className={loading ? "spin" : ""} />Reload</button></div>
-      <p className="lead">Every job you have checked, newest first.</p>
+      <p className="lead">Every job you have checked, {sort === "fit" ? "best fit first" : "newest first"}.</p>
       <JobsUpkeep />
       <div className="row between" style={{ marginBottom: 14, flexWrap: "wrap", gap: 10 }}>
         <div className="filters">
           {FILTERS.map(([id, label, st]) => {
             const n = st.length ? data.applications.filter((a) => st.includes(a.status)).length : data.applications.length;
-            return <button key={id} className="filter" style={f === id ? { background: "var(--brand-soft)", color: "var(--brand)", boxShadow: "0 0 0 1px var(--brand)" } : undefined} onClick={() => setF(id)}>{label} {n}</button>;
+            return <button key={id} className="filter" aria-pressed={f === id} style={f === id ? { background: "var(--brand-soft)", color: "var(--brand)", boxShadow: "0 0 0 1px var(--brand)" } : undefined} onClick={() => setF(id)}>{label} {n}</button>;
           })}
         </div>
         <div className="row" style={{ gap: 8 }}>
           <input className="input search-in" placeholder="Search company or role" value={q} onChange={(e) => setQ(e.target.value)} />
-          <div className="seg"><button className={sort === "new" ? "on" : ""} onClick={() => setSort("new")}>Newest</button><button className={sort === "fit" ? "on" : ""} onClick={() => setSort("fit")}>Best fit</button></div>
+          <div className="seg" role="group" aria-label="Sort by" style={{ flexShrink: 0, whiteSpace: "nowrap" }}><button className={sort === "new" ? "on" : ""} aria-pressed={sort === "new"} onClick={() => setSort("new")}>Newest</button><button className={sort === "fit" ? "on" : ""} aria-pressed={sort === "fit"} onClick={() => setSort("fit")}>Best fit</button></div>
         </div>
       </div>
       {!fresh && data.applications.length === 0 ? <Skeleton rows={5} /> :

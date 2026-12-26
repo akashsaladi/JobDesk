@@ -372,10 +372,13 @@ function Palette({ onClose, go }: { onClose: () => void; go: (p: Page) => void }
   const [sel, setSel] = useState(0);
   const items = useMemo(() => {
     const pages = (Object.keys(TITLES) as Page["name"][]).filter((k) => !["job", "apply", "editor", "setup"].includes(k)).map((k) => ({ label: TITLES[k], hint: "Go to", run: () => go({ name: k } as Page) }));
+    // Tools without a screen of their own in the menu. The LaTeX editor stays on the computer, and the health check starts from More tools.
+    if (!isPhone) pages.push({ label: TITLES.editor, hint: "Go to", run: () => go({ name: "editor" }) });
+    pages.push({ label: "Health check", hint: "In More tools", run: () => go({ name: "tools" }) });
     const jobs = data.applications.map((a) => ({ label: `${a.company}: ${a.role}`, hint: "Job", run: () => go({ name: "job", n: a.n }) }));
     const all = [...pages, ...jobs];
     const s = q.trim().toLowerCase();
-    return (s ? all.filter((i) => i.label.toLowerCase().includes(s)) : all).slice(0, 12);
+    return (s ? all.filter((i) => i.label.toLowerCase().includes(s)) : all).slice(0, 14);
   }, [q, data, go]);
   useEffect(() => setSel(0), [q]);
   return (
