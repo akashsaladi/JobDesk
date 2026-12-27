@@ -47,6 +47,9 @@ const cases = {
   "every sentence stays with its cell, and a limit stands out": () => {
     const c = row(compare([side({ asks: asks([say("college", "Limited to IITs", "limits", "Only from IITs.")]) }), side()]), "college").cells;
     assert.deepEqual([c[0].lines, c[0].quotes, !!c[0].tone, c[1].quotes], [["Limited to IITs"], ["Only from IITs."], true, []]);
+    // "Freshers" welcomes someone, so only the year has the colour of a limit.
+    const [who] = row(compare([side({ asks: asks([say("fresher", "Freshers", "open"), say("batch", "Graduating in 2027", "limits")]) })]), "who").cells;
+    assert.deepEqual([who.lines, who.toned], [["Freshers", "Graduating in 2027"], ["Graduating in 2027"]]);
   },
   "what the job list knows is used with the posting's words": () => {
     const p = compare([side({ location: "Pune", pay: "₹9 LPA", closes: "20 Jan", asks: asks([say("place", "Work: hybrid", "facts")]) }), side()]);

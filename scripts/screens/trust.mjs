@@ -122,6 +122,16 @@ export const cases = ({ open, assert, sleep }) => {
       await press(p, ".item.act [role=button]", "Enter");
       await p.says("Tailored resume");
     },
+    "trust: a follow-up that is due is due, not sent": async () => {
+      const due = { num: 1, company: "Acme", role: "Backend Engineer", status: "applied", daysSinceApplication: 12, followupCount: 1, urgency: "overdue", daysUntilNext: -2, contacts: [{ name: "Ravi", email: "ravi@example.com" }], followups: [{ date: "2026-12-09", channel: "Email", contact: "Ravi" }] };
+      const p = await open(false, { start: "Follow-ups", trust: { followups: [{ available: true, entries: [due], upcoming: [] }] } });
+      await p.says("Due now");
+      await p.says("2 days late");
+      await p.says("Ravi (ravi@example.com)");
+      await p.says("9 Dec 2026");
+      assert.equal(await p.has("Nothing to follow up yet"), false);
+      assert.equal(await p.js(() => window.t.calls.find((c) => c.route === "followups").query.full), "1", "the short answer leaves out what was sent");
+    },
     "trust: follow-ups that take long say so": async () => {
       const p = await open(false, { start: "Follow-ups", trust: { followups: ["wait"] } });
       assert.equal(await p.has("Still working it out"), false);
@@ -150,6 +160,18 @@ export const cases = ({ open, assert, sleep }) => {
       await p.says("The check couldn't run");
       await p.click("Close");
       await shut(p);
+    },
+    "trust: the health check speaks plainly, and folds the engine's own notes away": async () => {
+      const p = await open(false, { start: "More tools", trust: { doctor: [{ available: true, onboardingNeeded: false, missing: [], unpersonalized: [
+        { path: "modes/_profile.md", reason: "still has 6 unfilled sections: 6 on template, 0 missing (naturalLevel, exitNarrative)", impact: "evaluations score against the template author's targeting, not yours" },
+        { path: "modes/_brief.md", reason: "still identical to the shipped template", impact: "triage reads literal {placeholders}" }], warnings: ["6 CLI skill entrypoints are a stub. Repair them: node -e 'import(...)'"] }] } });
+      await tool(p, "Health check");
+      await p.says("Fit checks already go by the jobs you chose.");
+      await p.says("Technical notes (2)");
+      assert.equal(await p.has("node -e"), false);
+      assert.equal(await p.has("template author"), false);
+      await p.js(() => document.querySelector(".health summary").click());
+      await p.says("node -e");
     },
     "trust: a running health check can be left, and a late answer stays away": async () => {
       const p = await open(false, { start: "More tools", trust: { doctor: ["wait"] } });

@@ -8,7 +8,7 @@ import "./report.css";
 
 const TONE = { skip: "bad", research: "warn", consider: "warn", apply: "plain" } as const;
 
-export function ReportView({ body, says, score, onOpen, children }: { body: string; says: Advice; score: number | null; onOpen?: () => void; children?: ReactNode }) {
+export function ReportView({ body, says, score, instead, onOpen, children }: { body: string; says: Advice; score: number | null; /** Shown in place of the advice, for a job nobody checked. */ instead?: ReactNode; onOpen?: () => void; children?: ReactNode }) {
   const [original, setOriginal] = useState(false);
   const parts = useMemo(() => splitReport(body).map((s) => {
     if (s.kind === "posting" || s.kind === "data") return { ...s, shown: s.text, unchecked: "" };
@@ -26,13 +26,13 @@ export function ReportView({ body, says, score, onOpen, children }: { body: stri
     <div className="report">
       <div className="rep-bar"><button className="btn" aria-pressed={original} onClick={() => setOriginal(!original)}><Icon name="doc" size="sm" />Original report</button></div>
       {original ? <Markdown text={body} /> : <>
-        <section className={`rep-advice ${says.verdict ? TONE[says.verdict] : "plain"}`} aria-label="What the report suggests">
+        {instead ?? <section className={`rep-advice ${says.verdict ? TONE[says.verdict] : "plain"}`} aria-label="What the report suggests">
           <h2>{says.words}</h2>
           {verdict?.shown && <Markdown text={verdict.shown} />}
           {says.hardStops.length > 0 && <><b>What stands in the way</b><ul>{says.hardStops.map((s, i) => <li key={i}>{tidy(s)}</li>)}</ul></>}
           {says.workAuth && <p>{says.workAuth}</p>}
           <p className="small">{score != null && `Fit score: ${score} out of 5. `}This is advice from an automated check. The decision is yours.</p>
-        </section>
+        </section>}
         {children}
         {main.map((s, i) => (
           <section key={i} className="rep-part">

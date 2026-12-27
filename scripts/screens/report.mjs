@@ -131,6 +131,18 @@ export const cases = ({ open, assert }) => {
       await none.says("This report gives no fit score");
       await noStatus(none);
     },
+    "report: a job nobody checked says so, and can be checked from its page": async () => {
+      const p = await open(false, { start: "My jobs", resumes: true, report: "Moved to My jobs from the inbox without a fit check.", reportView: { fields: [{ label: "Decision", value: "Not checked yet" }], unscored: ["1"] } });
+      await p.js(() => { const a = window.t.apps.find((x) => x.n === "1"); a.status = "Evaluated"; a.url = "https://example.com/jobs/acme"; });
+      await p.click("Reload");
+      await p.job("Acme");
+      await p.says("This job hasn't been checked yet");
+      assert.equal(await p.has("no clear advice"), false);
+      assert.equal(await p.has("checked 20"), false, "it was added, not checked");
+      await p.click("Check fit");
+      await p.until("the check to start", () => window.t.runs.some((r) => r.body.kind === "evaluate" && r.body.input === "https://example.com/jobs/acme"));
+      await p.says("Checking…");
+    },
     "report: internal words stay in the original report": async () => {
       const p = await at(4.4);
       // Only what can be seen: innerText may count the words of a closed part.

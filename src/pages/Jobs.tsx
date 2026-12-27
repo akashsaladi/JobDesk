@@ -46,7 +46,7 @@ export default function Jobs() {
           })}
         </div>
         <div className="row" style={{ gap: 8 }}>
-          <input className="input search-in" placeholder="Search company or role" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input search-in" aria-label="Search company or role" placeholder="Search company or role" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="seg" role="group" aria-label="Sort by" style={{ flexShrink: 0, whiteSpace: "nowrap" }}><button className={sort === "new" ? "on" : ""} aria-pressed={sort === "new"} onClick={() => setSort("new")}>Newest</button><button className={sort === "fit" ? "on" : ""} aria-pressed={sort === "fit"} onClick={() => setSort("fit")}>Best fit</button></div>
         </div>
       </div>

@@ -130,6 +130,15 @@ const PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
 ];
 // Quotes, code, link targets, addresses and file paths stay as they are. A file name the list
 // knows is the one exception among code.
+/** The report's coloured marks. Next to a word they add nothing; alone they stand for one. */
+const MARK = /([✅✔☑⚠❌✗✖⛔🚫])\uFE0F?[ \t]*/gu;
+function unmark(s: string) {
+  return s.replace(MARK, (all, mark: string, at: number) => {
+    const after = s.slice(at + all.length);
+    if (/^[*_"“(]*[\p{L}\d]/u.test(after)) return "";
+    return `${/[✅✔☑]/u.test(mark) ? "Yes" : mark === "⚠" ? "Partly" : "No"}${/[ \t]*$/.exec(all)![0]}`;
+  });
+}
 const KEEP = /("[^"\n]*"|“[^”\n]*”|`(?!(?:cv\.md|modes\/_profile\.md|config\/profile\.yml)`)[^`\n]*`|\]\([^)\n]*\)|https?:\/\/[^\s|)]+)/;
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -137,7 +146,7 @@ function words(text: string) {
   let out = "";
   for (const [i, part] of text.split(KEEP).entries()) {
     if (i % 2) { out += part; continue; }
-    let s = part;
+    let s = unmark(part);
     for (const [re, to] of PHRASES) s = s.replace(re, (...m) => {
       const found = m[0] as string, at = m.find((x, k) => k > 0 && typeof x === "number") as unknown as number;
       const said = typeof to === "string" ? to : to(...(m.filter((x) => typeof x === "string") as string[]));

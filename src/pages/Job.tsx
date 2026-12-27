@@ -14,6 +14,9 @@ import { ReportView } from "../ui/ReportView";
 import { JobRequirements } from "../ui/Requirements";
 import { advice, legitimacy } from "../report-view";
 import { fitBand } from "../fit";
+import { fitExtra, fitInput } from "../haveloc";
+import { needResume } from "../ui/ResumeFirst";
+import { niceDate } from "../dates";
 import { notify, fail, plainError } from "../ui/notify";
 import { confetti, askForStarOnce } from "../ui/celebrate";
 import { CoverDialog, writeCover } from "../ui/CoverDialog";
@@ -63,7 +66,9 @@ export default function Job({ n }: { n: string }) {
   const [pick, setPick] = useState<"" | "make" | "have" | "change">("");
   const [tab, setTab] = useState<"report" | "resume" | "notes">("report");
   const [dlg, setDlg] = useState<"" | "applied" | "result" | "skip" | "cover" | "lowfit" | "shared">("");
-  const runs = useRuns().filter((r) => r.person === person && r.input === rn && r.state === "running");
+  // A fit check goes by the posting's link, everything else by the report's number.
+  const [checkId, setCheckId] = useState<number | null>(null);
+  const runs = useRuns().filter((r) => r.person === person && r.state === "running" && (r.input === rn || r.id === checkId || (r.kind === "evaluate" && !!a && r.input === (a.applyLink || a.url))));
   const ap = useApply(person, n);
   // After the weak-fit warning: assisted apply, or their own site.
   const [next, setNext] = useState<"apply" | "site">("apply");
@@ -107,6 +112,25 @@ export default function Job({ n }: { n: string }) {
   const [c1, c2] = colorsFor(a.company);
   const postUrl = a.applyLink || a.url;
   const haveloc = !!postUrl && isHaveloc(postUrl);
+  // In My jobs without a fit check: moved there from the inbox, or added by hand.
+  const unchecked = score == null && report !== undefined && !away && (!report || /not checked/i.test(field("Decision") ?? ""));
+  const checking = runs.some((r) => r.kind === "evaluate");
+  const checkFit = async () => {
+    if (!postUrl || await needResume(person)) return;
+    const url = postUrl;
+    setCheckId(startRun({
+      person, kind: "evaluate", input: await fitInput(person, url), extra: fitExtra(url), label: a.company, onDone: () => refresh(),
+      actions: () => [{ label: "Open the job", primary: true, run: () => { switchPerson(person); go({ name: "job", n: a.n }); } }],
+    }));
+  };
+  const askCheck = (
+    <section className="rep-advice plain" aria-label="Fit check">
+      <h2>This job hasn't been checked yet</h2>
+      <p>{postUrl ? "Check fit compares the posting with your resume, then gives a score and a report. It takes 2 to 4 minutes and uses your AI plan."
+        : "Check fit needs the posting, and this job has no link. Paste the posting's text under Add a job to check it."}</p>
+      {postUrl && <button className="btn primary" disabled={checking} onClick={checkFit}>{checking ? "Checking…" : "Check fit"}</button>}
+    </section>
+  );
   // Haveloc pages need the sign-in kept in the Haveloc window; others open in the browser.
   const openPosting = (u: string) => (isHaveloc(u) ? openHaveloc(person, u) : openUrl(u));
 
@@ -190,7 +214,7 @@ export default function Job({ n }: { n: string }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <h1>{a.role}</h1>
           <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-            <span className="small">{a.company}{a.location ? ` · ${a.location}` : ""} · checked {a.date}</span>
+            <span className="small">{a.company}{a.location ? ` · ${a.location}` : ""} · {score == null ? "added" : "checked"} {niceDate(a.date)}</span>
             <span className="row" style={{ gap: 6 }}><span className="small">Your status:</span><StatusChip status={a.status} /></span>
             {genuine && <span className={`chip plain ${genuine.tone}`} title={`Posting check. The report's own words: ${report!.legitimacy}`}>{genuine.label}</span>}
           </div>
@@ -202,13 +226,13 @@ export default function Job({ n }: { n: string }) {
       </div>
 
       <div className="steps" style={{ margin: "22px 0 6px" }}>
-        {STAGES.map((s, i) => (
+        {[score == null ? "Added" : STAGES[0], ...STAGES.slice(1)].map((s, i) => (
           <div key={s} className={`st${i < stage ? " done" : i === stage ? " now" : ""}`}><div className="dot">{i < stage ? <Icon name="check" size="sm" /> : i + 1}</div>{s}</div>
         ))}
       </div>
 
-      {score == null && a.status === "Evaluated" && report !== undefined && (
-        <p className="small" style={{ margin: "14px 0 0" }}>{report ? "This report gives no fit score, so how well the job fits you is not known." : "This job hasn't been checked against your resume yet, so how well it fits you is not known."}</p>
+      {score == null && !unchecked && a.status === "Evaluated" && report && (
+        <p className="small" style={{ margin: "14px 0 0" }}>This report gives no fit score, so how well the job fits you is not known.</p>
       )}
       {weak && !against && report !== undefined && a.status === "Evaluated" && (
         <div className="card" style={{ margin: "16px 0", background: "var(--warn-soft)", boxShadow: "none" }}>
@@ -225,9 +249,9 @@ export default function Job({ n }: { n: string }) {
           </div>
           <div role="tabpanel" id="job-panel" aria-labelledby={`job-tab-${tab}`}>
           {tab === "report" && (report === undefined ? <div className="stack"><div className="shimmer" /><div className="shimmer" style={{ width: "80%" }} /><div className="shimmer" style={{ width: "60%" }} /></div>
-            : report ? <ReportView key={`${person} ${rn}`} body={report.body} says={says!} score={score} onOpen={postUrl ? () => openPosting(postUrl) : undefined}>
+            : report ? <ReportView key={`${person} ${rn}`} body={report.body} says={says!} score={score} instead={unchecked ? askCheck : undefined} onOpen={postUrl ? () => openPosting(postUrl) : undefined}>
                 <JobRequirements person={person} report={rn} title={a.role} />
-              </ReportView> : <p className="hint">{away ? "This report isn't on your phone yet. Connect to your computer to read it." : "No report is linked to this job yet."}</p>)}
+              </ReportView> : away ? <p className="hint">This report isn't on your phone yet. Connect to your computer to read it.</p> : unchecked ? <div className="report">{askCheck}</div> : <p className="hint">No report is linked to this job yet.</p>)}
           {tab === "resume" && (resumes === undefined ? <div className="stack"><div className="shimmer" /><div className="shimmer" style={{ width: "70%" }} /></div> : shown ? (<>
             <div className="res-head">
               <div className="res-what">
@@ -272,7 +296,7 @@ export default function Job({ n }: { n: string }) {
             ))}
             {isActive(ap) && !isPhone && <button className="btn primary full" onClick={() => go({ name: "apply", n: a.n })}><Icon name="send" size="sm" />Continue applying</button>}
             {a.status === "Evaluated" && !isActive(ap) && <>
-              {!haveloc && !isPhone && <button className={`btn full${doubt ? "" : " primary"}`} disabled={!postUrl} onClick={() => (doubt ? (setNext("apply"), setDlg("lowfit")) : go({ name: "apply", n: a.n }))}><Icon name="send" size="sm" />Apply with Job Desk</button>}
+              {!haveloc && !isPhone && <button className={`btn full${doubt || unchecked ? "" : " primary"}`} disabled={!postUrl} onClick={() => (doubt ? (setNext("apply"), setDlg("lowfit")) : go({ name: "apply", n: a.n }))}><Icon name="send" size="sm" />Apply with Job Desk</button>}
               <button className="btn full" onClick={() => (doubt ? (setNext("site"), setDlg("lowfit")) : (postUrl && openPosting(postUrl), setDlg("applied")))}><Icon name="ext" size="sm" />{haveloc ? "Apply on Haveloc" : "Apply on their site"}</button>
               <button className="btn full" onClick={() => setDlg("applied")}>I already applied</button>
             </>}
@@ -292,7 +316,7 @@ export default function Job({ n }: { n: string }) {
             <div className="card">
               <h2>Details</h2>
               <div className="kv">
-                {["Archetype", "Date", "Legitimacy", "URL"].map((l) => field(l) && <Fragment key={l}><span>{l === "Archetype" ? "Role type" : l === "Legitimacy" ? "Genuine?" : l}</span><span style={{ overflowWrap: "anywhere" }}>{l === "URL" ? <button className="link-btn" onClick={() => openPosting(field(l)!)}>{field(l)}</button> : l === "Legitimacy" ? legitimacy(field(l)!).label : field(l)}</span></Fragment>)}
+                {["Archetype", "Date", "Legitimacy", "URL"].map((l) => field(l) && <Fragment key={l}><span>{l === "Archetype" ? "Role type" : l === "Legitimacy" ? "Genuine?" : l}</span><span style={{ overflowWrap: "anywhere" }}>{l === "URL" ? <button className="link-btn" onClick={() => openPosting(field(l)!)}>{field(l)}</button> : l === "Legitimacy" ? legitimacy(field(l)!).label : l === "Date" ? niceDate(field(l)) : field(l)}</span></Fragment>)}
                 <span>Report</span><span>#{rn}</span>
               </div>
             </div>

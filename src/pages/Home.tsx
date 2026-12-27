@@ -8,6 +8,7 @@ import { HomeUpkeep } from "./tracker/HomeUpkeep";
 import { CheckJob } from "../ui/CheckJob";
 import { StartCard } from "../ui/StartCard";
 import { needResume } from "../ui/ResumeFirst";
+import { niceDate } from "../dates";
 import { nextUp, type NextUp } from "../fit";
 
 /** The words of the "Next up" card. Only a good fit is put forward. */
@@ -115,7 +116,7 @@ export function JobRow({ a, onOpen, picked, off }: { a: Application; onOpen: () 
   return (
     <div className={`item job${picked ? " cmp-on" : ""}`} {...asButton(onOpen)} {...(picked == null ? {} : { role: "checkbox", "aria-checked": picked, "aria-disabled": off })}>
       <div className="co" style={{ background: `linear-gradient(135deg, ${c1}, ${c2})` }}>{companyMark(a.company)}</div>
-      <div style={{ minWidth: 0 }}><div className="t">{a.role}</div><div className="s">{a.company}{a.location ? ` · ${a.location}` : ""} · {a.date}</div></div>
+      <div style={{ minWidth: 0 }}><div className="t">{a.role}</div><div className="s">{a.company}{a.location ? ` · ${a.location}` : ""} · {niceDate(a.date)}</div></div>
       <StatusChip status={a.status} />
       <Score value={scoreOf(a.score)} />
       {picked == null ? <Icon name="right" size="sm" style={{ color: "var(--faint)" }} /> : <span className="cmp-box" aria-hidden="true">{picked && <Icon name="check" size="sm" />}</span>}

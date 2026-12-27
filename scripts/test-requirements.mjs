@@ -101,6 +101,15 @@ const cases = {
     const r = of("Engineer", "The spark we look for:\n- 5+ years of experience in software engineering.");
     assert.doesNotMatch(r.says.map((s) => s.label).join(), /or similar/); assert.equal(r.early, "asks");
   },
+  "pay keeps the period the posting gives, and never gets one it doesn't": () => {
+    const pay = (t) => get(of("Engineer", t), "pay")?.label;
+    assert.equal(pay("Stipend: ₹25,000 per month."), "Pay: ₹25,000 per month");
+    assert.equal(pay("Stipend: ₹25,000/month"), "Pay: ₹25,000 per month");
+    assert.equal(pay("Salary: ₹6,00,000 p.a."), "Pay: ₹6,00,000 per year");
+    assert.equal(pay("Pay: $30 - $40 an hour"), "Pay: $30 - $40 per hour");
+    assert.equal(pay("Salary: ₹7 - 9 LPA."), "Pay: ₹7 - 9 LPA");
+    assert.equal(pay("Stipend: ₹25,000. Paid each month."), "Pay: ₹25,000");
+  },
   "money and words that aren't pay or a place": () => {
     const r = of("Engineer", "We raised $40M in funding.\nYou will run our hybrid cloud and remote servers.");
     assert.equal(get(r, "pay"), undefined); assert.equal(get(r, "place"), undefined);

@@ -268,7 +268,7 @@ export function FindScan({ onCheck, onManage, listStamp = 0 }: { onCheck: (url: 
         </div>
         {((wants && !kinds.length) || (kinds.includes("internship") && internshala && !internshala.on)) && <p className="small find-hint">
           {!kinds.length ? "Pick one or both. With none, every kind of work is shown." : null}
-          {kinds.includes("internship") && internshala && !internshala.on && <button className="link-btn" onClick={() => setBoard(person, "internshala", true).then(setFollow, (e) => fail("Could not add Internshala", e))}>Also look on Internshala</button>}{kinds.includes("internship") && internshala && !internshala.on ? " Job Desk reads its jobs for freshers, not its internships." : null}</p>}
+          {kinds.includes("internship") && internshala && !internshala.on && <button className="link-btn" onClick={() => setBoard(person, "internshala", true).then(setFollow, (e) => fail("Could not add Internshala", e))}>Also look on Internshala</button>}{kinds.includes("internship") && internshala && !internshala.on ? ". Job Desk reads its jobs for freshers, not its internships." : null}</p>}
         <div className="find-line">
           <div className="find-what"><b>Places you follow</b>
             <div className="small">{follow == null ? "Reading your list…" : follow.missing ? "You don't follow any companies yet." : <>{counts.text}{follow.mapOn ? ", and the hiring map" : ""}. New jobs go straight into your inbox.</>}</div>

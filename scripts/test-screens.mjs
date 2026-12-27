@@ -185,7 +185,7 @@ function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSe
     if (a?.action === "ai-check") return ok({ ok: true, said: "READY" });
     if (a?.action === "compile") return ok({ ok: true, name: a.name, pdf: `${out}/${a.name}.pdf`, ms: 900, log: "", errors: [], warnings: [], pages: 1, synctex: true });
     if (noAi && m.route === "clis") return ok({ clis: [{ id: "claude", name: "Claude Code", installed: false }] });
-    if (badPage && m.route === "followups") return ok({ available: true });
+    if (badPage && m.route === "followups") return ok({ available: true, entries: 5 });
     if (m.route === "clis") return ok({ clis: [{ id: "claude", name: "Claude Code", installed: true }, { id: "codex", name: "Codex", installed: true }, { id: "kimi", name: "Kimi", installed: true }] });
     if (m.route === "explore") return setTimeout(() => { say({ id: m.id, status: 200, event: { kind: "done", offers: [] } }); say({ id: m.id, status: 200, end: true }); }, 20);
     if (a?.action === "find-search") return ok({ filters: words, seededFrom: [] });

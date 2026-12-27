@@ -18,6 +18,7 @@ import { Companies, UsedFor } from "../ui/ResumeUse";
 import { TemplateDialog } from "../ui/TemplateDialog";
 import { LabelResume, MainFile, NewResume, RenameResume, type Labelled } from "../ui/NewResume";
 import { ProfileFrom } from "../ui/profile/ProfileFrom";
+import { niceDate } from "../dates";
 import "./shelf-delete.css";
 
 type Doc = { id: string; filename: string; kind: string; date: string; reportId?: string; company?: string; role?: string; title?: string; mtimeMs: number };
@@ -143,7 +144,7 @@ export default function Shelf() {
       </div>
       <div className="row between" style={{ marginBottom: 22 }}>
         <div className="seg"><button className={shelf === "cv" ? "on" : ""} onClick={() => setShelf("cv")}>Resumes</button><button className={shelf === "cover" ? "on" : ""} onClick={() => setShelf("cover")}>Cover letters</button></div>
-        <span className="hint">{resumes ? `${main ? 1 : 0} main resume · ${others.filter((g) => !g.item.own).length} made for jobs${others.some((g) => g.item.own) ? ` · ${others.filter((g) => g.item.own).length} of your own` : ""}${away.length ? ` · ${away.length} in the archive` : ""} · stored` : "Stored"} on {isPhone ? "your" : "this"} computer</span>
+        <span className="hint">{resumes ? `${main ? "1 main resume" : "No main resume yet"} · ${others.filter((g) => !g.item.own).length} made for jobs${others.some((g) => g.item.own) ? ` · ${others.filter((g) => g.item.own).length} of your own` : ""}${away.length ? ` · ${away.length} in the archive` : ""} · stored` : "Stored"} on {isPhone ? "your" : "this"} computer</span>
       </div>
       {shelf === "cv" && !resumes && err ? <div className="tpl-note" role="alert"><Icon name="alert" size="sm" /><span>{err}</span><button className="btn" onClick={() => { setErr(""); load(); }}>Try again</button></div>
         : !(shelf === "cv" ? resumes : docs) ? <Skeleton rows={3} /> : (
@@ -165,7 +166,7 @@ export default function Shelf() {
           {shelf === "cover" && covers.map((d, i) => {
             const a = d.reportId ? byReport.get(d.reportId) : undefined;
             return <Sheet key={d.id} tab={(d.company ?? "Job").split(" ")[0]} color={TONES[i % TONES.length]}
-              title={d.filename} sub={<div className="s">{a?.role ?? d.role ?? d.title ?? ""} · {d.date}</div>}
+              title={d.filename} sub={<div className="s">{a?.role ?? d.role ?? d.title ?? ""} · {niceDate(d.date)}</div>}
               onClick={() => openPdf(joinPath(out, d.filename))} />;
           })}
           {shelf === "cover" && (

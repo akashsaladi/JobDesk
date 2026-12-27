@@ -21,6 +21,7 @@ md.use({ renderer });
 // has its column names on every cell, so a narrow page can show rows as cards (report.css).
 const plain = (s: string) => s.replace(/[*`]/g, "").trim();
 let heading = "";
+const RATED = /^(?:strong|partial|missing)$/i;
 const wide = new Marked({ gfm: true, breaks: true });
 wide.use({ renderer }, {
   renderer: {
@@ -31,7 +32,7 @@ wide.use({ renderer }, {
       return `<div class="rt${size}"><p class="rt-hint" hidden>Scroll sideways for more columns</p>`
         + `<div class="rt-in" tabindex="0" role="region" aria-label="${esc(heading ? `Table: ${heading}` : "Table")}"><table role="table">`
         + `<thead role="rowgroup"><tr role="row">${header.map((h) => `<th role="columnheader">${cell(h.tokens)}</th>`).join("")}</tr></thead>`
-        + `<tbody role="rowgroup">${rows.map((r) => `<tr role="row">${r.map((c, i) => `<td role="cell" data-label="${esc(plain(header[i]?.text ?? ""))}"><div>${cell(c.tokens)}</div></td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+        + `<tbody role="rowgroup">${rows.map((r) => `<tr role="row">${r.map((c, i) => `<td role="cell" data-label="${esc(plain(header[i]?.text ?? ""))}"><div${RATED.test(plain(c.text)) ? ` class="rate-${plain(c.text).toLowerCase()}"` : ""}>${cell(c.tokens)}</div></td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
     },
   },
 });

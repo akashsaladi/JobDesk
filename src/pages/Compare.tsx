@@ -156,7 +156,7 @@ export default function Compare() {
 function Said({ c, quotes }: { c: Cell; quotes: boolean }) {
   if (!c.known) return <span className="cmp-not">{c.lines[0]}</span>;
   return <>
-    {c.lines.map((l, i) => <div key={i} style={i === 0 && c.tone ? { color: c.tone, fontWeight: 600 } : undefined}>{l}</div>)}
+    {c.lines.map((l, i) => <div key={i} style={c.tone && (c.toned ? c.toned.includes(l) : i === 0) ? { color: c.tone, fontWeight: 600 } : undefined}>{l}</div>)}
     {quotes && c.quotes.map((q) => <q key={q}>{q}</q>)}
   </>;
 }

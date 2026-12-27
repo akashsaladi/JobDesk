@@ -39,7 +39,7 @@ export type Side = {
   report: Reading<{ advice: Advice; genuine: string; match: Match | null }>;
   asks: Reading<Requirements>;
 };
-export type Cell = { lines: string[]; quotes: string[]; /** false: nobody knows, or it isn't stated. */ known: boolean; tone?: string };
+export type Cell = { lines: string[]; quotes: string[]; /** false: nobody knows, or it isn't stated. */ known: boolean; tone?: string; /** The lines `tone` is for. Without it, the first one. */ toned?: string[] };
 export type Row = { id: string; label: string; cells: Cell[]; /** Every job says the same here. */ same: boolean };
 export type Part = { title: string; rows: Row[] };
 
@@ -59,7 +59,10 @@ const fromPosting = (ids: string[], word: (x: Said) => string = (x) => x.label, 
   const o = own?.(s), first = o ? [o] : [];
   const r = s.asks && s.asks !== "failed" ? s.asks : null;
   const hits = r?.says.filter((x) => ids.includes(x.id)) ?? [];
-  if (first.length || hits.length) return said([...new Set([...first, ...hits.map(word)])], [...new Set(hits.map((x) => x.quote))], hits.some((x) => x.kind === "limits") ? "var(--warn)" : undefined);
+  if (first.length || hits.length) {
+    const limits = hits.filter((x) => x.kind === "limits").map(word);
+    return { ...said([...new Set([...first, ...hits.map(word)])], [...new Set(hits.map((x) => x.quote))], limits.length ? "var(--warn)" : undefined), ...(limits.length ? { toned: limits } : {}) };
+  }
   return not(s.asks === undefined ? WAIT : s.asks === "failed" ? FAILED : r?.read ? "Not stated" : "Posting not read");
 };
 

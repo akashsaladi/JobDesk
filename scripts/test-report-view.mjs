@@ -65,9 +65,14 @@ const cases = {
     assert.match(row("Work authorization", "high", "❌ Missing", "—", "Sponsorship not stated"), /\| Not stated \|/);
     assert.match(row("Visa", "high", "❌ Missing", "—", "The posting is silent on whether the candidate needs one"), /\| Not stated \|/);
     assert.match(row("Shift hours", "high", "Missing", "Not mentioned in the JD", "—"), /\| Not stated \|/);
-    assert.match(row("Kubernetes", "high", "❌ Missing", '"Kubernetes required"', "The CV doesn't mention it"), /❌ Missing/);
-    assert.match(row("Rust", "high", "❌ Missing", "First line", "Not mentioned"), /❌ Missing/);
-    assert.match(row("Rust", "high", "❌ Missing", "First line", "The posting asks for Rust, which the CV doesn't mention"), /❌ Missing/);
+    assert.match(row("Kubernetes", "high", "❌ Missing", '"Kubernetes required"', "The CV doesn't mention it"), /\| Missing \|/);
+    assert.match(row("Rust", "high", "❌ Missing", "First line", "Not mentioned"), /\| Missing \|/);
+    assert.match(row("Rust", "high", "❌ Missing", "First line", "The posting asks for Rust, which the CV doesn't mention"), /\| Missing \|/);
+  },
+  "coloured marks become words, and a quote keeps its own": () => {
+    assert.equal(tidy("High importance, ⚠️ Partial. Rated ✅ **Strong**."), "High importance, Partial. Rated **Strong**.");
+    assert.equal(tidy("| A | ✅ | ❌ | ⚠️ |"), "| A | Yes | No | Partly |");
+    assert.equal(tidy('They wrote "✅ easy apply".'), 'They wrote "✅ easy apply".');
   },
   "tables keep their shape and get readable headings": () => {
     assert.equal(tidy(part("interview").text).split("\n")[0], "| # | What they ask for | Your story | Situation | Task | Action | Result | Reflection |");

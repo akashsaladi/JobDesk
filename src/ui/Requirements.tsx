@@ -64,7 +64,7 @@ export function Tags({ r, loading }: { r?: Requirements; loading?: boolean }) {
   </>;
 }
 
-const HEAD: [Said["kind"], string][] = [["limits", "Who it leaves out"], ["asks", "What it asks for"], ["open", "Who it welcomes"], ["facts", "Pay, place and dates"]];
+const HEAD: [Said["kind"], string][] = [["limits", "Limits on who can apply"], ["asks", "What it asks for"], ["open", "Who it welcomes"], ["facts", "Pay, place and dates"]];
 const day = (s: string | null) => { const d = s ? new Date(s) : null; return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : ""; };
 const WHY = {
   site: "Job Desk can't read this site by itself. Open the posting, or copy its text and use Add a job.",

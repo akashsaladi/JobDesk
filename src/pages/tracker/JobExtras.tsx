@@ -6,6 +6,7 @@ import { call, lib } from "../../engine";
 import { Dialog, statusLabel } from "../../ui/bits";
 import { notify, fail } from "../../ui/notify";
 import { forgetUpkeep } from "../../tracker";
+import { niceDate } from "../../dates";
 import "./tracker.css";
 
 type LogRow = { num: number; date: string; from: string; to: string; source: string; note: string };
@@ -47,11 +48,11 @@ export function JobExtras({ a }: { a: Application }) {
       <div className="card">
         <h2>History</h2>
         <ol className="tk-time">
-          <li><span className="tk-dot" /><div><b>Added</b><div className="small">{a.date}</div></div></li>
+          <li><span className="tk-dot" /><div><b>Added</b><div className="small">{niceDate(a.date)}</div></div></li>
           {(log ?? []).map((r, i) => (
             <li key={i}><span className="tk-dot" /><div>
               <b>{r.to === "-" ? "Change undone" : statusLabel(r.to)}</b>
-              <div className="small">{r.date}{r.from && r.from !== "-" ? ` · was ${statusLabel(r.from).toLowerCase()}` : ""}{BY[r.source] ? ` · ${BY[r.source]}` : ""}{r.note ? ` · ${r.note}` : ""}</div>
+              <div className="small">{niceDate(r.date)}{r.from && r.from !== "-" ? ` · was ${statusLabel(r.from).toLowerCase()}` : ""}{BY[r.source] ? ` · ${BY[r.source]}` : ""}{r.note ? ` · ${r.note}` : ""}</div>
             </div></li>
           ))}
         </ol>

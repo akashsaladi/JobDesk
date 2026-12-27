@@ -54,7 +54,7 @@ export default function Insights() {
             <div className="card stat"><b>{st.funnel.everApplied}</b><span>Applied</span></div>
             <div className="card stat"><b>{pct(st.funnel.responseRate)}</b><span>Got a reply</span></div>
             <div className="card stat"><b>{pct(st.funnel.interviewRate)}</b><span>Reached interview</span></div>
-            <div className="card stat"><b>{st.tracker.avgScore ?? "–"}</b><span>Average fit</span></div>
+            <div className="card stat"><b>{typeof st.tracker.avgScore === "number" ? st.tracker.avgScore.toFixed(1) : st.tracker.avgScore ?? "–"}</b><span>Average fit</span></div>
           </div>
           <div className="card" style={{ marginBottom: 18 }}>
             <h2>Your funnel</h2>

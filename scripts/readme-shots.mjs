@@ -333,7 +333,7 @@ try {
     applications, inbox, resumes: shelf(), templates: { ...list, latex: true }, report: readReport(report),
     fit: { scores: Object.fromEntries(inbox.map((j) => [j.url, scorePosting({ title: j.role, location: j.location, pay: j.compensation }, targets)]).filter(([, s]) => s)), roles: targets.roles.length, error: null },
     closing: { today: day(0), closingSoon: [deadline("Quillstack", 2), deadline("Bluefern Health", 5)], overdue: [] },
-    followups: { available: true, upcoming, entries: [{ appNum: 2, date: day(13), company: "Orbitleaf", channel: "Email" }, { appNum: 4, date: day(6), company: "Tallybird", channel: "LinkedIn" }] },
+    followups: { available: true, upcoming, entries: upcoming.map((u) => ({ ...u, followups: u.company === "Orbitleaf" ? [{ date: day(13), channel: "Email" }] : u.company === "Tallybird" ? [{ date: day(6), channel: "LinkedIn" }] : [] })) },
     words: { positive: targets.roles, negative: [], allow: ["India", "Remote"], block: [], blockHard: [], alwaysAllow: [], sinceDays: 7, ats: ["greenhouse", "lever", "ashby", "workday"], limitPerAts: 150 },
     follow: { mapOn: false, file: "", missing: false, companies: Array.from({ length: 24 }, (_, index) => ({ index, name: `Company ${index + 1}`, url: "https://example.com", provider: "", on: true })), boards: [{ index: 0, name: "Job board", url: "https://example.com", provider: "", on: true }], india: {} },
   };

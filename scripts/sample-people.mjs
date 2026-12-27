@@ -64,10 +64,10 @@ function fill(id, p) {
     // Its own posting and match, so two jobs can be told apart when they are compared.
     if (posting) body = body.replace(/(## Job Description[^\n]*\n)[\s\S]*?(?=\n## Machine Summary)/, (_, h) => `${h}\n${role} at ${company}\n\n${posting}\n`);
     if (points) body = body.replace(/(## B\) Match with CV\s*\n)[\s\S]*?(?=\n### Gaps)/, (_, h) => `${h}\n| Requirement | Importance | Match | JD signal | Evidence / gap |\n|---|---|---|---|---|\n${points.map((x) => { const [what, weight, match] = x.split("|"); return `| ${what} | ${weight} (stated) | ${match} | "${what}" | Made up |`; }).join("\n")}\n`);
-    put(`reports/${file}`, `# Evaluation: ${company} - ${role}\n\n**Date:** ${day}\n**URL:** ${link}\n**Score:** ${score}\n${decision ? `**Decision:** ${decision}\n` : ""}**Legitimacy:** High Confidence\n\n---\n\n${score === "N/A" ? "Moved to My jobs from the inbox without a fit check.\n" : body}`);
-    return `| ${n} | ${day} | ${company} | ${role} | ${score} | ${status} | ❌ | [${num}](../reports/${file}) | Made-up job |`;
+    put(`reports/${file}`, `# Evaluation: ${company} - ${role}\n\n**Date:** ${day}\n**URL:** ${link}\n${score === "N/A" ? "**Score:** N/A (not checked yet)\n**Decision:** Not checked yet\n" : `**Score:** ${score}\n${decision ? `**Decision:** ${decision}\n` : ""}**Legitimacy:** High Confidence\n`}\n---\n\n${score === "N/A" ? "Moved to My jobs from the inbox without a fit check.\n" : body}`);
+    return `| ${n} | ${day} | ${company} | ${role} | ${score} | ${status} | ❌ | [${num}](../reports/${file}) | Made-up job | ${link} |`;
   });
-  put("data/applications.md", `# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|------|---------|------|-------|--------|-----|--------|-------|\n${rows.join("\n")}\n`);
+  put("data/applications.md", `# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|------|---------|------|-------|--------|-----|--------|-------|-----|\n${rows.join("\n")}\n`);
 }
 for (const [id, p] of Object.entries(PEOPLE)) fill(id, p);
 fs.writeFileSync(path.join(home, "MADE-UP-DATA.txt"), "Everything in this folder is invented, for trying Job Desk.\n");

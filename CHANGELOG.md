@@ -20,6 +20,8 @@ Find jobs is simpler and says what each posting asks for, and scores and reports
 - The quick label is now "title match". It compares the title, place and pay, and never read the posting.
 - Home no longer says to apply to a weak fit, and the score ring has the colour of the score.
 - The job report starts with its advice, kept apart from your own status. Wide tables turn into cards in a small window. The unchanged report is one press away.
+- Reports use words and colour instead of coloured marks. The original report keeps them.
+- Dates read as "20 Dec 2026", and pages no longer shift sideways when a scroll bar appears.
 - The employer list opens faster after the first time, and has Try again when it takes too long.
 
 ### Fixed
@@ -29,6 +31,13 @@ Find jobs is simpler and says what each posting asks for, and scores and reports
 - Insights showed raw data with few applications, a bar for zero, and a 1% rate as 100%.
 - Jobs that could not be added to the inbox were thrown away with "Added 0 jobs".
 - Follow-ups no longer promises more replies. There was no source for it.
+- **Fit checks go by the jobs you chose.** The engine's starter file named six AI jobs of its author as "your target roles", and everyone was partly scored against them. Job Desk now puts your own in, for old and new profiles. Anything you wrote there yourself stays as it is. Sample facts about languages, field and notice period are gone from new profiles too.
+- **Follow-ups that are due show under Due now.** They were listed as "Sent", with "Nothing to follow up yet" above them.
+- A job moved to My jobs without a check can be checked from its own page. Before, Job Desk said it was checked already.
+- A posting for "2027 graduates" was listed under "Who it leaves out". The heading is now "Limits on who can apply".
+- Pay keeps its period: "₹25,000 per month", not "₹25,000".
+- Jobs in an older list without a link column get their link from the report.
+- The health check speaks plainly. Commands and file names are folded away.
 
 ## 0.4.0
 
