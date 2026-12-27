@@ -123,6 +123,7 @@
       "../engine/requirements.mjs": "engine/requirements.mjs",
       "../engine/employer-picks.json": "engine/employer-picks.json",
       "../engine/run-times.mjs": "engine/run-times.mjs",
+      "../engine/targets.mjs": "engine/targets.mjs",
       "../engine/jd-pdf-text.mjs": "engine/jd-pdf-text.mjs"
     },
     "icon": [

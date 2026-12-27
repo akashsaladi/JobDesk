@@ -59,6 +59,14 @@ const PAY = /(?:(?:₹|\bRs\.?|\bINR|\$|\bUSD|€|£)\s?\d[\d,.]*\s?(?:k|lakhs?|
 const PAID = /\b(?:salary|pay|stipend|compensation|ctc|package|per (?:month|year|annum|hour)|lpa|\/\s?(?:month|year|hour))\b/i;
 const PLACE = /\b(?:(?:fully |100% )?remote(?:ly)?|work from home|hybrid|on-?site|in[- ]office|work from (?:the |our )?office)\b/i;
 
+/** "₹25,000" alone could be a month or a year, so what follows it is kept. */
+function per(rest) {
+  const m = /^\s*(?:\/-)?\s*(?:\(?(?:per|a|an|every|each|\/)\s*(month|year|annum|hour|week|day)\b|(p\.?\s?m|p\.?\s?a)\b|(monthly|yearly|annually|hourly|weekly)\b)/i.exec(rest);
+  if (!m) return "";
+  const w = (m[1] ?? m[2] ?? m[3]).toLowerCase().replace(/[\s.]/g, "");
+  return ` per ${{ annum: "year", pm: "month", pa: "year", monthly: "month", yearly: "year", annually: "year", hourly: "hour", weekly: "week" }[w] ?? w}`;
+}
+
 /** The years a batch line names. "2025-2027" is all three. */
 function yearsIn(s) {
   const ys = (s.match(new RegExp(YEAR, "g")) ?? []).map(Number);
@@ -125,7 +133,7 @@ export function requirementsOf({ title = "", text = null, source = null, at = nu
     const c = CLOSES.exec(q);
     if (c) add("closes", `Apply by ${c[1]}`, "facts", l);
     const pay = PAY.exec(q);
-    if (pay && PAID.test(q) && !/\b(?:revenue|funding|raised|valued|budget|insurance|bonus of|referral)\b/i.test(q)) add("pay", `Pay: ${pay[0].trim()}`, "facts", l);
+    if (pay && PAID.test(q) && !/\b(?:revenue|funding|raised|valued|budget|insurance|bonus of|referral)\b/i.test(q)) add("pay", `Pay: ${pay[0].trim().replace(/[.,]+$/, "")}${per(q.slice(pay.index + pay[0].length))}`, "facts", l);
     const where = PLACE.exec(q);
     if (where && !/\b(?:remote (?:teams?|sensing|control|procedure|access|servers?|debugging)|hybrid (?:cloud|apps?|mobile|search|models?|quantum))\b/i.test(q)) add("place", no ? "Says where you work" : `Work: ${where[0].toLowerCase()}`, "facts", l);
     if (!title_ && DEGREE.test(q)) add("degree", degreeLabel(q), "asks", l, { firm: !SOFT.test(q) && !/\bor (?:an )?equivalent\b/i.test(q) });

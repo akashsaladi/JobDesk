@@ -158,6 +158,8 @@ async function handle(msg) {
   const times = route === "run" && method === "POST" ? timeRun(dataRoot, bodyOf(body)) : null;
   try {
     let inside = (go) => go(), afterCheck = null;
+    // A run reads which jobs the person wants. It never stops because of this.
+    if (route === "run" && method === "POST") await import("./targets.mjs").then((T) => T.matchTargets(), () => {});
     if (route === "run" && method === "POST" && (bodyOf(body).kind ?? "evaluate") === "evaluate") afterCheck = await beforeCheck();
     if (route === "run" && method === "POST" && bodyOf(body).kind === "pdf") {
       const R = await import("./resumes.mjs");
@@ -179,6 +181,7 @@ async function handle(msg) {
       const text = await res.text();
       let json = null; try { json = JSON.parse(text); } catch { json = { raw: text }; }
       if (route === "status" && method === "POST" && res.ok) await noteStatus(body, json);
+      if (route === "pipeline" && method === "GET" && res.ok) await import("./tracker.mjs").then((T) => T.fillLinks(json?.applications), () => {});
       return out({ id, status, json });
     }
     // A file that was asked for (GET) comes back whole. Only runs (POST) are streamed.

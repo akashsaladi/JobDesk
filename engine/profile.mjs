@@ -94,7 +94,7 @@ async function readPrefs() {
   const sal = isMap(q.salary_filter) ? q.salary_filter : null;
   const salMin = sal ? (isMap(sal.min_by_currency) ? Number(sal.min_by_currency[currency]) : sal.currency === currency ? Number(sal.min) : NaN) : NaN;
   const markets = marketsOf(isMap(p.language) ? p.language.modes_dir : undefined);
-  const notice = isMap(p.cover_letter) ? Number(p.cover_letter.notice_period_days) : NaN;
+  const notice = isMap(p.cover_letter) && p.cover_letter.notice_period_days != null ? Number(p.cover_letter.notice_period_days) : NaN;
   return {
     roles: strList(isMap(p.target_roles) ? p.target_roles.primary : []),
     titleWords: strList(isMap(q.title_filter) ? q.title_filter.positive : []),
@@ -253,6 +253,7 @@ async function savePrefs(n) {
     await writeUserFile(f.portals, ptext);
     written.push("portals.yml");
   }
+  await (await import("./targets.mjs")).matchTargets();
   return { written, prefs: await readPrefs() };
 }
 
