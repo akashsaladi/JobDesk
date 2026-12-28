@@ -46,11 +46,12 @@ jobs:
       - name: Changes made on a phone without the computer
         run: node scripts/test-phone-queue.mjs
       - name: Finding jobs and the AI account
-        run: node scripts/test-field.mjs && node scripts/test-report-view.mjs && node scripts/test-compare.mjs && node scripts/test-followups.mjs && node scripts/test-targets.mjs && node scripts/test-haveloc.mjs && node scripts/test-run-times.mjs && node scripts/test-tex-words.mjs && node scripts/test-screens.mjs
+        run: node scripts/test-field.mjs && node scripts/test-report-view.mjs && node scripts/test-compare.mjs && node scripts/test-followups.mjs && node scripts/test-haveloc.mjs && node scripts/test-run-times.mjs && node scripts/test-tex-words.mjs && node scripts/test-screens.mjs
       - name: Resume templates and what each resume was used for
         run: |
           npm run engine:deps
           node scripts/test-engine-replies.mjs
+          node scripts/test-targets.mjs
           node scripts/test-requirements.mjs
           node scripts/test-directory.mjs
           node scripts/test-ai-models.mjs
