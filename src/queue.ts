@@ -64,6 +64,8 @@ function gatedNote(items: QueueItem[]) {
   return `${n === 1 ? "1 check stopped before scoring, so that job is" : `${n} checks stopped before scoring, so those jobs are`} still on your shortlist. The bell's list says why.${rest}`;
 }
 
+const HOLD = "Two checks in a row failed, so the rest are on hold. Look at the last error, then press Check all shortlisted again.";
+
 /**
  * Check each job in turn. A job that checks fine leaves the shortlist (it is in
  * My jobs now). Two failures in a row pause the queue: the next ones would likely
@@ -80,14 +82,18 @@ export async function startQueue(person: string, jobs: ShortJob[], o: { onDone: 
     if (i < 0 || queue.stopping) break;
     const job = queue.items[i];
     setItem(i, "running");
-    const id = startRun({ person, kind: "evaluate", input: await fitInput(person, job.url), extra: fitExtra(job.url), label: job.company, onDone: o.onDone, actions: o.actions });
+    const input = await fitInput(person, job.url, job.company);
+    // Its posting could not be read, and a note said why.
+    if (input == null) { setItem(i, "failed"); if (++fails >= 2) { patch({ why: HOLD }); break; } continue; }
+    if (queue.stopping) { setItem(i, "stopped"); break; }
+    const id = startRun({ person, kind: "evaluate", input, extra: fitExtra(job.url), label: job.company, onDone: o.onDone, actions: o.actions });
     patch({ runId: id });
     const r = await runEnded(id);
     const state = r?.state === "done" ? "done" : r?.state === "stopped" ? "stopped" : "failed";
     setItem(i, state, state === "stopped" ? r?.gate : undefined);
     if (r?.gate && state === "stopped") fails = 0; // the AI answered, so the next one can work
     if (state === "done") { fails = 0; dropShort(person, [job.url]); await doneInInbox(person, job.url, r?.reportN); }
-    if (state === "failed" && ++fails >= 2) { patch({ why: "Two checks in a row failed, so the rest are on hold. Look at the last error, then press Check all shortlisted again." }); break; }
+    if (state === "failed" && ++fails >= 2) { patch({ why: HOLD }); break; }
   }
   const why = [queue.why, gatedNote(queue.items)].filter(Boolean).join(" ") || undefined;
   patch({ why, items: queue.items.map((x) => (x.state === "waiting" ? { ...x, state: "stopped" } : x)), running: false, stopping: false, runId: undefined });

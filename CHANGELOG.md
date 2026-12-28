@@ -36,6 +36,7 @@ Find jobs is simpler and says what each posting asks for, and scores and reports
 - **Follow-ups that are due show under Due now.** They were listed as "Sent", with "Nothing to follow up yet" above them.
 - **Haveloc jobs show up again.** Haveloc changed its loading screen, and Job Desk read that screen as "no jobs". It now waits for the list, and says so when it can't read it. Jobs come in at once, newest first, and their full postings follow.
 - **Applying in the Haveloc window works.** Links to a company's own form did nothing there, and "Are you sure?" questions were skipped. Such links now open in your browser. Looking for jobs happens in another, hidden window, so a form you are filling in stays put.
+- **Check fit works on Haveloc jobs that just came in.** The AI was sent to Haveloc's page, where it isn't signed in, and saw nothing. Job Desk now reads the posting first in its own signed-in window. If it can't, it says why and starts no check.
 - A Haveloc deadline that moves is updated in the inbox.
 - A job moved to My jobs without a check can be checked from its own page. Before, Job Desk said it was checked already.
 - A posting for "2027 graduates" was listed under "Who it leaves out". The heading is now "Limits on who can apply".

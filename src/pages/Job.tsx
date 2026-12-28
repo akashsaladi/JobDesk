@@ -118,8 +118,10 @@ export default function Job({ n }: { n: string }) {
   const checkFit = async () => {
     if (!postUrl || await needResume(person)) return;
     const url = postUrl;
+    const input = await fitInput(person, url, a.company);
+    if (input == null) return;
     setCheckId(startRun({
-      person, kind: "evaluate", input: await fitInput(person, url), extra: fitExtra(url), label: a.company, onDone: () => refresh(),
+      person, kind: "evaluate", input, extra: fitExtra(url), label: a.company, onDone: () => refresh(),
       actions: () => [{ label: "Open the job", primary: true, run: () => { switchPerson(person); go({ name: "job", n: a.n }); } }],
     }));
   };

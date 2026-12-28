@@ -62,7 +62,10 @@
   const rows = records.length > 0 || tables.some((t) => t.length > 1);
   // Haveloc's loading screen shows a slogan, and says "Loading" only to screen readers.
   // Under it the page looks finished but has no jobs.
-  const loading = !rows && (!!document.querySelector('.haveloc-message-loader, .dot-pulse--page, [role=status][aria-label^="Loading"]')
+  // A job's own page has these headings once it is drawn. Parts of it may go on loading after that.
+  const job = here.startsWith(BASE + "/jobs/details");
+  const shown = job ? /(^|\n)\s*(apply by|about the job|who can apply|student eligibility criteria)\s*(\n|$)/i.test(text) : rows;
+  const loading = !shown && (!!document.querySelector('.haveloc-message-loader, .dot-pulse--page, [role=status][aria-label^="Loading"]')
     || /(^|\n)\s*Loading[^\n]{0,30}(\u2026|\.\.\.)\s*(\n|$)/.test(text.slice(0, 3000)));
   // The count is there before the rows are.
   const listed = Number((/([\d,]+)\s+jobs?\s+listed/i.exec(text) || [])[1]?.replace(/,/g, "") || 0);

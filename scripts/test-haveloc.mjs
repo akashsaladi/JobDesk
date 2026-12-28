@@ -53,6 +53,16 @@ const cases = {
     const { jobs } = await list(three());
     const slow = await run({ step: "posting", base, job: jobs[0], detail: detail("") });
     assert.equal(slow.saved, false, "a page that showed nothing is read again");
+    // What Haveloc shows while it loads, when it fails and when the job is gone. None is a posting.
+    const why = async (text, more = {}) => { const r = await run({ step: "posting", base, job: jobs[0], detail: { ...detail(text), ...more } }); assert.equal(r.saved, false); return r.why; };
+    assert.equal(await why("Home\nJobs\nLess admin. More impact."), "page");
+    assert.equal(await why("Loading job details…"), "page");
+    assert.equal(await why("Couldn't load this job\nCouldn't load this job.\nTry again\nBack to Jobs\nMore"), "page");
+    assert.equal(await why("This job doesn't exist.\nBack to Jobs"), "gone");
+    assert.equal(await why("Log in\nPassword", { url: `${base}/login` }), "signin");
+    assert.equal((await run({ step: "ref", url: jobs[0].link })).ref, null);
+    const listOnly = { ...jobs[0], link: `${base}/jobs?jobView=eligible&job=kestrel` };
+    assert.equal((await run({ step: "posting", base, job: listOnly, detail: { ok: true, url: `${base}/jobs`, text: "Apply by\n30 Dec" } })).why, "link");
     const text = "back to jobs\nKestrel\nData Engineer\nLocation\nPune\nAbout the Job\nBuild pipelines in Python.";
     assert.equal((await run({ step: "posting", base, job: jobs[0], detail: detail(text, 2) })).saved, false, "another job's page");
     assert.equal((await run({ step: "posting", base, job: jobs[0], detail: detail(text) })).saved, true);
@@ -63,6 +73,23 @@ const cases = {
     assert.deepEqual(r.unread, jobs.slice(1).map((j) => j.link));
     const { ref } = await run({ step: "ref", url: jobs[0].link });
     assert.match(fs.readFileSync(path.join(root, ref.replace("local:", "")), "utf8"), /Build pipelines in Python/);
+  },
+  "a job read for a check needs only its link, and may ask about log in pages": async () => {
+    const link = `${base}/jobs/details?jid=8&juuid=u8`;
+    const text = "back to jobs\nOsprey\nWeb Developer\nApply by\n30 Dec 2026\nAbout the Job\nBuild the log in and password pages.";
+    assert.equal((await run({ step: "posting", base, job: { link, company: "", role: "" }, detail: detail(text, 8) })).saved, true);
+    const { ref } = await run({ step: "ref", url: link });
+    const md = fs.readFileSync(path.join(root, ref.replace("local:", "")), "utf8");
+    assert.match(md, /^# Web Developer — Osprey/); assert.match(md, /log in and password pages/);
+  },
+  "a loading screen an older version saved as a posting is read again": async () => {
+    const { ref } = await run({ step: "ref", url: `${base}/jobs/details?jid=8&juuid=u8` });
+    const f = path.join(root, ref.replace("local:", "")), good = fs.readFileSync(f, "utf8");
+    fs.writeFileSync(f, good.replace(/\n---[\s\S]*$/, "\n---\n\nLess admin. More impact.\n"));
+    const url = `${base}/jobs/details?jid=8&juuid=u8`;
+    assert.equal((await run({ step: "ref", url })).ref, null);
+    assert.equal((await run({ step: "posting", base, job: { link: url }, detail: detail("back to jobs\nOsprey\nWeb Developer\nApply by\n30 Dec 2026", 8) })).saved, true);
+    assert.equal((await run({ step: "ref", url })).ref, ref, "in the file it had");
   },
   "a posting an older version saved without its text is filled in": async () => {
     const { jobs } = await list(three());

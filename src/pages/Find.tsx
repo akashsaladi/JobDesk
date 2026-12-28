@@ -35,16 +35,21 @@ export default function Find() {
   const mine = useMemo(() => inbox.filter((j) => suits(j, fits) === "yes").length, [inbox, fits]);
 
   // A Haveloc job is checked against its saved posting: its page needs a sign-in.
-  const check = async (url: string, label: string) => (await needResume(person)) ? undefined : startRun({
-    person, kind: "evaluate", input: await fitInput(person, url), extra: fitExtra(url), label,
-    onDone: async (r) => { await doneInInbox(person, url, r.reportN); refresh(); },
-    actions: (r) => [{
-      label: "Open the job", primary: true, run: () => {
-        const a = r.reportN ? data.applications.find((x) => Number(reportNum(x)) === r.reportN) : undefined;
-        go(a ? { name: "job", n: a.n } : { name: "jobs" });
-      },
-    }],
-  });
+  const check = async (url: string, label: string) => {
+    if (await needResume(person)) return;
+    const input = await fitInput(person, url, label);
+    if (input == null) return;
+    return startRun({
+      person, kind: "evaluate", input, extra: fitExtra(url), label,
+      onDone: async (r) => { await doneInInbox(person, url, r.reportN); refresh(); },
+      actions: (r) => [{
+        label: "Open the job", primary: true, run: () => {
+          const a = r.reportN ? data.applications.find((x) => Number(reportNum(x)) === r.reportN) : undefined;
+          go(a ? { name: "job", n: a.n } : { name: "jobs" });
+        },
+      }],
+    });
+  };
 
   const skip = async (j: InboxJob) => {
     try {

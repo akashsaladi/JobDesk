@@ -79,26 +79,46 @@ export function showHavelocJobs() {
 
 /* Job Desk reads in a hidden window of its own, one thing at a time. The window the person
    is in stays where it is, so an application they are filling in is never lost. */
-let reading: Promise<unknown> = Promise.resolve();
+type Held = { person: string; users: number; base: Promise<string>; free: Promise<void>; let: () => void };
+let held: Held | null = null;
+let closed: Promise<unknown> = Promise.resolve();
 let closing: ReturnType<typeof setTimeout> | undefined;
-function withReader<T>(person: string, work: (base: string) => Promise<T>): Promise<T> {
+/** Opens the hidden window, or shares it: a job can be read for a check in the middle of a sync. */
+async function withReader<T>(person: string, work: (base: string) => Promise<T>): Promise<T> {
+  while (held && held.person !== person) await held.free;
   clearTimeout(closing);
-  const next = reading.catch(() => {}).then(async () => {
-    const { base } = await invoke<Opened>("haveloc_open", { person, show: false });
-    return work(base);
-  });
-  reading = next;
-  // Opening it is the slow part, and a sync follows a sign-in at once: it closes a little later.
-  next.catch(() => {}).finally(() => {
-    if (reading !== next) return;
-    clearTimeout(closing);
-    closing = setTimeout(() => { reading = invoke("haveloc_done").catch(() => {}); }, 4000);
-  });
+  if (!held) {
+    let free = () => {};
+    const p = new Promise<void>((done) => { free = done; });
+    held = { person, users: 0, free: p, let: free, base: closed.then(() => invoke<Opened>("haveloc_open", { person, show: false })).then((o) => o.base) };
+  }
+  const h = held;
+  h.users++;
+  try { return await work(await h.base); } finally {
+    if (--h.users === 0) {
+      held = null;
+      h.let();
+      // Opening it is the slow part, and a sync follows a sign-in at once: it closes a little later.
+      clearTimeout(closing);
+      closing = setTimeout(() => { closed = invoke("haveloc_done").catch(() => {}); }, 4000);
+    }
+  }
+}
+/** One page at a time: the next one waits until this one is read. */
+let turn: Promise<unknown> = Promise.resolve();
+function readPage(url: string): Promise<Snap> {
+  const next = turn.catch(() => {}).then(() => invoke<Snap>("haveloc_read", { url }));
+  turn = next;
   return next;
+}
+/** Reads a job's own page and saves its posting for "Check fit". */
+async function readJob(person: string, base: string, job: Pick<Job, "link" | "company" | "role">) {
+  const d = await readPage(job.link);
+  return latexNow<{ saved: boolean; why?: string }>(person, { action: "haveloc", step: "posting", base, job, detail: { ok: d.ok, url: d.url, text: String(d.text ?? "").slice(0, 80000) } });
 }
 const readList = async (person: string, base: string, page = 1) => {
   const url = `${base}/jobs?jobView=eligible&sort=jobPostedDate%2Cdesc${page > 1 ? `&page=${page}` : ""}`;
-  const snap = await invoke<Snap>("haveloc_read", { url });
+  const snap = await readPage(url);
   return latexNow<Listed>(person, { action: "haveloc", step: "list", snap, base });
 };
 const signedOut = (person: string, why: string) => setHavelocPrefs(person, { signedIn: false, limit: why === "session-limit" });
@@ -119,11 +139,39 @@ export const pastSignIn = (url: string | null) => {
   } catch { return false; }
 };
 
-/** What "Check fit" should read for a job: the saved posting for a Haveloc job, else the link. */
-export async function fitInput(person: string, url: string) {
+/** Why a Haveloc posting could not be read, in words for the person. */
+const UNREAD: Record<string, string> = {
+  signin: "Haveloc signed you out. Sign in on the Haveloc card in Find jobs, then check it again.",
+  gone: "Haveloc says this job doesn't exist any more.",
+  link: "Haveloc's list gave no link to this job's own page. Open it on Haveloc, copy the posting, and paste it under Add a job.",
+  phone: "Its posting isn't saved yet. Check it once on your computer, where you are signed in to Haveloc.",
+  page: "Haveloc didn't show the posting. Try again in a minute, or copy it from Haveloc and paste it under Add a job.",
+};
+/** What "Check fit" should read for a job: the saved posting for a Haveloc job, else the link.
+ *  A posting that isn't saved yet is read now. The AI can't sign in to Haveloc, so it never gets
+ *  the link. Null when there is nothing to check; the person has then been told why. */
+const readingFor = new Set<string>();
+export async function fitInput(person: string, url: string, label: string): Promise<string | null> {
   if (!isHaveloc(url)) return url;
-  const r = await latexNow<{ ref: string | null }>(person, { action: "haveloc", step: "ref", url }).catch(() => null);
-  return r?.ref ?? url;
+  // Pressed twice: the first press goes on.
+  if (readingFor.has(url)) return null;
+  readingFor.add(url);
+  const ref = async () => (await latexNow<{ ref: string | null }>(person, { action: "haveloc", step: "ref", url })).ref;
+  let note: ReturnType<typeof notify> | undefined;
+  try {
+    const have = await ref();
+    if (have) return have;
+    const no = (why: string) => { throw new Error(UNREAD[why] ?? UNREAD.page); };
+    if (isPhone) no("phone");
+    if (!url.includes("/jobs/details?")) no("link");
+    note = notify({ type: "work", title: `Reading ${label} on Haveloc`, desc: "The check starts when the posting is here.", pct: 10 });
+    const r = await withReader(person, (base) => readJob(person, base, { link: url, company: "", role: "" }));
+    if (r.why === "signin") signedOut(person, "signin");
+    return (await ref()) ?? no(r.why ?? "page")!;
+  } catch (e) {
+    fail(`Could not check ${label}`, e);
+    return null;
+  } finally { readingFor.delete(url); note?.close(); }
 }
 
 /** A checked Haveloc job leaves the inbox: the check read its saved posting, so the
@@ -182,10 +230,9 @@ export async function syncHaveloc(person: string, onRows: (r: SyncResult) => voi
         setProgress({ ...progress!, label: `Reading job ${read + 1} of ${todo.length}`, done: read, total: todo.length });
         read++;
         if (!link.includes("/jobs/details?")) continue;
-        const d = await invoke<Snap>("haveloc_read", { url: link }).catch(() => null);
-        missed = d ? 0 : missed + 1;
-        const job = jobs.find((j) => j.link === link);
-        if (d && job && (await latexNow<{ saved: boolean }>(person, { action: "haveloc", step: "posting", base, job, detail: { ok: d.ok, url: d.url, text: String(d.text ?? "").slice(0, 80000) } })).saved) saved++;
+        const r = await readJob(person, base, jobs.find((j) => j.link === link) ?? { link, company: "", role: "" }).catch(() => null);
+        missed = r ? 0 : missed + 1;
+        if (r?.saved) saved++;
       }
       return { ...result, unread: rows.unread.length - saved, stopped: stopped() };
     });

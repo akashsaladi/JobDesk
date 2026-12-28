@@ -12,11 +12,12 @@ export function pretend(t, o) {
   const known = new Set((h.known ?? []).map(link));
   h.add = (n, role, posted, status = "Open For Applications") => h.jobs.unshift({ link: link(n), company: `Firm ${n}`, role, posted, status, applyBy: "" });
   for (const j of h.start ?? []) h.add(...j);
+  if (h.mine) t.inbox = h.mine;
   t.native = (cmd, args) => {
     if (cmd === "haveloc_open") { if (args.show) h.at = h.signedIn ? `${base}/jobs` : `${base}/login`; return { base }; }
     if (cmd === "haveloc_where") return h.at;
     if (cmd === "haveloc_done") { h.done = (h.done ?? 0) + 1; return null; }
-    if (cmd === "haveloc_read") { h.reads.push(args.url); return { ok: true, url: args.url, text: "x" }; }
+    if (cmd === "haveloc_read") { h.reads.push(args.url); return h.slow ? new Promise((done) => setTimeout(() => done({ ok: true, url: args.url, text: "x" }), h.slow)) : { ok: true, url: args.url, text: "x" }; }
   };
   t.more.push((m, ok) => {
     const a = m.latex;
@@ -27,8 +28,8 @@ export function pretend(t, o) {
       for (const j of [...added].reverse()) { known.add(j.link); t.inbox = [...t.inbox, { url: j.link, company: j.company, role: j.role, done: false, postedAt: j.posted }]; }
       const answer = () => ok({ added, already: a.jobs.length - added.length, changed: 0, unread: added.map((j) => j.link) });
       answer();
-    } else if (a.step === "posting") { h.saved.push(a.job.link); ok({ saved: true }); }
-    else ok({ ref: null });
+    } else if (a.step === "posting") { if (h.why) ok({ saved: false, why: h.why }); else { h.saved.push(a.job.link); ok({ saved: true }); } }
+    else ok({ ref: h.saved.includes(a.url) ? `local:jds/${new URL(a.url).searchParams.get("jid")}.md` : null });
     return true;
   });
 }
@@ -52,6 +53,13 @@ export const cases = ({ open, assert }) => {
       const ready = await page(p, table("<tr><td><div>Acme</div><div>Engineer</div></td><td>12 LPA</td><td>30 Dec 2026</td></tr>"));
       assert.equal(ready.loading || ready.busy, false);
       assert.equal(ready.tables[0][1][0], "Acme | Engineer");
+      // A job's own page: read once its headings are there, even while a part of it still loads.
+      await p.js(() => history.replaceState({}, "", "/jobs/details?jid=1"));
+      const early = await page(p, `<p>Loading job details…</p>`);
+      assert.equal(early.loading, true);
+      const drawn = await page(p, `<a>back to jobs</a><p>Acme</p><h1>Engineer</h1><p>Apply by</p><p>30 Dec</p><div role="status" aria-label="Loading rounds"></div>`);
+      assert.equal(drawn.loading, false);
+      await p.js(() => history.replaceState({}, "", "/"));
       const empty = await page(p, `<div>0 Jobs Listed</div><table><tr><th>Title</th></tr></table><p>No jobs found</p>`);
       assert.equal(empty.loading || empty.busy, false);
     },
@@ -96,6 +104,39 @@ export const cases = ({ open, assert }) => {
       await p.click("Sync now");
       await p.says("The last sync didn't finish. Haveloc could not load its job list.");
       assert.equal(await p.has("No new Haveloc jobs"), false);
+    },
+    "haveloc: a check reads the posting first, and never gives the AI the link": async () => {
+      const mine = [{ url: "https://placements.haveloc.com/jobs/details?jid=7", company: "Firm 7", role: "Early Bird", done: false }];
+      const p = await open(false, { before: on(), haveloc: { mine, slow: 300 } });
+      await p.says("Early Bird");
+      await p.click("Check fit"); await p.click("Check fit");
+      await p.says("Reading Firm 7 on Haveloc");
+      await p.until("the check", () => window.t.runs.length === 1);
+      const [ran] = await p.ran();
+      assert.equal(ran.input, "local:jds/7.md"); assert.match(ran.sourceUrl, /jid=7$/);
+      assert.equal((await p.ran()).length, 1, "two presses are one check");
+      assert.equal(await p.js(() => window.t.haveloc.reads.length), 1);
+    },
+    "haveloc: a posting that can't be read starts no check, and says why": async () => {
+      const mine = [{ url: "https://placements.haveloc.com/jobs/details?jid=7", company: "Firm 7", role: "Early Bird", done: false }];
+      const p = await open(false, { before: on(), haveloc: { mine, why: "signin" } });
+      await p.says("Early Bird");
+      await p.click("Check fit");
+      await p.says("Could not check Firm 7");
+      await p.says("Haveloc signed you out");
+      assert.equal((await p.ran()).length, 0);
+      await p.until("the card asks for the sign-in", () => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Sign in"));
+    },
+    "haveloc: a job can be checked while the others are being read": async () => {
+      const p = await open(false, { before: on(), haveloc: { slow: 400, start: [...Array(12)].map((_, i) => [i + 1, `Role ${i + 1}`, "2026-12-20"]) } });
+      await p.click("Sync now");
+      await p.says("Reading job 2 of 12");
+      // The oldest is read last by the sync.
+      await p.js(() => { const row = [...document.querySelectorAll(".item")].find((e) => /Firm 1(?!\d)/.test(e.textContent)); [...row.querySelectorAll("button")].find((b) => /Check fit/.test(b.textContent)).click(); });
+      await p.until("the check", () => window.t.runs.length === 1);
+      assert.equal((await p.ran())[0].input, "local:jds/1.md");
+      assert.ok(await p.js(() => window.t.haveloc.saved.length) < 10, "it did not wait for the whole sync");
+      await p.until("the sync goes on to its end", () => window.t.haveloc.saved.length >= 12);
     },
     "haveloc: someone who never chose is asked about checking by itself": async () => {
       const p = await open(false, { before: { "haveloc.asha": { on: true, auto: 0, signedIn: true, last: 1 } }, haveloc: {} });

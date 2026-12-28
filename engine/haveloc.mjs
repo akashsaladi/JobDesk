@@ -30,6 +30,8 @@ export function signInState(snap) {
   let p = "";
   try { p = new URL(snap.url).pathname; } catch { /* keep "" */ }
   if (/\/(captcha|sign-?in|log-?in|signup|sso|forgot|reset)/i.test(p)) return "signin";
+  // A job's own page may well ask for someone who has built a "log in" page.
+  if (/\/jobs\/details$/.test(p)) return "";
   if (/\bpassword\b/i.test(text) && /\b(sign in|log ?in)\b/i.test(text) && !/jobs? listed/i.test(text)) return "signin";
   return "";
 }
@@ -200,7 +202,8 @@ export function parseDetail(snap) {
     if (hero[1] && !isLabel(hero[1])) f.role = one(hero[1]);
   }
   const body = lines.slice(start).filter((l) => !CHROME.test(l));
-  const posting = body.join("\n").slice(0, 60000);
+  // Without one of the page's own headings this is a loading or error screen, not a posting.
+  const posting = body.some((l) => isLabel(l.replace(/\s*:$/, ""))) ? body.join("\n").slice(0, 60000) : "";
   const eligibility = [
     f.cgpa && `CGPA ${f.cgpa}`, f.tenth && `10th ${f.tenth}`, f.twelfth && `12th ${f.twelfth}`, f.diploma && `Diploma ${f.diploma}`,
     f.backlogs && `Backlogs ${f.backlogs}`, f.batch && `Batch ${f.batch}`, f.courses && `Courses: ${f.courses}`, f.branches && `Branches: ${f.branches}`,
@@ -260,6 +263,8 @@ async function knownLinks(links) {
 }
 
 const LIST_ONLY = "Only the job list was read";
+/** Older versions could save the list's line alone, or a loading screen, as a job's posting. */
+const empty = (md) => md.includes(LIST_ONLY) || (md.includes("- **Source:** Haveloc") && !md.slice(md.indexOf("\n---") + 4).split(/\r?\n/).some((l) => isLabel(l.trim().replace(/\s*:$/, ""))));
 const where = (j) => [nonBlank(j.location), j.applyBy && `apply by ${one(j.applyBy, 60)}`].filter(Boolean).join(" · ");
 const pay = (j) => nonBlank(j.ctc) || (nonBlank(j.stipend) ? `Stipend ${one(j.stipend, 60)}` : "");
 
@@ -325,14 +330,14 @@ function waiting(links) {
   return links.filter((u) => open.has(u));
 }
 
-/** Links whose posting isn't saved, or was saved from the list alone. */
+/** Links whose posting isn't saved, or was saved without its text. */
 async function noPosting(links) {
   const { findCaptureForUrl } = await core("jd-capture.mjs");
   const dir = path.join(dataRoot(), "jds");
   return links.filter((u) => {
     const hit = findCaptureForUrl(dir, u);
     if (!hit) return true;
-    try { return fs.readFileSync(path.join(dir, hit.filename), "utf8").includes(LIST_ONLY); } catch { return false; }
+    try { return /\.(md|txt)$/.test(hit.filename) && empty(fs.readFileSync(path.join(dir, hit.filename), "utf8")); } catch { return false; }
   });
 }
 
@@ -340,7 +345,7 @@ async function noPosting(links) {
 async function savePosting(job, detail) {
   const j = mergeJob(job, detail);
   // A page that didn't show its job is read again next time.
-  if (!j.posting || /this job doesn.t exist|couldn.t load this job/i.test(j.posting)) return { saved: false };
+  if (!j.posting) return { saved: false, why: "page" };
   const { captureName, atomicWrite } = await core("capture-jd.mjs");
   const { findCaptureForUrl } = await core("jd-capture.mjs");
   const dir = path.join(dataRoot(), "jds"), date = today();
@@ -355,6 +360,7 @@ async function savePosting(job, detail) {
 /** The saved posting to check a Haveloc job against ("local:jds/…"), if there is one. */
 async function ref(url) {
   const { findCaptureForUrl } = await core("jd-capture.mjs");
+  if ((await noPosting([url])).length) return { ref: null };
   const hit = findCaptureForUrl(path.join(dataRoot(), "jds"), url);
   return { ref: hit && /\.(md|txt)$/.test(hit.filename) ? `local:jds/${hit.filename}` : null };
 }
@@ -377,10 +383,12 @@ export async function run(a) {
     return { ...r, unread: await noPosting(waiting(jobs.map((j) => j.link))) };
   }
   if (a.step === "posting") {
-    if (!a.job?.link?.startsWith(`${base}/`) || signInState(a.detail)) return { saved: false };
+    if (!a.job?.link?.startsWith(`${base}/jobs/details?`)) return { saved: false, why: "link" };
+    if (signInState(a.detail)) return { saved: false, why: "signin" };
+    if (/this job doesn.t exist/i.test(a.detail.text ?? "")) return { saved: false, why: "gone" };
     // Another job's page must never be saved as this one's.
     const jid = (u) => { try { return new URL(u).searchParams.get("jid"); } catch { return null; } };
-    if (jid(a.detail.url) !== jid(a.job.link)) return { saved: false };
+    if (jid(a.detail.url) !== jid(a.job.link)) return { saved: false, why: "page" };
     return savePosting(a.job, parseDetail(a.detail));
   }
   throw new Error("unknown Haveloc step");
