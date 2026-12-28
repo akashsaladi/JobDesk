@@ -455,6 +455,8 @@ pub fn run() {
     #[cfg(not(windows))]
     let builder = builder.plugin(tauri_plugin_notification::init());
     builder
+        // Before the dialog plugin, which it keeps away from Haveloc's pages.
+        .plugin(haveloc::own_questions())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -468,7 +470,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![engine_send, engine_stop, check_root, guess_root, find_tools, default_home, create_home, list_people, create_person, engine_info, notice::notice_show, terminal::open_setup_terminal, account::ai_account,
             phones::phones_status, phones::phones_turn, phones::phones_pair, phones::phones_pair_stop, phones::phones_remove,
             update::update_check, update::update_busy, update::update_get, update::update_install,
-            haveloc::haveloc_open, haveloc::haveloc_read, haveloc::haveloc_window, haveloc::haveloc_forget])
+            haveloc::haveloc_open, haveloc::haveloc_read, haveloc::haveloc_where, haveloc::haveloc_done, haveloc::haveloc_forget])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 // Closing stdin lets each engine stop its AI runs cleanly. A slot busy

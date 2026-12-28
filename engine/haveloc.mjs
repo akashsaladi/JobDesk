@@ -4,8 +4,10 @@
 // page snapshots here: { url, title, text, tables, links, records }. This module
 // turns them into jobs and saves each one the way a captured posting is saved:
 // the posting text under jds/ (so "Check fit" reads it from disk, with no sign-in)
-// and one row in data/pipeline.md. Rows are matched by the job's link, so a job is
-// never added twice. Parsing goes by the words on the page, not by its styling.
+// and one row in data/pipeline.md. The rows are written first, from the list, so new jobs
+// show at once; each posting follows as its page is read. Rows are matched by the job's
+// link, so a job is never added twice, and a new deadline goes into the row it has.
+// Parsing goes by the words on the page, not by its styling.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -30,6 +32,18 @@ export function signInState(snap) {
   if (/\/(captcha|sign-?in|log-?in|signup|sso|forgot|reset)/i.test(p)) return "signin";
   if (/\bpassword\b/i.test(text) && /\b(sign in|log ?in)\b/i.test(text) && !/jobs? listed/i.test(text)) return "signin";
   return "";
+}
+
+/** What went wrong on this page, in words for the person, or "" when it is a job list. */
+export function listProblem(snap, { jobs, total }) {
+  if (jobs.length) return "";
+  const text = String(snap?.text ?? "");
+  if (/couldn.t load your account/i.test(text)) return "Haveloc could not load your account. Check your internet connection and try again.";
+  if (/failed to load jobs/i.test(text)) return "Haveloc could not load its job list. Try again in a few minutes.";
+  if (/complete required surveys|you have mandatory surveys/i.test(text)) return "Haveloc wants you to complete a survey first. Open Haveloc, finish it, then sync again.";
+  if (total === 0 || /no jobs found/i.test(text)) return "";
+  // Saying "no new jobs" here would be a guess.
+  return "Job Desk could not find the job list on Haveloc's page. Open Haveloc to see what it shows. If the jobs are there, Haveloc has changed its page and Job Desk needs an update.";
 }
 
 /** A job's own page, built the way Haveloc builds it from the job's ids. */
@@ -105,7 +119,7 @@ function recordJob(base, r) {
   return {
     link: detailLink(base, r),
     company: nonBlank(r.companyName), role: nonBlank(r.jobTitle ?? r.title),
-    ctc: range(r.minCtc, r.maxCtc) || nonBlank(r.ctc ?? r.salary), stipend: range(r.minStipend, r.maxStipend) || nonBlank(r.stipend),
+    ctc: range(r.minCtc, r.maxCtc) || nonBlank(r.ctc ?? r.salary), stipend: range(r.internshipMinCtc ?? r.minStipend, r.internshipMaxCtc ?? r.maxStipend) || nonBlank(r.stipend),
     type: nonBlank(r.jobType)?.replace(/_/g, " "), location: nonBlank(r.location ?? r.jobLocation),
     applyBy: [nonBlank(day(r.jobApplyBy ?? r.applyBy)), nonBlank(r.jobApplyTime)].filter(Boolean).join(", "),
     dateOfVisit: nonBlank(day(r.dateOfVisit)), status: nonBlank(r.jobStatus)?.replace(/_/g, " "),
@@ -141,7 +155,7 @@ export function parseList(snap, base) {
   for (const j of jobs) {
     if (!j.link) j.link = `${base}/jobs?jobView=eligible&job=${encodeURIComponent(`${norm(j.company)} ${norm(j.role)}`.trim().replace(/ +/g, "-").slice(0, 80))}`;
   }
-  const total = Number(/(\d+)\s+jobs?\s+listed/i.exec(snap.text ?? "")?.[1] ?? NaN);
+  const total = Number(/([\d,]+)\s+jobs?\s+listed/i.exec(snap.text ?? "")?.[1].replace(/,/g, "") ?? NaN);
   return { jobs, total: Number.isFinite(total) ? total : null };
 }
 
@@ -245,32 +259,97 @@ async function knownLinks(links) {
   return links.filter((u) => urlAlreadyPresent(pipeline, u) || tracker.includes(u));
 }
 
-async function save(jobs, base) {
-  const { appendPendingRow, captureName, atomicWrite } = await core("capture-jd.mjs");
-  const { findCaptureForUrl } = await core("jd-capture.mjs");
-  const root = dataRoot();
-  const pipelinePath = path.join(root, "data", "pipeline.md");
-  const jdsDir = path.join(root, "jds");
-  const date = today();
+const LIST_ONLY = "Only the job list was read";
+const where = (j) => [nonBlank(j.location), j.applyBy && `apply by ${one(j.applyBy, 60)}`].filter(Boolean).join(" · ");
+const pay = (j) => nonBlank(j.ctc) || (nonBlank(j.stipend) ? `Stipend ${one(j.stipend, 60)}` : "");
+
+/** The row with what Haveloc says now: a moved deadline, the place, the pay. Nothing is emptied. */
+function freshRow(line, j) {
+  const cells = line.split(" | ");
+  // Only a row this module wrote, still waiting, in the shape it was written.
+  if (!/^\s*- \[ \] /.test(line) || cells.length < 6 || !cells.some((c) => c.trim() === "note: Haveloc")) return line;
+  if (cells[0].replace(/^\s*- \[ \] /, "").trim() !== j.link) return line;
+  const old = /^(.*?)(?: · )?(?:apply by (.*))?$/.exec(cells[3].trim());
+  cells[3] = where({ location: nonBlank(j.location) || old?.[1], applyBy: nonBlank(j.applyBy) || old?.[2] || "" });
+  cells[4] = pay(j) || cells[4];
+  return cells.join(" | ");
+}
+/** Puts what Haveloc says now into the rows these jobs already have. Returns how many changed. */
+async function freshen(jobs) {
+  const file = path.join(dataRoot(), "data", "pipeline.md");
+  if (!jobs.length || !fs.existsSync(file)) return 0;
+  const { withPipelineLock } = await core("pipeline-lock.mjs");
+  const { atomicWrite } = await core("capture-jd.mjs");
+  const by = new Map(jobs.map((j) => [j.link, j]));
+  return withPipelineLock(file, () => {
+    const text = fs.readFileSync(file, "utf8");
+    let n = 0;
+    // Split so that every line keeps its own ending.
+    const next = text.split(/(\r?\n)/).map((line) => {
+      const j = by.get(/^\s*- \[ \] (\S+)/.exec(line)?.[1]);
+      const now = j ? freshRow(line, j) : line;
+      if (now !== line) n++;
+      return now;
+    }).join("");
+    if (n) atomicWrite(file, next);
+    return n;
+  });
+}
+
+/** The list's jobs into the inbox: a row for each new one, and what changed for the rest. */
+async function saveRows(jobs, base) {
+  const { appendPendingRow } = await core("capture-jd.mjs");
+  const file = path.join(dataRoot(), "data", "pipeline.md");
   const known = new Set(await knownLinks(jobs.map((j) => j.link)));
-  const added = [], already = [];
-  for (const j of jobs) {
+  const added = [], had = [];
+  // The list comes newest first and rows go in at the end, so it is written from its end:
+  // among jobs posted on the same day the newest is then still the last row.
+  for (const j of [...jobs].reverse()) {
     if (!j.link?.startsWith(`${base}/`) || (!j.company && !j.role)) continue;
-    if (known.has(j.link)) { already.push(j.link); continue; }
-    // Location cell carries the deadline too, so the inbox shows it.
-    const where = [nonBlank(j.location), j.applyBy && `apply by ${one(j.applyBy, 60)}`].filter(Boolean).join(" · ");
-    const pay = nonBlank(j.ctc) || (nonBlank(j.stipend) ? `Stipend ${one(j.stipend, 60)}` : "");
+    if (known.has(j.link)) { had.push(j); continue; }
+    // The location cell carries the deadline too, so the inbox shows it.
     const posted = isoDay(j.posted);
-    const row = `- [ ] ${j.link} | ${one(j.company, 80) || "?"} | ${one(j.role, 120) || "?"} | ${where} | ${pay} | note: Haveloc${posted ? ` | posted: ${posted}` : ""}`;
-    const r = await appendPendingRow(pipelinePath, row, j.link);
-    if (!r.appended) { already.push(j.link); continue; }
-    if (!findCaptureForUrl(jdsDir, j.link)) {
-      fs.mkdirSync(jdsDir, { recursive: true });
-      atomicWrite(path.join(jdsDir, captureName({ company: j.company, role: j.role, url: j.link, date })), postingFile(j, date), { followSymlinks: false });
-    }
-    added.push({ link: j.link, company: j.company, role: j.role, applyBy: j.applyBy || "" });
+    const row = `- [ ] ${j.link} | ${one(j.company, 80) || "?"} | ${one(j.role, 120) || "?"} | ${where(j)} | ${pay(j)} | note: Haveloc${posted ? ` | posted: ${posted}` : ""}`;
+    const r = await appendPendingRow(file, row, j.link);
+    if (r.appended) added.unshift({ link: j.link, company: j.company, role: j.role, applyBy: j.applyBy || "" });
+    else had.push(j);
   }
-  return { added, already: already.length };
+  return { added, already: had.length, changed: await freshen(had) };
+}
+
+/** The links whose row still waits in the inbox, in the order given. */
+function waiting(links) {
+  let text = "";
+  try { text = fs.readFileSync(path.join(dataRoot(), "data", "pipeline.md"), "utf8"); } catch { /* no inbox yet */ }
+  const open = new Set([...text.matchAll(/^\s*- \[ \] (\S+)/gm)].map((m) => m[1]));
+  return links.filter((u) => open.has(u));
+}
+
+/** Links whose posting isn't saved, or was saved from the list alone. */
+async function noPosting(links) {
+  const { findCaptureForUrl } = await core("jd-capture.mjs");
+  const dir = path.join(dataRoot(), "jds");
+  return links.filter((u) => {
+    const hit = findCaptureForUrl(dir, u);
+    if (!hit) return true;
+    try { return fs.readFileSync(path.join(dir, hit.filename), "utf8").includes(LIST_ONLY); } catch { return false; }
+  });
+}
+
+/** One job's own page: its posting is saved for "Check fit", and its row gets the place. */
+async function savePosting(job, detail) {
+  const j = mergeJob(job, detail);
+  // A page that didn't show its job is read again next time.
+  if (!j.posting || /this job doesn.t exist|couldn.t load this job/i.test(j.posting)) return { saved: false };
+  const { captureName, atomicWrite } = await core("capture-jd.mjs");
+  const { findCaptureForUrl } = await core("jd-capture.mjs");
+  const dir = path.join(dataRoot(), "jds"), date = today();
+  const hit = findCaptureForUrl(dir, j.link);
+  if (hit && !(await noPosting([j.link])).length) return { saved: false };
+  fs.mkdirSync(dir, { recursive: true });
+  atomicWrite(path.join(dir, hit?.filename ?? captureName({ company: j.company, role: j.role, url: j.link, date })), postingFile(j, date), { followSymlinks: false });
+  await freshen([j]);
+  return { saved: true };
 }
 
 /** The saved posting to check a Haveloc job against ("local:jds/…"), if there is one. */
@@ -280,20 +359,29 @@ async function ref(url) {
   return { ref: hit && /\.(md|txt)$/.test(hit.filename) ? `local:jds/${hit.filename}` : null };
 }
 
-/** Bridge entry: {step: "list" | "save" | "ref", ...}. */
+/** Bridge entry: {step: "list" | "rows" | "posting" | "ref", ...}. */
 export async function run(a) {
   const base = String(a.base ?? "").replace(/\/+$/, "");
   if (a.step === "ref") return ref(String(a.url ?? ""));
   if (!/^https?:\/\//.test(base)) throw new Error("Haveloc address missing.");
   if (a.step === "list") {
     const signin = signInState(a.snap);
-    if (signin) return { signin, jobs: [], total: null, known: [] };
+    if (signin) return { signin, problem: "", jobs: [], total: null };
     const { jobs, total } = parseList(a.snap, base);
-    return { signin: "", jobs, total, known: await knownLinks(jobs.map((j) => j.link)) };
+    return { signin: "", problem: listProblem(a.snap, { jobs, total }), jobs, total };
   }
-  if (a.step === "save") {
-    const jobs = (a.jobs ?? []).slice(0, 500).map((j) => mergeJob(j, j.detail && !signInState(j.detail) ? parseDetail(j.detail) : null));
-    return save(jobs, base);
+  if (a.step === "rows") {
+    const jobs = (a.jobs ?? []).slice(0, 500);
+    const r = await saveRows(jobs, base);
+    // Read next, newest first: the ones still in the inbox without their posting.
+    return { ...r, unread: await noPosting(waiting(jobs.map((j) => j.link))) };
+  }
+  if (a.step === "posting") {
+    if (!a.job?.link?.startsWith(`${base}/`) || signInState(a.detail)) return { saved: false };
+    // Another job's page must never be saved as this one's.
+    const jid = (u) => { try { return new URL(u).searchParams.get("jid"); } catch { return null; } };
+    if (jid(a.detail.url) !== jid(a.job.link)) return { saved: false };
+    return savePosting(a.job, parseDetail(a.detail));
   }
   throw new Error("unknown Haveloc step");
 }

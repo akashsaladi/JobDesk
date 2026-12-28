@@ -5,6 +5,9 @@
 //! The window gets no IPC: a remote page is refused every command unless a
 //! capability names its address, and none does. Page text comes back as the
 //! result of a script Job Desk runs there.
+//!
+//! There are two windows with the same sign-in: the one the person uses, and a hidden
+//! one Job Desk reads in. Reading never moves the page someone is applying on.
 
 use std::path::PathBuf;
 use std::sync::{mpsc, Mutex};
@@ -12,12 +15,36 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
+use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
 
+/// The window the person signs in and applies in.
 const LABEL: &str = "haveloc";
+/// The hidden window Job Desk reads in.
+const READER: &str = "haveloc-reader";
 const READ_JS: &str = include_str!("haveloc_read.js");
-/// Whose sign-in the open window holds.
-static PERSON: Mutex<String> = Mutex::new(String::new());
+const WINDOW_JS: &str = include_str!("haveloc_window.js");
+/// The eligible jobs, newest first.
+const LIST: &str = "/jobs?jobView=eligible&sort=jobPostedDate%2Cdesc";
+/// The dialog plugin replaces the page's own questions in every window, and asks them through
+/// Job Desk. A website may not reach that, so "Are you sure?" went ahead without asking.
+/// Plugins run their scripts in the order they are added: this one goes first.
+/// In the hidden window nobody can answer, so the answer there is no.
+const QUESTIONS_JS: &str = r#"
+if (window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label?.startsWith("haveloc")) {
+  for (const name of ["alert", "confirm"]) {
+    const own = window[name];
+    const quiet = window.__TAURI_INTERNALS__.metadata.currentWindow.label === "haveloc-reader" && (() => false);
+    Object.defineProperty(window, name, { get: () => quiet || own, set: () => {} });
+  }
+}"#;
+pub fn own_questions<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("haveloc-questions").js_init_script(QUESTIONS_JS).build()
+}
+
+/// Whose sign-in each open window holds.
+static OWNERS: Mutex<[String; 2]> = Mutex::new([String::new(), String::new()]);
 
 /// The portal's address. A developer build can point it at a local test page.
 fn base() -> String {
@@ -46,19 +73,67 @@ fn store_id(person: &str) -> [u8; 16] {
     h.to_be_bytes()
 }
 
-fn owner() -> String {
-    PERSON.lock().map(|p| p.clone()).unwrap_or_default()
+fn owner(label: &str) -> String {
+    OWNERS.lock().map(|o| o[usize::from(label == READER)].clone()).unwrap_or_default()
+}
+
+/// What a page may open besides itself. Haveloc's own pages, files and print views open in a
+/// window that shares the sign-in; other sites open in the person's browser.
+fn stays(url: &Url, base: &str) -> bool {
+    let ours = url.host_str().is_some_and(|h| h == "haveloc.com" || h.ends_with(".haveloc.com"));
+    matches!(url.scheme(), "blob" | "about") || (url.scheme() == "https" && ours) || url.as_str().starts_with(&format!("{base}/"))
 }
 
 #[derive(Serialize)]
 pub struct Opened {
     base: String,
-    /// The window was already open (so a sync leaves it open afterwards).
-    existed: bool,
+}
+
+/// The window with this label for this person: the open one, or a new one at `start`.
+fn window(app: &AppHandle, label: &str, person: &str, start: Url) -> Result<(WebviewWindow, bool), String> {
+    if let Some(w) = app.get_webview_window(label) {
+        if owner(label) == person {
+            return Ok((w, true));
+        }
+        // Someone else's sign-in: their window closes, this person's opens.
+        let _ = w.destroy();
+    }
+    let show = label == LABEL;
+    let (opener, home) = (app.clone(), base());
+    let w = WebviewWindowBuilder::new(app, label, WebviewUrl::External(start))
+        .title("Haveloc · Job Desk")
+        .inner_size(1120.0, 800.0)
+        .min_inner_size(640.0, 480.0)
+        .visible(show)
+        .focused(show)
+        .skip_taskbar(!show)
+        .initialization_script(if show { WINDOW_JS } else { "" })
+        .on_new_window(move |url, _| {
+            if !show {
+                return NewWindowResponse::Deny;
+            }
+            if stays(&url, &home) {
+                return NewWindowResponse::Allow;
+            }
+            if matches!(url.scheme(), "http" | "https" | "mailto" | "tel") {
+                let _ = opener.opener().open_url(url.as_str(), None::<&str>);
+            }
+            NewWindowResponse::Deny
+        });
+    // macOS names a saved profile with an id instead of a folder (macOS 14 and newer).
+    #[cfg(target_os = "macos")]
+    let w = w.profile_identifier(store_id(person));
+    #[cfg(not(target_os = "macos"))]
+    let w = w.data_directory(profile_dir(app, person)?);
+    let w = w.build().map_err(|e| format!("Could not open Haveloc: {e}"))?;
+    if let Ok(mut o) = OWNERS.lock() {
+        o[usize::from(label == READER)] = person.to_string();
+    }
+    Ok((w, false))
 }
 
 /// Open (or show) the Haveloc window on the eligible-jobs list, or on `url` (a job's
-/// Haveloc page) if given. `show: false` opens it hidden, for a sync.
+/// Haveloc page) if given. `show: false` opens the hidden one, for reading.
 #[tauri::command]
 pub async fn haveloc_open(app: AppHandle, person: String, show: bool, url: Option<String>) -> Result<Opened, String> {
     if !crate::valid_person(&person) {
@@ -70,44 +145,33 @@ pub async fn haveloc_open(app: AppHandle, person: String, show: bool, url: Optio
         Some(_) => return Err("Job Desk only opens Haveloc pages here.".into()),
         None => None,
     };
-    if let Some(w) = app.get_webview_window(LABEL) {
-        if owner() == person {
-            if let Some(t) = target {
-                w.navigate(t).map_err(|e| e.to_string())?;
-            }
-            if show {
-                let _ = w.show();
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
-            return Ok(Opened { base, existed: true });
-        }
-        // Someone else's sign-in: their window closes, this person's opens.
-        let _ = w.destroy();
-    }
-    let start: Url = match target {
-        Some(t) => t,
-        None => format!("{base}/jobs?jobView=eligible").parse().map_err(|_| "Bad Haveloc address.")?,
+    let start: Url = match &target {
+        Some(t) => t.clone(),
+        // The hidden window waits on an empty page: each read says where to go.
+        None if !show => "about:blank".parse().map_err(|_| "Bad Haveloc address.")?,
+        None => format!("{base}{LIST}").parse().map_err(|_| "Bad Haveloc address.")?,
     };
-    let w = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::External(start))
-        .title("Haveloc · Job Desk")
-        .inner_size(1120.0, 800.0)
-        .min_inner_size(640.0, 480.0)
-        .visible(show);
-    // macOS names a saved profile with an id instead of a folder (macOS 14 and newer).
-    #[cfg(target_os = "macos")]
-    let w = w.profile_identifier(store_id(&person));
-    #[cfg(not(target_os = "macos"))]
-    let w = w.data_directory(profile_dir(&app, &person)?);
-    let w = w.build()
-        .map_err(|e| format!("Could not open Haveloc: {e}"))?;
+    let (w, was_open) = window(&app, if show { LABEL } else { READER }, &person, start)?;
     if show {
+        if let (Some(t), true) = (target, was_open) {
+            w.navigate(t).map_err(|e| e.to_string())?;
+        }
+        let _ = w.show();
+        let _ = w.unminimize();
         let _ = w.set_focus();
     }
-    if let Ok(mut p) = PERSON.lock() {
-        *p = person;
+    Ok(Opened { base })
+}
+
+/// The address the person's own Haveloc window is on, or nothing when it is closed.
+/// Tells when they have finished signing in.
+#[tauri::command]
+pub async fn haveloc_where(app: AppHandle, person: String) -> Option<String> {
+    let w = app.get_webview_window(LABEL)?;
+    if owner(LABEL) != person {
+        return None;
     }
-    Ok(Opened { base, existed: false })
+    w.url().ok().map(|u| u.to_string())
 }
 
 fn run_js(w: &WebviewWindow, js: &str) -> Result<String, String> {
@@ -119,10 +183,10 @@ fn run_js(w: &WebviewWindow, js: &str) -> Result<String, String> {
     rx.recv_timeout(Duration::from_secs(10)).map_err(|_| "The Haveloc window did not answer.".to_string())
 }
 
-/// Read the page in the Haveloc window, first moving it to `url` (a Haveloc address)
+/// Read the page in the hidden Haveloc window, first moving it to `url` (a Haveloc address)
 /// if given. Waits until the page has finished drawing: the same text twice in a row.
 fn read(app: &AppHandle, url: Option<String>) -> Result<Value, String> {
-    let w = app.get_webview_window(LABEL).ok_or("Open Haveloc first.")?;
+    let w = app.get_webview_window(READER).ok_or("Open Haveloc first.")?;
     let base = base();
     let js = READ_JS.replace("__BASE__", &serde_json::to_string(&base).unwrap_or_default());
     if let Some(u) = url {
@@ -130,7 +194,8 @@ fn read(app: &AppHandle, url: Option<String>) -> Result<Value, String> {
             return Err("Job Desk only reads Haveloc pages.".into());
         }
         let target: Url = u.parse().map_err(|_| "Bad Haveloc address.")?;
-        let _ = run_js(&w, "window.__jdOld = 1; 1");
+        // Without this mark the page before could pass for this one.
+        run_js(&w, "window.__jdOld = 1; 1")?;
         w.navigate(target).map_err(|e| e.to_string())?;
     }
     let start = Instant::now();
@@ -139,16 +204,17 @@ fn read(app: &AppHandle, url: Option<String>) -> Result<Value, String> {
     loop {
         std::thread::sleep(Duration::from_millis(if last.is_empty() { 400 } else { 700 }));
         let got = run_js(&w, &js).unwrap_or_default();
-        let late = start.elapsed() > Duration::from_secs(25);
+        let late = start.elapsed() > Duration::from_secs(45);
         if let Ok(v) = serde_json::from_str::<Value>(&got) {
-            // Still the page from before the move: wait, unless the window never reloaded (same address).
-            if v["old"] != true || start.elapsed() > Duration::from_secs(5) {
+            // Still the page from before the move: wait. On a slow computer that takes a while.
+            if v["old"] != true {
                 // Another site (a sign-in page of the college or Google): the person has to finish there.
                 if v["ok"] == false {
                     return Ok(v);
                 }
-                // A busy marker that never goes away is not waited on for long.
-                let busy = v["busy"] == true && start.elapsed() < Duration::from_secs(8);
+                // A small busy marker that never goes away is not waited on for long. The page's own
+                // loading screen always is: under it there are no jobs yet, only a slogan.
+                let busy = v["loading"] == true || (v["busy"] == true && start.elapsed() < Duration::from_secs(8));
                 let has_text = v["text"].as_str().is_some_and(|t| !t.trim().is_empty());
                 if has_text && !busy && got == last {
                     return Ok(v);
@@ -158,11 +224,10 @@ fn read(app: &AppHandle, url: Option<String>) -> Result<Value, String> {
             }
         }
         if late {
-            if let Value::Object(m) = &mut last_v {
-                m.insert("stable".into(), Value::Bool(false));
+            if last_v["loading"] == false && last_v["text"].as_str().is_some_and(|t| !t.trim().is_empty()) {
                 return Ok(last_v);
             }
-            return Err("Haveloc did not finish loading. Check the Haveloc window.".into());
+            return Err("Haveloc did not finish loading. Check your internet connection and try again.".into());
         }
     }
 }
@@ -172,17 +237,11 @@ pub async fn haveloc_read(app: AppHandle, url: Option<String>) -> Result<Value, 
     tauri::async_runtime::spawn_blocking(move || read(&app, url)).await.map_err(|e| e.to_string())?
 }
 
-/// Show the Haveloc window, or close it.
+/// Close the hidden window. The person's own window is theirs to close.
 #[tauri::command]
-pub async fn haveloc_window(app: AppHandle, show: bool) {
-    if let Some(w) = app.get_webview_window(LABEL) {
-        if show {
-            let _ = w.show();
-            let _ = w.unminimize();
-            let _ = w.set_focus();
-        } else {
-            let _ = w.destroy();
-        }
+pub async fn haveloc_done(app: AppHandle) {
+    if let Some(w) = app.get_webview_window(READER) {
+        let _ = w.destroy();
     }
 }
 
@@ -192,8 +251,8 @@ pub async fn haveloc_forget(app: AppHandle, person: String) -> Result<(), String
     if !crate::valid_person(&person) {
         return Err("That person name is not valid.".into());
     }
-    if let Some(w) = app.get_webview_window(LABEL) {
-        if owner() == person {
+    for label in [LABEL, READER] {
+        if let Some(w) = app.get_webview_window(label).filter(|_| owner(label) == person) {
             let _ = w.clear_all_browsing_data();
             let _ = w.destroy();
         }
@@ -216,4 +275,21 @@ pub async fn haveloc_forget(app: AppHandle, person: String) -> Result<(), String
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_haveloc_pages_open_beside_the_haveloc_window() {
+        let base = "https://placements.haveloc.com";
+        let stay = |u: &str| stays(&u.parse().unwrap(), base);
+        for u in ["https://placements.haveloc.com/jobs", "https://files.haveloc.com/a.pdf", "about:blank", "blob:https://placements.haveloc.com/1"] {
+            assert!(stay(u), "{u}");
+        }
+        for u in ["https://careers.example.com/apply", "https://nothaveloc.com/", "https://haveloc.com.example.org/", "http://haveloc.com/", "file:///C:/x", "mailto:hr@example.com"] {
+            assert!(!stay(u), "{u}");
+        }
+    }
 }

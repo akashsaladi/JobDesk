@@ -12,7 +12,7 @@ import { joinPath } from "../../os";
 import { companyMark } from "../../ui/bits";
 import { trackerNow, type Fit, type FitResult } from "../../tracker";
 import { useShortlist, toggleShort, addShort, dropShort, useQueue, startQueue, stopQueue, clearQueue } from "../../queue";
-import { isHaveloc, openHaveloc } from "../../haveloc";
+import { isHaveloc, openHaveloc, onShowHaveloc } from "../../haveloc";
 import { inboxKey, MOST } from "../../compare";
 import { savePicks } from "../compare-picks";
 import { isIntern } from "../../field";
@@ -31,8 +31,6 @@ export function fitLabel(f?: Fit | null): [string, string] | null {
   if (f.score >= 2) return ["Partial match", "c-neutral"];
   return ["Slight match", "c-neutral"];
 }
-
-const byDate = (a: InboxJob, b: InboxJob) => (b.postedAt ?? "").localeCompare(a.postedAt ?? "");
 
 /** The "apply by" date Haveloc jobs carry in their location line, or null.
  *  Seen as "22 Dec '26 by 10:00 AM", "23 Sept 2026, —" and "2026-12-20". */
@@ -102,10 +100,15 @@ function RowMenu({ items }: { items: { label: string; run: () => void }[] }) {
 export function InboxList({ jobs, student, onCheck, onSkip }: { jobs: InboxJob[]; student: boolean; onCheck: (url: string, label: string) => void; onSkip: (j: InboxJob) => void }) {
   const { person, root, data, refresh, go } = useApp();
   const [fit, setFit] = useState<FitResult | null>(() => fitCache.get(person)?.r ?? null);
-  const [sort, setSortState] = useState<Sort>(() => store.get("inboxSort", "fit"));
+  const hasHaveloc = useMemo(() => jobs.some((j) => isHaveloc(j.url)), [jobs]);
+  // Campus jobs close within days, so with them in the list the newest come first until someone chooses.
+  const [chosen, setSortState] = useState<Sort | null>(() => store.get("inboxSort", null));
+  const sort: Sort = chosen ?? (hasHaveloc ? "new" : "fit");
   const setSort = (s: Sort) => { setSortState(s); store.set("inboxSort", s); };
   const [source, setSourceState] = useState<Source>(() => store.get("inboxSource", "all"));
   const setSource = (s: Source) => { setSourceState(s); store.set("inboxSource", s); };
+  // "See them" on news about Haveloc jobs: those jobs, newest first, with nothing filtered away.
+  useEffect(() => onShowHaveloc(() => { setSortState("new"); setSourceState("haveloc"); setPostedState(0); setKindState("all"); }), []);
   const [posted, setPostedState] = useState<Posted>(() => store.get("inboxPosted", 0));
   const setPosted = (p: Posted) => { setPostedState(p); store.set("inboxPosted", p); };
   const [kind, setKindState] = useState<Kind>(() => store.get("inboxKind", "all"));
@@ -119,7 +122,6 @@ export function InboxList({ jobs, student, onCheck, onSkip }: { jobs: InboxJob[]
     return n;
   }, [jobs, fits]);
   const hasBoth = useMemo(() => jobs.some((j) => isIntern(j.role)) && jobs.some((j) => !isIntern(j.role)), [jobs]);
-  const hasHaveloc = useMemo(() => jobs.some((j) => isHaveloc(j.url)), [jobs]);
   const now = Date.now();
   const shortlist = useShortlist(person);
   const queue = useQueue(person);
@@ -154,6 +156,9 @@ export function InboxList({ jobs, student, onCheck, onSkip }: { jobs: InboxJob[]
       if (!everything && suits(j, fits) !== "yes") return false;
       return true;
     });
+    // Most jobs share their day with others: the one that came into the inbox last is newer.
+    const at = new Map(jobs.map((j, i) => [j.url, i]));
+    const byDate = (a: InboxJob, b: InboxJob) => (b.postedAt ?? "").localeCompare(a.postedAt ?? "") || at.get(b.url)! - at.get(a.url)!;
     const order = (a: InboxJob, b: InboxJob) => {
       if (sort === "new") return byDate(a, b);
       if (sort === "closing") {

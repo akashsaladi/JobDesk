@@ -212,6 +212,8 @@ function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSe
     invoke: async (cmd, args) => {
       if (cmd === "plugin:event|listen") { if (args.event === "engine") heard = args.handler; if (args.event === "update") t.progress = (done, total) => callbacks.get(args.handler)?.({ event: "update", id: 0, payload: { done, total } }); return 1; }
       if (cmd === "engine_send") { const m = JSON.parse(args.line); t.calls.push(m); answer(m); return 1; }
+      const own = t.native?.(cmd, args); // a case's own answer
+      if (own !== undefined) return own;
       if (cmd === "list_people") return fresh && !t.made ? [] : people;
       if (cmd === "default_home") return "/home/asha/JobDesk";
       if (cmd === "plugin:dialog|open") return t.pick ?? null;

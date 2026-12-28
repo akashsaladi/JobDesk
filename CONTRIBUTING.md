@@ -39,6 +39,7 @@ Run `npm run build` and exercise the changed screen with `npm run app`. Pick the
 | `node scripts/test-directory.mjs` | Checks the employer list and following an employer. Needs `engine:deps` |
 | `node scripts/test-report-view.mjs` | Checks how a job report is sorted and worded |
 | `node scripts/test-compare.mjs` | Checks what is shown when jobs are compared side by side |
+| `node scripts/test-haveloc.mjs` | Checks how campus jobs from Haveloc are read and saved, with a made-up portal |
 | `node scripts/test-followups.mjs` | Checks which follow-ups are due, coming up or already sent |
 | `node scripts/test-targets.mjs` | Checks that fit checks go by the jobs the person chose. Needs `npm run engine:deps` once |
 | `node scripts/test-run-times.mjs` | Checks the local record of how long AI runs take |
