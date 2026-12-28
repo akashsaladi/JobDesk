@@ -2,7 +2,7 @@
 
 Older versions are described on the [releases page](https://github.com/akashsaladi/JobDesk/releases).
 
-## Next version
+## 0.5.0
 
 Find jobs is simpler and says what each posting asks for, and scores and reports say what they do and don't know.
 
