@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useApp } from "../state";
 import { readCv, saveCv, type CvBase } from "../ui/profile/api";
 import { Icon } from "../icons";
-import { Markdown } from "../ui/Markdown";
+import { ResumeText } from "../ui/profile/ResumeText";
 import { Skeleton } from "../ui/bits";
 import { notify, fail } from "../ui/notify";
 import { Field, rules, useForm } from "../ui/form";
@@ -74,7 +74,7 @@ export default function Me() {
         <button role="tab" aria-selected={tab === "prefs"} className={`tab${tab === "prefs" ? " on" : ""}`} onClick={() => setTab("prefs")}>Job preferences</button>
       </div>
       {tab === "prefs" ? <Preferences person={person} /> : saved == null ? <Skeleton rows={8} /> : mode === "read"
-        ? <div className="card md">{saved.trim() ? <Markdown text={saved} /> : <div><p><b>Your resume is empty.</b> Scores and tailored resumes need it.</p><p className="small">Choose a PDF, Word or LaTeX file, or choose Edit and paste it in.</p><button className="btn primary pc-only" onClick={() => needResume(person)}><Icon name="upload" size="sm" />Add my resume</button></div>}</div>
+        ? (saved.trim() ? <ResumeText text={saved} onEdit={() => setMode("edit")} /> : <div className="card md"><div><p><b>Your resume is empty.</b> Scores and tailored resumes need it.</p><p className="small">Choose a PDF, Word or LaTeX file, or choose Edit and paste it in.</p><button className="btn primary pc-only" onClick={() => needResume(person)}><Icon name="upload" size="sm" />Add my resume</button></div></div>)
         : <>
             <Field error={form.error("text")}>
               <textarea className="input" style={{ width: "100%", minHeight: 520, fontFamily: "var(--mono)", fontSize: 13, lineHeight: 1.6 }} value={text} onChange={(e) => setText(e.target.value)} spellCheck {...form.bind("text")} />

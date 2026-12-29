@@ -6,12 +6,15 @@
 //
 // Hidden folders (.build, .history, .git…) and node_modules are skipped, as are
 // hidden files and Office lock files (~$…). Symlinks are not followed.
+// Saved web answers (data/cache) are read last, so when there are too many files
+// it is those that are left out, not someone's documents.
 import fs from "node:fs";
 import path from "node:path";
 
 const dataRoot = () => process.env.CAREER_OPS_ROOT;
 const MAX_DEPTH = 5;
 const MAX_FILES = 3000;
+const LAST = "data/cache";
 
 const skipDir = (name) => name.startsWith(".") || name === "node_modules";
 const skipFile = (name) => name.startsWith(".") || name.startsWith("~$");
@@ -21,6 +24,7 @@ export async function list() {
   if (!root) throw new Error("No data folder is set for this person.");
   const files = [];
   let cut = false;
+  const last = [];
 
   async function walk(dir, depth) {
     if (cut) return;
@@ -46,10 +50,14 @@ export async function list() {
       });
     }
     if (depth >= MAX_DEPTH) return;
-    for (const d of subdirs) await walk(d, depth + 1);
+    for (const d of subdirs) {
+      if (path.relative(root, d).split(path.sep).join("/") === LAST) last.push([d, depth + 1]);
+      else await walk(d, depth + 1);
+    }
   }
 
   await walk(path.resolve(root), 0);
+  for (const [d, depth] of last) await walk(d, depth);
   files.sort((a, b) => b.mtime - a.mtime);
   return { root: path.resolve(root), files, cut, limit: MAX_FILES };
 }

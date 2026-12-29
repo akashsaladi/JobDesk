@@ -1,4 +1,4 @@
-// "Check before sending" on a job's page: keyword coverage, the ATS check, a plain-text
+// "Check before sending" on a job's page: keyword coverage, the ATS-style check, a plain-text
 // copy for application forms, and one button that runs every check on the resume and
 // cover letter. All of it is career-ops' own checks, run with no AI (engine/checks.mjs).
 import { useEffect, useState } from "react";
@@ -52,21 +52,22 @@ export function ResumeChecks({ person, report, pdf }: { person: string; report: 
   const items = (all?.items ?? []).slice().sort((a, b) => ORDER[a.level] - ORDER[b.level]);
   const problems = all ? all.counts.fail : 0;
   const looks = all ? all.counts.warn : 0;
+  const atsBad = ats ? flagged(ats).length : 0;
 
   return (
     <div className="card rc">
       <h2>Check before sending</h2>
-      <p className="small">Checks this job's resume and cover letter on your computer, with no AI: facts, how an ATS reads it, keywords and wording.</p>
-      <label className="rc-opt"><input type="checkbox" checked={links} onChange={(e) => setLinks(e.target.checked)} /> Also test the links on my resume (uses the internet)</label>
+      <p className="small">Checks this job's resume and cover letter for facts your profile doesn't back up, text that can't be read, missing keywords and stock wording. It runs on your computer, with no AI, and sends nothing.</p>
+      <label className="rc-opt"><input type="checkbox" checked={links} onChange={(e) => setLinks(e.target.checked)} /> Also open each link on my resume to see if it works. This one uses the internet.</label>
       <button className="btn full" disabled={!report || !!busy} onClick={runAll}>
-        {busy === "all" ? <><Icon name="loader" size="sm" className="spin" />Checking…</> : <><Icon name="shield" size="sm" />Check before sending</>}
+        {busy === "all" ? <><Icon name="loader" size="sm" className="spin" />Checking…</> : <><Icon name="shield" size="sm" />Run all checks</>}
       </button>
 
       {all && (
         <div className="rc-result">
           <div className={`rc-sum ${problems ? "bad" : looks ? "warn" : "ok"}`}>
             <Icon name={problems ? "alert" : looks ? "eye" : "check-c"} size="sm" />
-            <b>{problems ? `${problems} problem${problems === 1 ? "" : "s"} to fix` : looks ? "No problems, a few things to look at" : "All clear"}</b>
+            <b>{problems ? `${problems} problem${problems === 1 ? "" : "s"} to fix` : looks ? "No problems, a few things to look at" : "No problems found"}</b>
             {problems > 0 && looks > 0 && <span className="small">and {looks} to look at</span>}
           </div>
           <ul className="rc-list">
@@ -77,18 +78,13 @@ export function ResumeChecks({ person, report, pdf }: { person: string; report: 
         </div>
       )}
 
+      <p className="rc-one small">Or run one at a time, also on your computer:</p>
       <div className="rc-rows">
-        <button className="rc-row" disabled={!report || !!busy} onClick={openKeywords}>
-          <Icon name="target" size="sm" /><span>Keywords</span>
-          <span className="rc-val">{busy === "keywords" ? "Checking…" : kw ? `${kw.presentCount} of ${kw.total}` : ""}</span><Icon name="right" size="sm" />
-        </button>
-        <button className="rc-row" disabled={!pdf || !!busy} onClick={openAts} title={pdf ? "" : "Make a tailored resume first"}>
-          <Icon name="scan" size="sm" /><span>ATS check</span>
-          <span className="rc-val">{busy === "ats" ? "Checking…" : ats ? `${ats.score} / 100` : ""}</span><Icon name="right" size="sm" />
-        </button>
-        <button className="rc-row" disabled={!!busy} onClick={() => setDlg("text")}>
-          <Icon name="copy" size="sm" /><span>Plain-text copy</span><span className="rc-val" /><Icon name="right" size="sm" />
-        </button>
+        <Row icon="target" name="Keywords" about="Looks in your resume for the words this job asks for."
+          value={kw ? `${kw.presentCount} of ${kw.total} found` : ""} action={busy === "keywords" ? "Checking…" : kw ? "See result" : "Run check"} disabled={!report || !!busy} onClick={openKeywords} />
+        <Row icon="scan" name="ATS-style check" about={pdf ? "Reads the file the way a resume system might: text, headings and contact details." : "Make a tailored resume first. This check reads its file."}
+          value={ats ? (atsBad ? `${atsBad} to look at` : "No problems found") : ""} warn={atsBad > 0} action={busy === "ats" ? "Checking…" : ats ? "See result" : "Run check"} disabled={!pdf || !!busy} onClick={openAts} />
+        <Row icon="copy" name="Plain-text copy" about="Your resume as text, to paste into application forms." action="Open" disabled={!!busy} onClick={() => setDlg("text")} />
       </div>
 
       <Dialog open={dlg === "keywords"} onClose={() => setDlg("")} wide label="Keyword coverage">
@@ -104,20 +100,45 @@ export function ResumeChecks({ person, report, pdf }: { person: string; report: 
         <div className="actions"><button className="btn primary" onClick={() => setDlg("")}>Done</button></div>
       </Dialog>
 
-      <Dialog open={dlg === "ats"} onClose={() => setDlg("")} label="ATS check">
-        {ats && <>
-          <div className="rc-score"><div className={`rc-grade ${ats.score >= 80 ? "ok" : ats.score >= 70 ? "warn" : "bad"}`}>{ats.grade}</div>
-            <div><h3>ATS score {ats.score} out of 100</h3><p className="small">{ats.from === "pdf" ? "From the text an ATS reads out of your PDF." : "From the page your PDF was printed from."} An ATS is the system many companies use to read and sort resumes.</p></div></div>
-          {ats.issues.length ? (
-            <ul className="rc-list">{ats.issues.map((it, i) => <li key={i} className={`rc-item ${it.level}`}><span className="rc-dot" /><div>{it.text}</div></li>)}</ul>
-          ) : <p>No issues found. An ATS should read this resume well.</p>}
-        </>}
+      <Dialog open={dlg === "ats"} onClose={() => setDlg("")} label="ATS-style check">
+        {ats && <AtsResult ats={ats} />}
         <div className="actions"><button className="btn primary" onClick={() => setDlg("")}>Done</button></div>
       </Dialog>
 
       <PlainText open={dlg === "text"} onClose={() => setDlg("")} person={person} report={report} pdf={pdf} />
     </div>
   );
+}
+
+/** One check: what it does, what it found, and a button that says what it will do. */
+function Row({ icon, name, about, value, warn, action, disabled, onClick }: { icon: string; name: string; about: string; value?: string; warn?: boolean; action: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <div className="rc-row">
+      <Icon name={icon} size="sm" />
+      <div className="rc-what"><b>{name}</b><span className="small">{about}</span>{value && <span className={`rc-val${warn ? " warn" : ""}`}>{value}</span>}</div>
+      <button className="btn" disabled={disabled} aria-label={`${action}: ${name}`} onClick={onClick}>{action}</button>
+    </div>
+  );
+}
+
+const flagged = (a: Ats) => a.issues.filter((i) => i.level === "fail" || i.level === "warn");
+
+/** Problems first. The number comes after, with what it is made of (career-ops/verify-ats.mjs adds up these points). */
+function AtsResult({ ats }: { ats: Ats }) {
+  const n = flagged(ats).length;
+  const issues = ats.issues.slice().sort((a, b) => ORDER[a.level] - ORDER[b.level]);
+  return <>
+    <h3>{n ? `${n} thing${n === 1 ? "" : "s"} to look at in this file` : "This check found no problems"}</h3>
+    <p className="small">An ATS is the system many companies use to read and sort resumes. This check runs on your computer and is not one of those systems. Other systems can read the file differently.</p>
+    {issues.length > 0 && <ul className="rc-list">{issues.map((it, i) => <li key={i} className={`rc-item ${it.level}`}><span className="rc-dot" /><div>{it.text}</div></li>)}</ul>}
+    <div className="rc-basis small">
+      <b>Points from this check: {ats.score} out of 100</b>
+      {ats.from === "pdf"
+        ? <p>Worked out from the text inside your PDF: enough readable text (15), usual section headings (20), email and phone (15). The other 50 are for layout, pictures, fonts and hidden text. Those can't be checked from the text alone, so every PDF gets them.</p>
+        : <p>Worked out from the page your PDF was printed from: enough readable text (15), usual section headings (20), email and phone (15), layout (20), pictures (10), fonts (10), text encoding (5) and no hidden text (5).</p>}
+      <p>Odd symbols, joined letters, contact icons and mixed date styles are listed as problems but don't lower the number. It says nothing about your chances for the job.</p>
+    </div>
+  </>;
 }
 
 /** The resume as plain text, to paste into application forms. */

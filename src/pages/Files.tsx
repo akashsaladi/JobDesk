@@ -1,4 +1,5 @@
 // My files: everything in this person's data folder, searchable, opened inside Job Desk.
+// Documents come first; saved web pages, settings and the app's own data are under "Technical files".
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useApp } from "../state";
@@ -25,6 +26,15 @@ const kindOf = (ext: string): Kind => BY_EXT.get(ext) ?? "other";
 const FILTERS: [Kind | "all", string][] = [["all", "All"], ["pdf", "PDFs"], ["doc", "Documents"], ["photo", "Photos"], ["data", "Data"], ["other", "Other"]];
 const ICONS: Record<Kind, string> = { pdf: "doc", doc: "pen", photo: "eye", data: "list", other: "code" };
 
+// Files Job Desk works with rather than files someone reads: its data, settings and saved
+// web answers. They are only put under their own choice; nothing is hidden or deleted.
+const TECH_DIRS = /^(data(?!\/offers\/)|config|batch|modes|plugins|output\/diagnostics)\//;
+const TECH_EXTS = new Set(["json", "jsonl", "ndjson", "yml", "yaml", "tsv", "log", "lock", "tmp", "map", "db", "sqlite", "gz"]);
+// A web page in output/ is what a PDF beside it was printed from.
+const isTech = (f: FileItem) => TECH_DIRS.test(f.rel) || /^output\/.*\.html?$/i.test(f.rel) || !f.ext || TECH_EXTS.has(f.ext) || /\.bak\b/i.test(f.name);
+// The folders of documents, in plain words.
+const FOLDERS: Record<string, string> = { "": "Main resume and notes", output: "Resumes and letters", "output/latex": "LaTeX code of resumes", reports: "Fit reports", jds: "Saved postings", "interview-prep": "Interview prep", "data/offers": "Offers" };
+
 // Rows drawn at once; more on request so a few thousand files stay quick.
 const PAGE = 400;
 
@@ -48,6 +58,7 @@ export default function Files() {
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<Kind | "all">("all");
+  const [tech, setTech] = useState(false);
   const [shown, setShown] = useState(PAGE);
   const query = useDeferredValue(q);
 
@@ -61,19 +72,23 @@ export default function Files() {
     } finally { setBusy(false); }
   }, [person]);
   useEffect(() => { setList(null); load(); }, [load]);
-  useEffect(() => setShown(PAGE), [query, kind]);
+  useEffect(() => setShown(PAGE), [query, kind, tech]);
 
   // Each file's kind and lowercase search text, worked out once per listing.
-  const rows = useMemo(() => (list?.files ?? []).map((f) => ({ ...f, kind: kindOf(f.ext), folder: folderOf(f.rel), hay: f.rel.toLowerCase() })), [list]);
+  const every = useMemo(() => (list?.files ?? []).map((f) => { const folder = folderOf(f.rel); return { ...f, kind: kindOf(f.ext), folder, tech: isTech(f), hay: `${f.rel} ${FOLDERS[folder] ?? ""}`.toLowerCase() }; }), [list]);
+  const rows = useMemo(() => every.filter((r) => r.tech === tech), [every, tech]);
+  // The engine reads data/cache last: once it got there, every document is in the list.
+  const cut = !!list?.cut && (tech || !every.some((r) => r.rel.startsWith("data/cache/")));
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: rows.length };
     for (const r of rows) c[r.kind] = (c[r.kind] ?? 0) + 1;
     return c;
   }, [rows]);
-  const matches = useMemo(() => {
-    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return rows.filter((r) => (kind === "all" || r.kind === kind) && words.every((w) => r.hay.includes(w)));
-  }, [rows, query, kind]);
+  const words = useMemo(() => query.trim().toLowerCase().split(/\s+/).filter(Boolean), [query]);
+  const matches = useMemo(() => rows.filter((r) => (kind === "all" || r.kind === kind) && words.every((w) => r.hay.includes(w))), [rows, words, kind]);
+  // What a search also finds under the other choice, so nothing seems to be gone.
+  const others = useMemo(() => (words.length ? every.filter((r) => r.tech !== tech && words.every((w) => r.hay.includes(w))).length : 0), [every, words, tech]);
+  const view = (t: boolean) => { setTech(t); setKind("all"); };
   // Grouped by folder; folders ordered by their newest file (the list is newest first already).
   const groups = useMemo(() => {
     const m = new Map<string, typeof matches>();
@@ -105,8 +120,12 @@ export default function Files() {
           <input className="input" placeholder="Search by name or folder" value={q} onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Escape") setQ(""); }} aria-label="Search files" />
         </label>
+        <div className="seg files-view" role="group" aria-label="Which files">
+          <button className={tech ? "" : "on"} aria-pressed={!tech} onClick={() => view(false)}>Documents</button>
+          <button className={tech ? "on" : ""} aria-pressed={tech} onClick={() => view(true)}>Technical files</button>
+        </div>
         <div className="files-chips" role="radiogroup" aria-label="File type">
-          {FILTERS.map(([k, label]) => (
+          {FILTERS.filter(([k]) => k === "all" || k === kind || !list || counts[k]).map(([k, label]) => (
             <button key={k} role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>
               {label}{list && <span className="n">{counts[k] ?? 0}</span>}
             </button>
@@ -114,29 +133,34 @@ export default function Files() {
         </div>
       </div>
 
+      {tech && <p className="hint files-count">Saved web pages, settings and data Job Desk works with. You don't need to open these.</p>}
       {error && !list ? (
         <Empty icon="alert" title="Could not read your files">
           <p className="small">{error}</p>
           <button className="btn" onClick={load}><Icon name="refresh" size="sm" />Try again</button>
         </Empty>
-      ) : !list ? <Skeleton rows={6} /> : rows.length === 0 ? (
-        <Empty icon="folder" title="No files yet">
-          <p className="small">Reports, resumes and cover letters show up here as Job Desk makes them.</p>
+      ) : !list ? <Skeleton rows={6} /> : rows.length === 0 && !others ? (
+        <Empty icon="folder" title={tech ? "No technical files" : "No documents yet"}>
+          <p className="small">{tech ? "Job Desk has not saved any here." : "Reports, resumes and cover letters show up here as Job Desk makes them."}</p>
         </Empty>
       ) : matches.length === 0 ? (
         <Empty icon="find" title="Nothing matches">
-          <p className="small">Try another word, or pick All.</p>
-          <button className="btn" onClick={() => { setQ(""); setKind("all"); }}>Clear search</button>
+          <p className="small">{others ? `${others} found under ${tech ? "Documents" : "Technical files"}.` : "Try another word, or pick All."}</p>
+          <div className="row" style={{ justifyContent: "center" }}>
+            {others > 0 && <button className="btn" onClick={() => view(!tech)}>Show {others === 1 ? "it" : "them"}</button>}
+            <button className="btn" onClick={() => { setQ(""); setKind("all"); }}>Clear search</button>
+          </div>
         </Empty>
       ) : (
         <>
           <p className="hint files-count">
-            {matches.length === rows.length ? `${rows.length} files` : `${matches.length} of ${rows.length} files`}
-            {list.cut && ` · only the first ${list.limit ?? rows.length} are listed`}
+            {matches.length === rows.length ? `${rows.length} ${rows.length === 1 ? "file" : "files"}` : `${matches.length} of ${rows.length} files`}
+            {cut && ` · there are more files than the ${list.limit ?? every.length} Job Desk can list`}
+            {others > 0 && <> · <button className="files-more" onClick={() => view(!tech)}>{others} more under {tech ? "Documents" : "Technical files"}</button></>}
           </p>
           {groups.map(([folder, items]) => (
             <section key={folder} className="files-group">
-              <h3 className="files-folder"><Icon name="folder" size="sm" />{folder || "Top folder"}</h3>
+              <h3 className="files-folder"><Icon name="folder" size="sm" />{FOLDERS[folder] ?? folder}</h3>
               <div className="card files-list">
                 {items.map((f) => (
                   <div key={f.path} className="frow">

@@ -20,25 +20,25 @@
 .rc-item.info { color: var(--muted); }
 .rc-area { font-weight: 650; margin-right: 6px; }
 
-.rc-rows { margin-top: 12px; border-top: 1px solid var(--hair); padding-top: 6px; display: flex; flex-direction: column; }
-.rc-row { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; padding: 8px 6px; border-radius: 8px; font: inherit; font-size: var(--t-body); color: var(--text); cursor: pointer; text-align: left; }
-.rc-row:hover:not(:disabled) { background: var(--subtle); }
-.rc-row:disabled { opacity: .5; cursor: default; }
-.rc-row > svg:first-child { color: var(--muted); }
-.rc-row > svg:last-child { color: var(--faint); }
-.rc-val { margin-left: auto; font-size: var(--t-small); color: var(--muted); font-variant-numeric: tabular-nums; }
+.rc > .rc-one { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--hair); }
+.rc-rows { display: flex; flex-direction: column; }
+.rc-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; }
+.rc-row + .rc-row { border-top: 1px solid var(--hair); }
+.rc-row > svg { color: var(--muted); margin-top: 3px; }
+.rc-row .btn { padding: 4px 10px; font-size: var(--t-small); }
+.rc-row .btn:disabled { opacity: .5; cursor: default; }
+.rc-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: var(--t-body); }
+.rc-what b { font-weight: 600; }
+.rc-val { font-size: var(--t-small); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.rc-val.warn { color: var(--warn); }
 
 .rc-kw-head { font-size: var(--t-small); font-weight: 650; color: var(--muted); margin: 14px 0 6px; }
 .rc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .rc-miss { background: var(--warn-soft); color: var(--warn); }
 .rc-have { background: var(--ok-soft); color: var(--ok); }
 
-.rc-score { display: flex; gap: 14px; align-items: center; margin-bottom: 10px; }
-.rc-score h3 { margin: 0 0 2px; }
-.rc-score p { margin: 0; }
-.rc-grade { flex: none; width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; font-size: 24px; font-weight: 700; }
-.rc-grade.ok { background: var(--ok-soft); color: var(--ok); }
-.rc-grade.warn { background: var(--warn-soft); color: var(--warn); }
-.rc-grade.bad { background: var(--bad-soft); color: var(--bad); }
+.rc-basis { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--hair); }
+.rc-basis b { color: var(--text); font-weight: 600; }
+.rc-basis p { margin: 4px 0 0; font-size: inherit; }
 
 .rc-text { width: 100%; font-family: var(--mono); font-size: 12px; line-height: 1.5; resize: vertical; white-space: pre-wrap; }

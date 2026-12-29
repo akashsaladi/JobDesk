@@ -51,5 +51,8 @@ export async function newPerson(a) {
     try { await (await import("./profile.mjs")).run({ op: "save-prefs", prefs: { jobTypes: a.jobTypes } }, () => {}); } catch (e) { console.log("kind of work not saved:", e?.message ?? e); }
   }
 
+  // The starter files name their author's jobs. Fit checks go by them, so the chosen ones go in.
+  await (await import("./targets.mjs")).matchTargets({ fresh: true });
+
   return { written: json(w.stdout)?.written ?? [] };
 }

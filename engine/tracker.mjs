@@ -189,6 +189,22 @@ async function add(a, signal) {
   }
 }
 
+/** An older list has no link column. The job's own report still has the link, so it is taken
+ *  from there: without it a job can't be opened, checked, or known as one already here. */
+export function fillLinks(applications) {
+  const dir = path.join(dataRoot(), "reports");
+  for (const a of applications ?? []) {
+    if (a.url || a.applyLink) continue;
+    const name = /\(([^()]*?)\)/.exec(a.report ?? "")?.[1]?.split(/[\\/]/).at(-1);
+    if (!name || !/\.md$/i.test(name)) continue;
+    try {
+      const head = fs.readFileSync(path.join(dir, name), "utf8").slice(0, 4000).split(/^(?:---\s*$|## )/m)[0];
+      const link = /^\*\*URL:\*\*\s*<?(https?:\/\/[^\s>)\]]+)/im.exec(head)?.[1];
+      if (link) a.url = link;
+    } catch { /* no report, no link */ }
+  }
+}
+
 /** Move an inbox job into My jobs without a fit check. It gets a report holding its
  *  saved posting, so a tailored resume, cover letter and the rest can be made for it. */
 async function move(a, signal) {

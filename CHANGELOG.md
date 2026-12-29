@@ -2,6 +2,48 @@
 
 Older versions are described on the [releases page](https://github.com/akashsaladi/JobDesk/releases).
 
+## 0.5.0
+
+Find jobs is simpler and says what each posting asks for, and scores and reports say what they do and don't know.
+
+### New
+
+- **Student jobs.** A switch on Find jobs sorts the inbox by what each title and posting says: final year, third-year internships, internships or freshers. Jobs that don't say, or that nobody has read, are listed as "Not clear yet". Job Desk doesn't decide if you can apply.
+- **What a job asks for.** Years of experience, degree, batch, college limits, pay, remote or on site and the closing date, each with the sentence it comes from. What the posting leaves out is listed too. **Read what jobs ask for** opens up to 25 postings on their job sites when you press it, without AI.
+- **Compare jobs side by side.** Choose two to four in My jobs, or from the shortlist in Find jobs. You see the fit, the advice, your gaps, who can apply, pay, place and closing date in one table, with the postings' own words if you want them. It works without AI, and says "Not stated" or "Posting not read" where nothing is known.
+- **News from Haveloc.** Job Desk notices when you have signed in and brings your eligible jobs in. It then looks every hour while it is open, and a notification tells you when a job is new or opens for applications. If you used Haveloc before, turn this on with one button on Find jobs.
+- **One row for a role listed twice.** The other cities open under it.
+- **Places to start** in Follow companies: 60 large employers in five groups. Nothing is followed until you choose it.
+
+### Better
+
+- Find jobs shows the scan, the search and the inbox first. The settings are folded away, and **Add a job** has the link, text, file and LinkedIn alert.
+- The quick label is now "title match". It compares the title, place and pay, and never read the posting.
+- Home no longer says to apply to a weak fit, and the score ring has the colour of the score.
+- The job report starts with its advice, kept apart from your own status. Wide tables turn into cards in a small window. The unchanged report is one press away.
+- Reports use words and colour instead of coloured marks. The original report keeps them.
+- Dates read as "20 Dec 2026", and pages no longer shift sideways when a scroll bar appears.
+- The employer list opens faster after the first time, and has Try again when it takes too long.
+
+### Fixed
+
+- The health check said everything was in place when it hadn't finished. It can also be closed while it runs.
+- A check that stops on purpose was shown as done, and left the shortlist.
+- Insights showed raw data with few applications, a bar for zero, and a 1% rate as 100%.
+- Jobs that could not be added to the inbox were thrown away with "Added 0 jobs".
+- Follow-ups no longer promises more replies. There was no source for it.
+- **Fit checks go by the jobs you chose.** The engine's starter file named six AI jobs of its author as "your target roles", and everyone was partly scored against them. Job Desk now puts your own in, for old and new profiles. Anything you wrote there yourself stays as it is. Sample facts about languages, field and notice period are gone from new profiles too.
+- **Follow-ups that are due show under Due now.** They were listed as "Sent", with "Nothing to follow up yet" above them.
+- **Haveloc jobs show up again.** Haveloc changed its loading screen, and Job Desk read that screen as "no jobs". It now waits for the list, and says so when it can't read it. Jobs come in at once, newest first, and their full postings follow.
+- **Applying in the Haveloc window works.** Links to a company's own form did nothing there, and "Are you sure?" questions were skipped. Such links now open in your browser. Looking for jobs happens in another, hidden window, so a form you are filling in stays put.
+- **Check fit works on Haveloc jobs that just came in.** The AI was sent to Haveloc's page, where it isn't signed in, and saw nothing. Job Desk now reads the posting first in its own signed-in window. If it can't, it says why and starts no check. It waits until Haveloc has drawn the job, and no longer takes the right posting for another job's.
+- A Haveloc deadline that moves is updated in the inbox.
+- A job moved to My jobs without a check can be checked from its own page. Before, Job Desk said it was checked already.
+- A posting for "2027 graduates" was listed under "Who it leaves out". The heading is now "Limits on who can apply".
+- Pay keeps its period: "₹25,000 per month", not "₹25,000".
+- Jobs in an older list without a link column get their link from the report.
+- The health check speaks plainly. Commands and file names are folded away.
+
 ## 0.4.0
 
 Interview prep is built around the job you pick, you choose the model your AI assistant uses, your resume comes first, and updates install without an installer window.

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Job Desk",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "identifier": "io.github.akashsaladi.jobdesk",
   "build": {
     "frontendDist": "../dist",
@@ -120,6 +120,10 @@
       "../engine/apply.mjs": "engine/apply.mjs",
       "../engine/haveloc.mjs": "engine/haveloc.mjs",
       "../engine/find.mjs": "engine/find.mjs",
+      "../engine/requirements.mjs": "engine/requirements.mjs",
+      "../engine/employer-picks.json": "engine/employer-picks.json",
+      "../engine/run-times.mjs": "engine/run-times.mjs",
+      "../engine/targets.mjs": "engine/targets.mjs",
       "../engine/jd-pdf-text.mjs": "engine/jd-pdf-text.mjs"
     },
     "icon": [

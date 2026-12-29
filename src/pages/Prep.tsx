@@ -109,7 +109,7 @@ function PickJob({ open, onClose, apps, onPick }: { open: boolean; onClose: () =
   return (
     <Dialog open={open} onClose={onClose} label="Pick a job" wide>
       <h2>Which interview?</h2>
-      <input className="input" placeholder="Search company or role" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 10 }} />
+      <input className="input" aria-label="Search company or role" placeholder="Search company or role" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 10 }} />
       <div className="list" style={{ maxHeight: 340, overflowY: "auto" }}>
         {list.length === 0 ? <div className="item act"><span /><span className="small">No jobs to pick. Check a job first.</span><span /></div> :
           list.map((a) => (

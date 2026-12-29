@@ -21,7 +21,7 @@ const yaml = () => createRequire(path.join(codeRoot(), "package.json"))("js-yaml
 export async function act(a, emit, signal) {
   switch (a.action) {
     case "find-search": return search();
-    case "find-list": return list();
+    case "find-list": return list(!!a.check);
     case "find-directory": return directory(a);
     case "find-map": return setMap(a.on);
     case "find-lookup": return lookup(a);
@@ -34,6 +34,10 @@ export async function act(a, emit, signal) {
       scanning = true;
       try { return await scan(a, emit, signal); } finally { scanning = false; }
     case "find-read-jd": return readJd(a);
+    // What postings say about who can apply (requirements.mjs).
+    case "find-requirements": return (await import("./requirements.mjs")).inboxRequirements();
+    case "find-report-requirements": return (await import("./requirements.mjs")).reportRequirements(a);
+    case "find-read-postings": return (await import("./requirements.mjs")).readPostings(a, emit, signal);
     default: throw new Error("unknown find action");
   }
 }
@@ -142,11 +146,29 @@ const BOARDS = {
 };
 const boardIndex = (arr, id) => arr.findIndex((b) => b && String(b.provider ?? "").toLowerCase() === BOARDS[id].provider);
 
-async function list() {
+// Can a scan read this entry? The same rule as scan.mjs. undefined: not known, so nothing is said.
+const canScan = new Map();
+function scannable(c) {
+  if (!registry || !c || typeof c !== "object") return undefined;
+  const key = JSON.stringify(c);
+  if (!canScan.has(key)) {
+    try {
+      const hit = registry.resolveProvider(c, providers);
+      canScan.set(key, !!hit && "provider" in hit);
+    } catch { return undefined; }
+  }
+  return canScan.get(key);
+}
+
+// Reading the scanners' code takes seconds the first time, so only `check` waits for it.
+// Once it has been read, every list says which entries can be scanned.
+async function list(check = false) {
   const { file, doc, missing } = await readPortals();
-  const companies = (Array.isArray(doc.tracked_companies) ? doc.tracked_companies : []).map(entryOf);
+  if (check) await loadScanners().catch(() => {});
+  const listed = (c, i) => ({ ...entryOf(c, i), scannable: scannable(c) });
+  const companies = (Array.isArray(doc.tracked_companies) ? doc.tracked_companies : []).map(listed);
   const boardsArr = Array.isArray(doc.job_boards) ? doc.job_boards : [];
-  const boards = boardsArr.map(entryOf);
+  const boards = boardsArr.map(listed);
   const india = Object.fromEntries(Object.keys(BOARDS).map((id) => {
     const i = boardIndex(boardsArr, id);
     return [id, { name: BOARDS[id].name, present: i >= 0, on: i >= 0 && boardsArr[i].enabled !== false }];
@@ -174,32 +196,106 @@ async function setMap(on) {
   return list();
 }
 
+// Never offered: the platforms career-ops' own pick rule leaves out (EXCLUDED_ATS in
+// employers-pick.mjs; Rippling's terms don't allow automated access). A copy, because that
+// file loads the whole scanner. scripts/test-directory.mjs checks that the two agree.
+export const LEFT_OUT = ["rippling", "icims", "ukg", "ultipro", "bamboohr"];
+
+// The finished list, kept beside the app's other caches. Reading hundreds of files takes many
+// seconds on a busy computer, and the engine leaves after a few idle minutes. The key changes
+// with the engine's version and with the folders; a kept list that can't be used is made again.
+const LIST_FORMAT = 1;
+const keptList = () => (process.env.NODE_COMPILE_CACHE ? path.join(path.dirname(process.env.NODE_COMPILE_CACHE), "employers.json") : null);
+function directoryKey(root, platforms) {
+  let engine = "";
+  try { engine = fs.readFileSync(path.join(codeRoot(), "ENGINE.json"), "utf8"); } catch { /* run from source */ }
+  return JSON.stringify([LIST_FORMAT, codeRoot(), engine, LEFT_OUT, platforms.map(({ name, files }) => [name, files.length, Math.round(fs.statSync(path.join(root, name)).mtimeMs)])]);
+}
+async function readKept(key) {
+  try { const j = JSON.parse(await fs.promises.readFile(keptList(), "utf8")); return j.key === key && Array.isArray(j.entries) && j.entries.length ? j.entries : null; } catch { return null; }
+}
+async function keepList(key, entries) {
+  const file = keptList();
+  if (!file) return;
+  // Another person's engine may be writing it too: each writes its own file and puts it in place.
+  const mine = `${file}.${process.pid}`;
+  try { await fs.promises.mkdir(path.dirname(file), { recursive: true }); await fs.promises.writeFile(mine, JSON.stringify({ key, entries })); await fs.promises.rename(mine, file); }
+  catch { await fs.promises.rm(mine, { force: true }).catch(() => {}); }
+}
+// Some employers have several boards, so employers are counted by name.
+const withCounts = (entries) => ({ entries, employers: new Set(entries.map((e) => e.name.toLowerCase())).size, picks: readPicks(entries) });
+
 let catalog;
 async function readDirectory() {
+  // Some platforms run on the employer's own address, so a scan has to be told which one it is.
+  const { OWN_DOMAIN_ATS, buildBoardUrl } = await load("lib/ats-board-url.mjs");
   const root = path.join(codeRoot(), "employers", "boards");
   // The upstream directory doesn't ship Eightfold boards yet.
   const entries = ["NetApp", "Bayer"].map(name => ({
     name, url: `https://${name.toLowerCase()}.eightfold.ai/careers`, ats: "eightfold", jobs: null,
   }));
+  const seen = new Set(entries.map((e) => e.url));
+  const files = [], platforms = [];
   for (const platform of await fs.promises.readdir(root, { withFileTypes: true })) {
-    if (!platform.isDirectory()) continue;
+    if (!platform.isDirectory() || LEFT_OUT.includes(platform.name)) continue;
     const folder = path.join(root, platform.name);
-    for (const file of await fs.promises.readdir(folder)) {
-      if (!file.endsWith(".ndjson")) continue;
-      const lines = await fs.promises.readFile(path.join(folder, file), "utf8");
+    const own = (await fs.promises.readdir(folder)).filter((f) => f.endsWith(".ndjson"));
+    platforms.push({ name: platform.name, files: own });
+    files.push(...own.map((f) => path.join(folder, f)));
+  }
+  const key = directoryKey(root, platforms), before = keptList() && await readKept(key);
+  if (before) return withCounts(before);
+  // Hundreds of small files: one after another takes long while the disk is busy.
+  let next = 0;
+  const some = async () => {
+    while (next < files.length) {
+      const lines = await fs.promises.readFile(files[next++], "utf8");
       for (const line of lines.split(/\r?\n/)) {
         if (!line.trim()) continue;
-        const { name, careers_url: url, ats } = JSON.parse(line);
-        if (name && url?.startsWith("https://")) entries.push({ name, url, ats, jobs: null });
+        let row;
+        try { row = JSON.parse(line); } catch { continue; } // one bad line must not cost the whole list
+        const { name, careers_url: url, ats } = row ?? {};
+        if (!name || typeof name !== "string" || typeof url !== "string" || !url.startsWith("https://")) continue;
+        if (row.retired || LEFT_OUT.includes(ats) || seen.has(url)) continue;
+        const own = OWN_DOMAIN_ATS.includes(ats);
+        if (own && buildBoardUrl(row) !== url) continue;
+        seen.add(url);
+        entries.push({ name, url, ats, jobs: null, ...(own ? { provider: ats } : {}) });
       }
     }
-  }
-  return entries.sort((a, b) => a.name.localeCompare(b.name));
+  };
+  await Promise.all(Array.from({ length: 16 }, some));
+  // One collator: comparing with localeCompare builds the rules again for each pair.
+  const { compare } = new Intl.Collator();
+  entries.sort((a, b) => compare(a.name, b.name) || compare(a.url, b.url));
+  await keepList(key, entries);
+  return withCounts(entries);
 }
 
-async function directory({ query, companies = [], offset = 0 }) {
-  catalog ??= readDirectory().catch((error) => { catalog = null; throw error; });
-  const entries = await catalog;
+// "Good places to start" (employer-picks.json). One the directory no longer has is left out.
+function readPicks(entries) {
+  try {
+    const { picks } = JSON.parse(fs.readFileSync(path.join(here, "employer-picks.json"), "utf8"));
+    const byUrl = new Map(entries.map((e) => [e.url, e]));
+    const groups = new Map();
+    for (const p of picks) {
+      const hit = byUrl.get(p.url);
+      if (hit) groups.set(p.group, [...(groups.get(p.group) ?? []), hit]);
+    }
+    return [...groups].map(([group, hits]) => ({ group, hits }));
+  } catch { return []; }
+}
+
+const readCatalog = () => catalog ??= readDirectory().catch((error) => { catalog = null; throw error; });
+
+async function directory(a) {
+  const { employers, picks } = await readCatalog();
+  const start = !String(a.query || "").trim() && !a.offset;
+  return { ...(await matching(a)), employers, picks: start ? picks : [] };
+}
+
+async function matching({ query, companies = [], offset = 0 }) {
+  const { entries } = await readCatalog();
   const term = String(query || "").trim().toLowerCase();
   const preferred = new Set(companies.map((name) => name.toLowerCase()));
   const rank = (entry) => {
@@ -351,11 +447,15 @@ const BOARD_URL = {
 };
 const ATS_NAME = { greenhouse: "Greenhouse", ashby: "Ashby", lever: "Lever" };
 
-let providers = null;
-async function scannerFor(name, url) {
+let providers = null, registry = null;
+async function loadScanners() {
   const reg = await load("providers/_registry.mjs");
   providers ??= await reg.loadProviders(path.join(codeRoot(), "providers"));
-  const hit = reg.resolveProvider({ name, careers_url: url }, providers, { skipIds: ["local-parser"] });
+  registry = reg;
+}
+async function scannerFor(name, url, provider) {
+  await loadScanners();
+  const hit = registry.resolveProvider({ name, careers_url: url, ...(provider ? { provider } : {}) }, providers, { skipIds: ["local-parser"] });
   return hit && "provider" in hit ? hit.provider.id : null;
 }
 
@@ -426,8 +526,14 @@ async function addCompany(a) {
     if (arr[same].enabled === false) return { ...(await setEnabled("tracked_companies", same, arr[same].name, true)), already: true };
     return { ...(await list()), already: true };
   }
-  if (!(await scannerFor(name, url))) throw new Error("Job Desk can't read jobs from that page by itself. Try the company's name instead, or a link to its jobs on Greenhouse, Lever, Ashby, Workday or a similar site.");
-  return append("tracked_companies", { name, careers_url: url, enabled: true }, [], {});
+  let provider = "";
+  if (!(await scannerFor(name, url))) {
+    // Only a row of the directory may name its scanner, never a link someone typed.
+    const row = a.provider ? (await readCatalog()).entries.find((e) => e.url === url && e.provider === a.provider) : null;
+    if (!row || !(await scannerFor(name, url, row.provider))) throw new Error("Job Desk can't read jobs from that page by itself. Try the company's name instead, or a link to its jobs on Greenhouse, Lever, Ashby, Workday or a similar site.");
+    provider = row.provider;
+  }
+  return append("tracked_companies", { name, careers_url: url, ...(provider ? { provider } : {}), enabled: true }, [], {});
 }
 
 /* ── Scanning the list ─────────────────────────────────────────────────── */

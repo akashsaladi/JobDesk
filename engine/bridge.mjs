@@ -21,6 +21,7 @@ import fs from "node:fs";
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
 import { NextRequest } from "./next-server-shim.mjs";
+import { timeRun } from "./run-times.mjs";
 
 const codeRoot = path.resolve(process.env.CAREER_OPS_CODE_ROOT || process.argv[2] || "");
 const dataRoot = process.env.CAREER_OPS_ROOT ? path.resolve(process.env.CAREER_OPS_ROOT) : codeRoot;
@@ -153,8 +154,12 @@ async function handle(msg) {
   const { id, route, method = "GET", query = {}, body = null, params = {} } = msg;
   const ac = new AbortController();
   running.set(id, { abort: ac });
+  // How long a run's parts take, kept on this computer (run-times.mjs).
+  const times = route === "run" && method === "POST" ? timeRun(dataRoot, bodyOf(body)) : null;
   try {
     let inside = (go) => go(), afterCheck = null;
+    // A run reads which jobs the person wants. It never stops because of this.
+    if (route === "run" && method === "POST") await import("./targets.mjs").then((T) => T.matchTargets(), () => {});
     if (route === "run" && method === "POST" && (bodyOf(body).kind ?? "evaluate") === "evaluate") afterCheck = await beforeCheck();
     if (route === "run" && method === "POST" && bodyOf(body).kind === "pdf") {
       const R = await import("./resumes.mjs");
@@ -168,6 +173,7 @@ async function handle(msg) {
     const init = { method, signal: ac.signal, headers: { "content-type": "application/json" } };
     if (body != null && method !== "GET") init.body = typeof body === "string" ? body : JSON.stringify(body);
     const res = await inside(() => fn(new NextRequest(url, init), { params: Promise.resolve(params) }));
+    times?.mark("handler");
     const type = res.headers.get("content-type") || "";
     const status = res.status;
     if (!res.body) return out({ id, status, json: null });
@@ -175,6 +181,7 @@ async function handle(msg) {
       const text = await res.text();
       let json = null; try { json = JSON.parse(text); } catch { json = { raw: text }; }
       if (route === "status" && method === "POST" && res.ok) await noteStatus(body, json);
+      if (route === "pipeline" && method === "GET" && res.ok) await import("./tracker.mjs").then((T) => T.fillLinks(json?.applications), () => {});
       return out({ id, status, json });
     }
     // A file that was asked for (GET) comes back whole. Only runs (POST) are streamed.
@@ -193,13 +200,14 @@ async function handle(msg) {
           const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
           if (!line) continue;
           let ev; try { ev = JSON.parse(line); } catch { ev = { type: "text", text: line + "\n" }; }
+          times?.event(ev);
           // Before the app hears it is done and reads the list again.
-          if (ev.type === "done" && afterCheck) { await afterCheck(); afterCheck = null; }
+          if (ev.type === "done" && afterCheck) { await afterCheck(); afterCheck = null; times?.mark("afterCheck"); }
           if (ev.type !== "keepalive") out({ id, status, event: ev });
         }
       }
-      if (buf.trim()) { let ev; try { ev = JSON.parse(buf); } catch { ev = { type: "text", text: buf }; } out({ id, status, event: ev }); }
-      await afterCheck?.();
+      if (buf.trim()) { let ev; try { ev = JSON.parse(buf); } catch { ev = { type: "text", text: buf }; } times?.event(ev); out({ id, status, event: ev }); }
+      if (afterCheck) { await afterCheck(); times?.mark("afterCheck"); }
       return out({ id, status, end: true });
     }
     if (type.startsWith("text/") || type.includes("xml") || type.includes("html")) {
@@ -212,6 +220,7 @@ async function handle(msg) {
     out({ id, error: e instanceof Error ? e.message : String(e) });
   } finally {
     running.delete(id);
+    times?.end(ac.signal.aborted); // not waited for: the answer has gone out
     if (running.size === 0) process.stdout.write(""); // nothing pending
   }
 }

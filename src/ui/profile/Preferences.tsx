@@ -183,7 +183,7 @@ export function Preferences({ person }: { person: string }) {
         </div>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={skipLow} disabled={!f.minimum.trim() && !skipLow} onChange={(e) => setSkipLow(e.target.checked)} />
           Skip jobs that clearly pay less than the lowest I'd accept (jobs that don't say what they pay are kept)</label>
-        <Field label="Notice period" error={form.error("notice")} hint="Days before you can join. 0 if you can join right away, as most students can." style={{ maxWidth: 360 }}>
+        <Field label="Notice period" error={form.error("notice")} hint="Say when you could start, for example after your exams or notice period. 0 means right away." style={{ maxWidth: 360 }}>
           <div className="row" style={{ gap: 8 }}><input className="input" style={{ width: 90 }} inputMode="numeric" value={f.notice} onChange={set("notice")} {...form.bind("notice")} /><span className="small">days</span></div></Field>
 
         {err && <div className="small" role="alert" style={{ color: "var(--bad)" }}>{err}</div>}

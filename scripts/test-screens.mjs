@@ -185,7 +185,7 @@ function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSe
     if (a?.action === "ai-check") return ok({ ok: true, said: "READY" });
     if (a?.action === "compile") return ok({ ok: true, name: a.name, pdf: `${out}/${a.name}.pdf`, ms: 900, log: "", errors: [], warnings: [], pages: 1, synctex: true });
     if (noAi && m.route === "clis") return ok({ clis: [{ id: "claude", name: "Claude Code", installed: false }] });
-    if (badPage && m.route === "followups") return ok({ available: true });
+    if (badPage && m.route === "followups") return ok({ available: true, entries: 5 });
     if (m.route === "clis") return ok({ clis: [{ id: "claude", name: "Claude Code", installed: true }, { id: "codex", name: "Codex", installed: true }, { id: "kimi", name: "Kimi", installed: true }] });
     if (m.route === "explore") return setTimeout(() => { say({ id: m.id, status: 200, event: { kind: "done", offers: [] } }); say({ id: m.id, status: 200, end: true }); }, 20);
     if (a?.action === "find-search") return ok({ filters: words, seededFrom: [] });
@@ -212,6 +212,8 @@ function pretend({ newest, before, due, dark, latex = true, resumes: own, alsoSe
     invoke: async (cmd, args) => {
       if (cmd === "plugin:event|listen") { if (args.event === "engine") heard = args.handler; if (args.event === "update") t.progress = (done, total) => callbacks.get(args.handler)?.({ event: "update", id: 0, payload: { done, total } }); return 1; }
       if (cmd === "engine_send") { const m = JSON.parse(args.line); t.calls.push(m); answer(m); return 1; }
+      const own = t.native?.(cmd, args); // a case's own answer
+      if (own !== undefined) return own;
       if (cmd === "list_people") return fresh && !t.made ? [] : people;
       if (cmd === "default_home") return "/home/asha/JobDesk";
       if (cmd === "plugin:dialog|open") return t.pick ?? null;
@@ -274,8 +276,8 @@ const tabs = new Set();
 let last = "";
 /** Asks the browser and not the tab: a tab that is closing doesn't always get to answer. */
 const closeTab = async (id) => { tabs.delete(id); await fetch(`http://${new URL(devtools).host}/json/close/${id}`, { signal: AbortSignal.timeout(5000) }).catch(() => {}); };
-/** The app in a new tab, opened at `start`. `o` is for pretend(); `phone` shows the phone's app. */
-async function open(due, { start = "Find jobs", phone, ...o } = {}) {
+/** The app in a new tab, opened at `start`. `o` is for pretend(); `phone` shows the phone's app; `size` is [width, height]. */
+async function open(due, { start = "Find jobs", phone, size, ...o } = {}) {
   const { host } = new URL(devtools);
   const tab = await (await fetch(`http://${host}/json/new?about:blank`, { method: "PUT", signal: AbortSignal.timeout(20_000) })).json();
   tabs.add(tab.id);
@@ -307,7 +309,8 @@ async function open(due, { start = "Find jobs", phone, ...o } = {}) {
   if (phone) {
     await cdp("Emulation.setUserAgentOverride", { userAgent: PHONE });
     await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-  } else if (shots) await cdp("Emulation.setDeviceMetricsOverride", { width: 1300, height: 900, deviceScaleFactor: 1, mobile: false });
+  } else if (size) await cdp("Emulation.setDeviceMetricsOverride", { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: false });
+  else if (shots) await cdp("Emulation.setDeviceMetricsOverride", { width: 1300, height: 900, deviceScaleFactor: 1, mobile: false });
   await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(${pretend})(${JSON.stringify({ due, ...o })})` });
   for (const x of extra) if (x.pretend) await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `if (window.t) (${x.pretend})(window.t, ${JSON.stringify(o)})` });
   await cdp("Page.navigate", { url });
@@ -1209,7 +1212,7 @@ const cases = {
     await p.says("New job for you: AI Intern");
     assert.deepEqual(await p.js(() => window.t.notices), [{ title: "New job for you: AI Intern", body: "Firm 3" }]);
     await p.click("See them");
-    await p.says("New openings that match you");
+    await p.says("New openings in your field");
     // Someone else is on the screen when the next scan ends: it is still said, and opens the right jobs.
     await p.js(() => window.t.due());
     await p.until("another scan", () => window.t.scans.length === 1);

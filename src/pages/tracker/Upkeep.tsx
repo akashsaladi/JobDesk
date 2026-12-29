@@ -50,7 +50,7 @@ export function Deadlines({ closing, onOpen, max = 8, more }: { closing: { closi
     <div className="card tk-deadlines fade-in">
       <div className="row between"><div><div className="eyebrow">Deadlines</div><h2 style={{ margin: 0 }}>Closing soon</h2></div>
         {more && rows.length > max && <button className="link-btn" onClick={more}>See all {rows.length}</button>}</div>
-      <div className="small" style={{ margin: "2px 0 8px" }}>Jobs you are ready to apply to, with a closing date in their notes or posting.</div>
+      <div className="small" style={{ margin: "2px 0 8px" }}>Jobs you haven't applied to yet, with a closing date in their notes or posting.</div>
       <div className="list">
         {rows.slice(0, max).map((d) => {
           const past = d.daysOverdue != null;
@@ -185,7 +185,7 @@ export function SweepDialog({ open, onClose }: { open: boolean; onClose: () => v
     <Dialog open={open} onClose={close} label="Check for closed postings" wide>
       <h2>Check for closed postings</h2>
       {s.state === "idle" && <>
-        <p className="small">Job Desk opens the posting of each job you are ready to apply to or have applied to, and tells you which ones have closed. It is free and uses no AI. It takes a few seconds per job, longer for some sites.</p>
+        <p className="small">Job Desk opens the posting of each job you haven't applied to yet or have applied to, and tells you which ones have closed. It is free and uses no AI. It takes a few seconds per job, longer for some sites.</p>
         <div className="actions"><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!count} onClick={start}>{count ? `Check ${count} ${count === 1 ? "posting" : "postings"}` : "No postings to check"}</button></div>
       </>}
       {s.state === "running" && <>

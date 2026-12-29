@@ -67,7 +67,7 @@ function ComputerSettings() {
       <div className="card" style={{ marginBottom: 16 }}>
         <h2>The AI that does the work</h2>
         <div className="setting"><div><b>AI assistant</b><span className="small">It reads postings and writes reports and resumes. It runs on your own account.</span></div>
-          <select className="input" style={{ width: 220 }} value={cli} onChange={(e) => { setCli(e.target.value); store.set("cli", e.target.value); }}>
+          <select className="input" aria-label="AI assistant" style={{ width: 220 }} value={cli} onChange={(e) => { setCli(e.target.value); store.set("cli", e.target.value); }}>
             {(clis ?? [{ id: "claude", name: "Claude Code", installed: true }]).filter((c) => c.installed).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             {clis && !found.some((c) => c.id === cli) && <option value={cli}>{found.length ? "Choose one" : "None installed yet"}</option>}
           </select></div>

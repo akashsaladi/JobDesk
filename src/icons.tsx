@@ -12,7 +12,7 @@ const PATHS: Record<string, string> = {
   "user": `<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>`,
   "chart": `<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>`,
   "grid": `<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>`,
-  "gear": `<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>`,
+  "gear": `<circle cx="12" cy="12" r="3"/><path d="M10.3 5L10.4 2.1L13.6 2.1L13.7 5A7.2 7.2 0 0 1 17.2 7L19.8 5.7L21.3 8.4L18.9 10A7.2 7.2 0 0 1 18.9 14L21.3 15.6L19.8 18.3L17.2 17A7.2 7.2 0 0 1 13.7 19L13.6 21.9L10.4 21.9L10.3 19A7.2 7.2 0 0 1 6.8 17L4.2 18.3L2.7 15.6L5.1 14A7.2 7.2 0 0 1 5.1 10L2.7 8.4L4.2 5.7L6.8 7A7.2 7.2 0 0 1 10.3 5z"/>`,
   "help": `<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>`,
   "check": `<path d="M20 6 9 17l-5-5"/>`,
   "check-c": `<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>`,

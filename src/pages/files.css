@@ -12,7 +12,9 @@
 .files-chips button.on { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(28,27,24,.06); }
 .files-chips .n { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 500; opacity: .8; }
 
+.files-view { flex: none; white-space: nowrap; }
 .files-count { margin: 0 0 10px; }
+.files-more { border: 0; background: none; padding: 0; font: inherit; color: var(--brand); text-decoration: underline; cursor: pointer; }
 .files-group { margin-bottom: 18px; }
 .files-folder { display: flex; align-items: center; gap: 7px; margin: 0 0 7px 2px; font-size: var(--t-small); font-weight: 600; color: var(--muted); letter-spacing: .01em; }
 .files-list { padding: 4px; }

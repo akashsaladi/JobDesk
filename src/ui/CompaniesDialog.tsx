@@ -5,9 +5,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../icons";
 import { Dialog } from "./bits";
 import { notify, fail } from "./notify";
-import { addCompany, followList, lookupCompany, setBoard, setFollowed, unfollow, type BoardId, type FollowList, type Followed, type LookupHit } from "../find";
+import { addCompany, followList, lookupCompany, setBoard, setFollowed, unfollow, type BoardId, type Directory, type FollowList, type Followed, type LookupHit } from "../find";
 import "./find.css";
 import { directory } from "../find";
+import { countSources } from "../student";
 import { useApp } from "../state";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -34,8 +35,10 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
   const [browse, setBrowse] = useState(false);
   const [term, setTerm] = useState("");
   const [offset, setOffset] = useState(0);
-  const [results, setResults] = useState<{ total: number; hits: LookupHit[] } | null>(null);
-  const [directoryError, setDirectoryError] = useState(false);
+  const [results, setResults] = useState<Directory | null>(null);
+  // slow: still waiting after a few seconds. late: given up waiting, though an answer still counts.
+  const [wait, setWait] = useState<"" | "slow" | "late" | "failed">("");
+  const [again, setAgain] = useState(0);
   // Taken once each time the directory opens: new jobs arriving must not reorder the pages
   // under someone reading them.
   const suggested = useMemo(() => [...new Set(data.inbox.filter(j => !j.done).map(j => j.company).filter(Boolean))].slice(0, 300), [open, browse, person]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -44,27 +47,46 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
     if (!open || !browse) return;
     let active = true;
     setResults(null);
-    setDirectoryError(false);
+    setWait("");
     const timer = setTimeout(() => {
       directory(person, term, suggested, offset).then(r => {
-        if (active) setResults(r);
-      }).catch(() => { if (active) setDirectoryError(true); });
+        if (!Array.isArray(r?.hits)) throw new Error("no list");
+        if (active) { setResults(r); setWait(""); }
+      }).catch(() => { if (active) setWait("failed"); });
     }, 200);
-    return () => { active = false; clearTimeout(timer); };
-  }, [open, browse, term, suggested, offset, person]);
+    const limit = Number((window as { __jdDirectoryLimit?: number }).__jdDirectoryLimit) || 25_000;
+    const slow = setTimeout(() => { if (active) setWait((w) => w || "slow"); }, Math.min(5000, limit / 2));
+    const late = setTimeout(() => { if (active) setWait((w) => (w === "failed" ? w : "late")); }, limit);
+    return () => { active = false; [timer, slow, late].forEach(clearTimeout); };
+  }, [open, browse, term, suggested, offset, person, again]);
 
   useEffect(() => {
     if (!open) return;
-    followList(person).then(setList).catch((e) => fail("Could not read your company list", e));
+    let active = true;
+    followList(person).then((l) => {
+      if (!active) return;
+      setList(l);
+      if (l.missing || [...l.companies, ...l.boards].every((r) => r.scannable !== undefined)) return;
+      // Which ones a scan can read takes longer to find out, so it is added when it comes.
+      // Only the marks are taken: the list itself may have changed in the meantime.
+      return followList(person, true).then((late) => {
+        const known = new Map([...late.companies, ...late.boards].map((r) => [`${r.name}|${r.url}|${r.provider}`, r.scannable]));
+        const mark = (r: Followed) => ({ ...r, scannable: r.scannable ?? known.get(`${r.name}|${r.url}|${r.provider}`) });
+        if (active) setList((now) => now && { ...now, companies: now.companies.map(mark), boards: now.boards.map(mark) });
+      }).catch(() => { /* no marks */ });
+    }).catch((e) => { if (active) fail("Could not read your company list", e); });
+    return () => { active = false; };
   }, [open, person]);
 
   const rows = useMemo<Row[]>(() => !list ? [] : [
     ...list.companies.map((c) => ({ ...c, list: "tracked_companies" as const })),
     ...list.boards.filter((b) => !INDIA_PROVIDERS.has(b.provider.toLowerCase())).map((b) => ({ ...b, list: "job_boards" as const })),
   ], [list]);
+  // The same link, the way the engine compares them.
+  const plainUrl = (u: string) => u.trim().toLowerCase().replace(/\/+$/, "");
+  const savedAs = (url: string) => url ? rows.find((r) => plainUrl(r.url) === plainUrl(url)) : undefined;
   const s = q.trim().toLowerCase();
   const shown = rows.filter((r) => (show === "all" || (show === "on") === r.on) && (!s || `${r.name} ${r.url}`.toLowerCase().includes(s)));
-  const onCount = rows.filter((r) => r.on).length;
 
   // Each change answers with the fresh list, so the screen always shows the file as it is.
   const change = async (key: string, f: () => Promise<FollowList>, done?: string) => {
@@ -93,15 +115,25 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
     `${row.on ? "Unfollowed" : "Following"} ${row.name}`);
 
   const follow = (h: LookupHit) => change("add", async () => {
-    const r = await addCompany(person, h.name, h.url);
+    const r = await addCompany(person, h.name, h.url, h.provider);
     if (r.already) notify({ type: "info", title: `${h.name} is already in your list`, desc: "It is switched on.", dur: 5000 });
     else notify({ type: "ok", title: `Now following ${h.name}`, desc: "Its jobs come in with your next scan.", dur: 5000 });
     setAdd(""); setFound(null); setQ(""); setShow("all");
     return r;
   });
 
+  // One employer of the directory, with whether it is followed.
+  const directoryRow = (h: LookupHit) => {
+    const saved = savedAs(h.url);
+    return <div key={h.url} className="item co-row">
+      <Icon name="building" />
+      <div><button className="link-btn" onClick={() => setDetail(h)}>{h.name}</button><div className="small">{h.ats}{saved ? saved.on ? " · You follow this" : " · In your list, switched off" : ""}</div></div>
+      <button className="btn" aria-label={`${saved?.on ? "Unfollow" : "Follow"} ${h.name}`} disabled={!!busy || !list} onClick={() => saved ? toggleCompany(saved) : follow(h)}>{saved?.on ? "Unfollow" : "Follow"}</button>
+    </div>;
+  };
+
   if (detail) {
-    const saved = rows.find(r => r.url === detail.url);
+    const saved = detail.url ? savedAs(detail.url) : rows.find((r) => !r.url && r.name === detail.name);
     const matches = (name: string) => name.trim().toLowerCase() === detail.name.trim().toLowerCase();
     const inbox = data.inbox.filter(j => !j.done && matches(j.company));
     const tracked = data.applications.filter(j => matches(j.company));
@@ -132,24 +164,29 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
         <button className={browse ? "on" : ""} onClick={() => setBrowse(true)}>Discover companies</button>
       </div>
       {browse ? <>
-        <p className="small">Companies from your inbox appear first, followed by popular employers. Search by name or platform.</p>
-        <input className="input" placeholder="Search the employer directory" value={term}
+        <p className="small">Search by name or platform. Companies from your inbox come first in the list, then well-known employers.</p>
+        <input className="input" placeholder="Search the employer directory" aria-label="Search the employer directory" value={term}
           onChange={e => { setTerm(e.target.value); setOffset(0); }} />
-        {directoryError ? <p role="alert">Could not read the employer directory.</p> : !results ? <p>Loading directory…</p> : <>
+        {!results ? wait === "failed" || wait === "late" ? <div className="co-wait" role="alert">
+            <p>{wait === "late" ? "The employer directory is taking too long. Your computer may be busy." : "Could not read the employer directory."} It is kept on this computer, so this isn't your internet connection.</p>
+            <div className="row" style={{ gap: 8 }}><button className="btn primary" onClick={() => setAgain((n) => n + 1)}>Try again</button><button className="btn ghost" onClick={() => { setBrowse(false); setAdd(term); }}>Look up one company instead</button></div>
+          </div> : <p role="status">{wait === "slow" ? "Still reading the directory. The first time takes longest." : "Loading directory…"}</p> : <>
+          <p className="small">{(results.employers ?? results.total).toLocaleString("en-IN")} employers can be followed. Job Desk only scans the ones you follow.</p>
+          {!term.trim() && !offset && !!results.picks?.length && <>
+            <h3 className="co-head">Good places to start</h3>
+            <p className="small">Large employers, picked by hand. Nothing here is followed until you choose it. Look at a company's careers page to see where its jobs are and who can apply.</p>
+            {results.picks.map((g, i) => <details key={g.group} className="find-more" open={i === 0}>
+              <summary>{g.group}<span className="small">{g.hits.length}</span></summary>
+              <div className="list">{g.hits.map(directoryRow)}</div>
+            </details>)}
+          </>}
           <div className="row between co-head">
-            <span>{results.total.toLocaleString()} boards</span>
+            <span>{term.trim() ? `${results.total.toLocaleString("en-IN")} job ${results.total === 1 ? "page matches" : "pages match"}` : `All ${results.total.toLocaleString("en-IN")} job pages`}</span>
             <button className="btn" disabled={!offset} onClick={() => setOffset(offset - 30)}>Previous</button>
             <button className="btn" disabled={offset + 30 >= results.total} onClick={() => setOffset(offset + 30)}>Next</button>
           </div>
           <div key={offset} className="list co-list">
-            {results.hits.map(h => {
-              const saved = rows.find(r => r.url === h.url);
-              return <div key={h.url} className="item co-row">
-                <Icon name="building" />
-                <div><button className="link-btn" onClick={() => setDetail(h)}>{h.name}</button><div className="small">{h.ats}</div></div>
-                <button className="btn" disabled={!!busy || !list} onClick={() => saved ? toggleCompany(saved) : follow(h)}>{saved?.on ? "Unfollow" : "Follow"}</button>
-              </div>;
-            })}
+            {results.hits.map(directoryRow)}
           </div>
         </>}
         <button className="btn ghost" onClick={() => { setBrowse(false); setAdd(term); }}>Look up a live board, including Eightfold</button>
@@ -167,7 +204,7 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
       {found && found.hits.length > 0 && (
         <div className="list" style={{ marginTop: 8 }}>
           {found.hits.slice(0, 5).map((h) => {
-            const saved = rows.find((row) => row.url === h.url);
+            const saved = savedAs(h.url);
             return (
             <div key={h.url} className="item act co-row">
               <Icon name="building" />
@@ -197,7 +234,7 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
       </div>
 
       <div className="row between co-head">
-        <h3 style={{ margin: 0, whiteSpace: "nowrap" }}>Your companies <span className="small">{onCount} on</span></h3>
+        <h3 style={{ margin: 0 }}>Your companies and job sites <span className="small">{list ? `${countSources(list.companies, list.boards).text} on` : ""}</span></h3>
         <div className="row" style={{ gap: 8 }}>
           <div className="seg">
             <button className={show === "on" ? "on" : ""} onClick={() => setShow("on")}>On</button>
@@ -216,7 +253,7 @@ export function CompaniesDialog({ open, onClose, person, onChanged }: { open: bo
               return (
                 <div key={key} className="item act co-row">
                   <Icon name={r.list === "job_boards" ? "list" : "building"} />
-                  <div style={{ minWidth: 0 }}><button className="link-btn" onClick={() => setDetail({ name: r.name, url: r.url, ats: r.provider || hostOf(r.url), jobs: null })}>{r.name}</button><div className="s">{r.url ? hostOf(r.url) : r.provider}</div></div>
+                  <div style={{ minWidth: 0 }}><button className="link-btn" onClick={() => setDetail({ name: r.name, url: r.url, ats: r.provider || hostOf(r.url), jobs: null })}>{r.name}</button><div className="s">{r.url ? hostOf(r.url) : r.provider}</div>{r.scannable === false && <div className="small">Can't be scanned: open its careers page yourself</div>}</div>
                   <div className="row" style={{ gap: 6 }}>
                     <button className="btn ghost" aria-pressed={r.on} aria-label={`${r.on ? "Unfollow" : "Follow"} ${r.name}`} title={r.on ? "Switched on: scanned" : "Switched off: not scanned"} disabled={!!busy}
                       onClick={() => toggleCompany(r)}>{r.on ? "Unfollow" : "Follow"}</button>

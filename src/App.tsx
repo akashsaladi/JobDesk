@@ -29,6 +29,7 @@ import Setup from "./pages/Setup";
 
 // Screens used less often load only when opened, to keep start-up quick.
 const Find = lazy(() => import("./pages/Find"));
+const Compare = lazy(() => import("./pages/Compare"));
 const Followups = lazy(() => import("./pages/Followups"));
 const Prep = lazy(() => import("./pages/Prep"));
 const Shelf = lazy(() => import("./pages/Shelf"));
@@ -41,7 +42,7 @@ const Apply = lazy(() => import("./pages/Apply"));
 const Help = lazy(() => import("./pages/Help"));
 
 const TITLES: Record<string, string> = {
-  home: "Home", find: "Find jobs", jobs: "My jobs", job: "Job", apply: "Apply", followups: "Follow-ups", prep: "Interview prep",
+  home: "Home", find: "Find jobs", jobs: "My jobs", job: "Job", compare: "Compare jobs", apply: "Apply", followups: "Follow-ups", prep: "Interview prep",
   shelf: "Resume shelf", editor: "LaTeX editor", insights: "Insights", me: "My profile", tools: "More tools", files: "My files", settings: "Settings", setup: "Welcome", help: "Help",
 };
 
@@ -148,7 +149,7 @@ function Tabs() {
   const fits = useFits(person);
   const inbox = data.inbox.filter((j) => !j.done && suits(j, fits) === "yes").length;
   const tabs: [Page["name"], string, string, Page["name"][]][] = [
-    ["home", "home", "Home", []], ["find", "find", "Find", []], ["jobs", "list", "Jobs", ["job", "apply"]],
+    ["home", "home", "Home", []], ["find", "find", "Find", []], ["jobs", "list", "Jobs", ["job", "apply", "compare"]],
     ["shelf", "shelf", "Resumes", ["editor"]], ["tools", "grid", "More", ["followups", "prep", "insights", "me", "files", "settings"]],
   ];
   return (
@@ -166,6 +167,7 @@ function Screen({ page }: { page: Page }) {
     case "home": return <Home />;
     case "find": return <Find />;
     case "jobs": return <Jobs />;
+    case "compare": return <Compare />;
     case "job": return <Job key={page.n} n={page.n} />;
     case "apply": return <Apply n={page.n} />;
     case "followups": return <Followups />;
@@ -190,7 +192,7 @@ function Sidebar() {
   const active = runs.filter((r) => r.state === "running").length;
   const ready = data.applications.filter((a) => a.status === "Evaluated").length;
   const Nav = ({ to, icon, label, count, tone, attn }: { to: Page["name"]; icon: string; label: string; count?: string | number; tone?: string; attn?: string }) => (
-    <button className={`nav${page.name === to || (to === "jobs" && (page.name === "job" || page.name === "apply")) || (to === "shelf" && page.name === "editor") || (to === "tools" && page.name === "files") ? " on" : ""}`} onClick={() => go({ name: to } as Page)}>
+    <button className={`nav${page.name === to || (to === "jobs" && (page.name === "job" || page.name === "apply" || page.name === "compare")) || (to === "shelf" && page.name === "editor") || (to === "tools" && page.name === "files") ? " on" : ""}`} onClick={() => go({ name: to } as Page)}>
       <Icon name={icon} />{label}
       {count != null && count !== 0 && <span className="count" style={tone ? { color: tone } : undefined}>{count}</span>}
       {attn && <span className="nav-dot" title={attn} aria-label={attn} />}
@@ -372,10 +374,13 @@ function Palette({ onClose, go }: { onClose: () => void; go: (p: Page) => void }
   const [sel, setSel] = useState(0);
   const items = useMemo(() => {
     const pages = (Object.keys(TITLES) as Page["name"][]).filter((k) => !["job", "apply", "editor", "setup"].includes(k)).map((k) => ({ label: TITLES[k], hint: "Go to", run: () => go({ name: k } as Page) }));
+    // Tools without a screen of their own in the menu. The LaTeX editor stays on the computer, and the health check starts from More tools.
+    if (!isPhone) pages.push({ label: TITLES.editor, hint: "Go to", run: () => go({ name: "editor" }) });
+    pages.push({ label: "Health check", hint: "In More tools", run: () => go({ name: "tools" }) });
     const jobs = data.applications.map((a) => ({ label: `${a.company}: ${a.role}`, hint: "Job", run: () => go({ name: "job", n: a.n }) }));
     const all = [...pages, ...jobs];
     const s = q.trim().toLowerCase();
-    return (s ? all.filter((i) => i.label.toLowerCase().includes(s)) : all).slice(0, 12);
+    return (s ? all.filter((i) => i.label.toLowerCase().includes(s)) : all).slice(0, 14);
   }, [q, data, go]);
   useEffect(() => setSel(0), [q]);
   return (

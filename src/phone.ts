@@ -269,7 +269,7 @@ export async function saveForLater(person: string, name: string, rows: Row[]) {
   // Someone else is on screen, or the link is gone: stop here, the next time goes on.
   const on = () => state.connected && disk.get("person", "") === person;
   try {
-    const [docs, resumes] = await Promise.all([soft(callNow<Doc[]>(person, "documents")), soft(latexNow<Resumes>(person, { action: "resumes" })), soft(callNow(person, "followups"))]);
+    const [docs, resumes] = await Promise.all([soft(callNow<Doc[]>(person, "documents")), soft(latexNow<Resumes>(person, { action: "resumes" })), soft(callNow(person, "followups", { query: { full: "1" } }))]);
     const out = joinPath(state.root ?? "", ...(person ? ["people", person] : []), "output");
     // The PDFs the shelf and the job pages open. First drafts that were replaced stay behind.
     const pdfs = new Set([...(resumes ? shelfOf(resumes, rows, name).groups.flatMap((g) => g.items.map((i) => i.pdf)) : []), ...(docs ?? []).filter((d) => d.kind !== "cv").map((d) => joinPath(out, d.filename))].filter((p): p is string => !!p));

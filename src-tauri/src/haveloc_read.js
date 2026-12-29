@@ -29,7 +29,8 @@
     && ("jobTitle" in o || "companyName" in o) && (o.id != null || o.uuid != null || o.jobUuid != null);
   const flat = (o) => {
     const r = {};
-    for (const k of Object.keys(o).slice(0, 150)) {
+    // The ids first: a job's own address is made of them.
+    for (const k of ["id", "uuid", "jobUuid", "companyId", "companyUuid", ...Object.keys(o).slice(0, 150)]) {
       const v = o[k];
       if (v == null || typeof v === "number" || typeof v === "boolean" || (typeof v === "string" && v.length <= 3000)) r[k] = v;
     }
@@ -59,7 +60,22 @@
     }
   } catch (e) { /* the text is still enough */ }
 
-  const busy = !!document.querySelector("[aria-busy=true], [role=progressbar]")
-    || /^\s*Loading\b|Loading job details/i.test(text.slice(0, 3000));
-  return { ok: true, old, url: here, title: document.title, text, tables, links, records, busy };
+  const rows = records.length > 0 || tables.some((t) => t.length > 1);
+  // Haveloc's loading screen shows a slogan, and says "Loading" only to screen readers.
+  // Under it the page looks finished but has no jobs.
+  // A job's own page has these headings once it is drawn. Parts of it may go on loading after that.
+  const job = here.startsWith(BASE + "/jobs/details");
+  const shown = job ? /(^|\n)\s*(apply by|about the job|who can apply|student eligibility criteria|ctc|(internship )?stipend)\s*(\n|$)/i.test(text) : rows;
+  // Haveloc fetches its words apart from the page. Until they come it shows their names, such as
+  // "detail.loading". That looks finished, and it isn't. A drawn job always has the back link.
+  const names = job && /(^|\n)\s*detail\.(loading|loadFailed|notFound|backLink)\s*(\n|$)/i.test(text);
+  // Before the job is there the page can be empty but for the menu, with nothing that says it is loading.
+  // It is waited for, unless Haveloc has said it can't show the job.
+  const over = /(couldn.t load (this job|your account)|this job doesn.t exist|session limit reached)/i.test(text);
+  const loading = names || !shown && (job && !over && performance.now() - (window.__jdFrom || 0) < 20000 || !!document.querySelector('.haveloc-message-loader, .dot-pulse--page, [role=status][aria-label^="Loading"]')
+    || /(^|\n)\s*Loading[^\n]{0,30}(\u2026|\.\.\.)\s*(\n|$)/.test(text.slice(0, 3000)));
+  // The count is there before the rows are.
+  const listed = Number((/([\d,]+)\s+jobs?\s+listed/i.exec(text) || [])[1]?.replace(/,/g, "") || 0);
+  const busy = !!document.querySelector("[aria-busy=true], [role=progressbar]") || (listed > 0 && !rows);
+  return { ok: true, old, url: here, title: document.title, text, tables, links, records, busy, loading };
 })()

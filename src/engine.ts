@@ -13,6 +13,8 @@ export type RunEvent =
   | { type: "tool"; name: string }
   | { type: "status"; label: string }
   | { type: "error"; msg: string }
+  /** A check that ended on purpose before a score (a dealbreaker, an agency, a closed posting). */
+  | { type: "gated"; reason: string; message: string; confirmationRequired?: boolean; tokens?: number; costUsd?: number | null }
   | { type: "done"; tokens?: number; costUsd?: number | null; reportN?: number };
 
 type Pending = {
