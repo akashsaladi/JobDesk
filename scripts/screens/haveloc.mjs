@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const READER = fs.readFileSync(path.join(import.meta.dirname, "../../src-tauri/src/haveloc_read.js"), "utf8");
+const script = (f) => fs.readFileSync(path.join(import.meta.dirname, "../../src-tauri/src", f), "utf8");
+const READER = script("haveloc_read.js"), GO = script("haveloc_go.js");
 
 export function pretend(t, o) {
   if (!o.haveloc) return;
@@ -26,9 +27,9 @@ export function pretend(t, o) {
     else if (a.step === "rows") {
       const added = a.jobs.filter((j) => !known.has(j.link));
       for (const j of [...added].reverse()) { known.add(j.link); t.inbox = [...t.inbox, { url: j.link, company: j.company, role: j.role, done: false, postedAt: j.posted }]; }
-      const answer = () => ok({ added, already: a.jobs.length - added.length, changed: 0, unread: added.map((j) => j.link) });
+      const answer = () => ok({ added, already: a.jobs.length - added.length, changed: 0, unread: (h.bad ? a.jobs.filter((j) => !h.saved.includes(j.link)) : added).map((j) => j.link) });
       answer();
-    } else if (a.step === "posting") { if (h.why) ok({ saved: false, why: h.why }); else { h.saved.push(a.job.link); ok({ saved: true }); } }
+    } else if (a.step === "posting") { if (h.why && (!h.bad || h.bad.map(link).includes(a.job.link))) { h.tried = (h.tried ?? 0) + 1; ok({ saved: false, why: h.why, ...h.with }); } else { h.saved.push(a.job.link); ok({ saved: true }); } }
     else ok({ ref: h.saved.includes(a.url) ? `local:jds/${new URL(a.url).searchParams.get("jid")}.md` : null });
     return true;
   });
@@ -57,8 +58,31 @@ export const cases = ({ open, assert }) => {
       await p.js(() => history.replaceState({}, "", "/jobs/details?jid=1"));
       const early = await page(p, `<p>Loading job details…</p>`);
       assert.equal(early.loading, true);
+      await p.js(() => { performance.now = () => 1000; });
+      assert.equal((await page(p, `<nav>Home Jobs</nav>`)).loading, true, "only the menu is there yet");
+      // The page is drawn before its words have come: their names stand in for them.
+      assert.equal((await page(p, `<p>detail.loading</p>`)).loading, true);
+      assert.equal((await page(p, `<p>Acme</p><h1>Engineer</h1><p>12 LPA</p><p>CTC</p><p>detail.stats.applyBy</p>`)).loading, true);
+      assert.equal((await page(p, `<h1>Couldn't load this job</h1><button>Try again</button>`)).loading, false, "Haveloc gave up");
+      assert.equal((await page(p, `<p>This job doesn't exist.</p>`)).loading, false);
+      assert.equal((await page(p, `<p>Acme</p><p>12 LPA</p><p>CTC</p>`)).loading, false, "the pay's name is English in every language");
+      assert.equal((await page(p, `<a>back to jobs</a><p>Apply by</p><p>30 Dec</p><h2>Attachments</h2><p>Detail.pdf</p><p>List.xlsx</p>`)).loading, false, "a file's name is not a missing word");
+      // Not waited for without end.
+      await p.js(() => { performance.now = () => 21000; });
+      assert.equal((await page(p, `<nav>Home Jobs</nav>`)).loading, false);
       const drawn = await page(p, `<a>back to jobs</a><p>Acme</p><h1>Engineer</h1><p>Apply by</p><p>30 Dec</p><div role="status" aria-label="Loading rounds"></div>`);
       assert.equal(drawn.loading, false);
+      // From another page the job is opened without loading the site again, and waited for anew.
+      const went = await p.js((src) => {
+        const heard = [];
+        addEventListener("popstate", (e) => heard.push(e.state.idx));
+        history.replaceState({ idx: 4 }, "", "/home"); window.__same = 1; performance.now = () => 24000;
+        (0, eval)(src.replace("__TO__", JSON.stringify(location.origin + "/jobs/details?jid=2&juuid=u2")));
+        performance.now = () => 25000;
+        return { heard, at: location.pathname + location.search, idx: history.state.idx, same: window.__same };
+      }, GO);
+      assert.deepEqual(went, { heard: [5], at: "/jobs/details?jid=2&juuid=u2", idx: 5, same: 1 });
+      assert.equal((await page(p, `<nav>Home Jobs</nav>`)).loading, true, "it has only just been opened");
       await p.js(() => history.replaceState({}, "", "/"));
       const empty = await page(p, `<div>0 Jobs Listed</div><table><tr><th>Title</th></tr></table><p>No jobs found</p>`);
       assert.equal(empty.loading || empty.busy, false);
@@ -124,8 +148,34 @@ export const cases = ({ open, assert }) => {
       await p.click("Check fit");
       await p.says("Could not check Firm 7");
       await p.says("Haveloc signed you out");
+      await p.says("Sign in on the Haveloc card in Find jobs");
       assert.equal((await p.ran()).length, 0);
       await p.until("the card asks for the sign-in", () => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Sign in"));
+    },
+    "haveloc: what a check saw instead of the posting is said, and a sync that can't read any stops": async () => {
+      const p = await open(false, { before: on(), haveloc: { why: "moved", with: { at: "/student-payments" }, start: [...Array(9)].map((_, i) => [i + 1, `Role ${i + 1}`, "2026-12-20"]) } });
+      await p.click("Sync now");
+      await p.says("Last synced");
+      await p.until("the sync ends", () => !document.body.innerText.includes("Reading job"));
+      assert.equal(await p.js(() => window.t.haveloc.tried), 3);
+      await p.click("Check fit");
+      await p.says("such as a payment or a form, then check the job again. (It opened /student-payments.)");
+      assert.equal((await p.ran()).length, 0);
+    },
+    "haveloc: jobs that can't be read don't hold back the others": async () => {
+      const p = await open(false, { before: on(), haveloc: { why: "failed", bad: [9, 8, 7], start: [...Array(9)].map((_, i) => [i + 1, `Role ${i + 1}`, "2026-12-20"]) } });
+      await p.click("Sync now");
+      await p.until("three tries", () => window.t.haveloc.tried === 3 && !document.body.innerText.includes("Reading job"));
+      assert.equal(await p.js(() => window.t.haveloc.saved.length), 0);
+      await p.click("Sync now");
+      await p.until("the others", () => window.t.haveloc.saved.length === 6);
+    },
+    "haveloc: signed out while the jobs are read is said": async () => {
+      const p = await open(false, { before: on(), haveloc: { why: "signin", start: list } });
+      await p.click("Sync now");
+      await p.says("Sign in to Haveloc again");
+      await p.says("Same Day Last");
+      assert.equal(await p.js(() => window.t.haveloc.tried), 1);
     },
     "haveloc: a job can be checked while the others are being read": async () => {
       const p = await open(false, { before: on(), haveloc: { slow: 400, start: [...Array(12)].map((_, i) => [i + 1, `Role ${i + 1}`, "2026-12-20"]) } });

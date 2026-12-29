@@ -111,10 +111,12 @@ function readPage(url: string): Promise<Snap> {
   turn = next;
   return next;
 }
+/** `why` it wasn't saved, with the page it was on, Haveloc's error number, or the words it showed. */
+type Posting = { saved: boolean; why?: string; at?: string; code?: string; saw?: string };
 /** Reads a job's own page and saves its posting for "Check fit". */
 async function readJob(person: string, base: string, job: Pick<Job, "link" | "company" | "role">) {
   const d = await readPage(job.link);
-  return latexNow<{ saved: boolean; why?: string }>(person, { action: "haveloc", step: "posting", base, job, detail: { ok: d.ok, url: d.url, text: String(d.text ?? "").slice(0, 80000) } });
+  return latexNow<Posting>(person, { action: "haveloc", step: "posting", base, job, detail: { ok: d.ok, url: d.url, text: String(d.text ?? "").slice(0, 80000) } });
 }
 const readList = async (person: string, base: string, page = 1) => {
   const url = `${base}/jobs?jobView=eligible&sort=jobPostedDate%2Cdesc${page > 1 ? `&page=${page}` : ""}`;
@@ -145,8 +147,18 @@ const UNREAD: Record<string, string> = {
   gone: "Haveloc says this job doesn't exist any more.",
   link: "Haveloc's list gave no link to this job's own page. Open it on Haveloc, copy the posting, and paste it under Add a job.",
   phone: "Its posting isn't saved yet. Check it once on your computer, where you are signed in to Haveloc.",
+  failed: "Haveloc could not load this job. Try again in a few minutes. If you can open it in the Haveloc window, copy the posting and paste it under Add a job.",
+  moved: "Haveloc opened another page instead of this job. Open Haveloc to see if it wants something from you first, such as a payment or a form, then check the job again.",
   page: "Haveloc didn't show the posting. Try again in a minute, or copy it from Haveloc and paste it under Add a job.",
 };
+/** Said in full: its second sentence is what to do. */
+class Unread extends Error {
+  constructor(r: Pick<Posting, "why" | "at" | "code" | "saw">) {
+    // What was seen, so that a report of it can be looked into.
+    const seen = r.at ? ` (It opened ${r.at}.)` : r.code ? ` (Haveloc's error: ${r.code}.)` : r.saw ? ` (It showed: ${r.saw})` : "";
+    super((UNREAD[r.why ?? "page"] ?? UNREAD.page) + seen);
+  }
+}
 /** What "Check fit" should read for a job: the saved posting for a Haveloc job, else the link.
  *  A posting that isn't saved yet is read now. The AI can't sign in to Haveloc, so it never gets
  *  the link. Null when there is nothing to check; the person has then been told why. */
@@ -161,15 +173,16 @@ export async function fitInput(person: string, url: string, label: string): Prom
   try {
     const have = await ref();
     if (have) return have;
-    const no = (why: string) => { throw new Error(UNREAD[why] ?? UNREAD.page); };
-    if (isPhone) no("phone");
-    if (!url.includes("/jobs/details?")) no("link");
+    if (isPhone) throw new Unread({ why: "phone" });
+    if (!url.includes("/jobs/details?")) throw new Unread({ why: "link" });
     note = notify({ type: "work", title: `Reading ${label} on Haveloc`, desc: "The check starts when the posting is here.", pct: 10 });
     const r = await withReader(person, (base) => readJob(person, base, { link: url, company: "", role: "" }));
     if (r.why === "signin") signedOut(person, "signin");
-    return (await ref()) ?? no(r.why ?? "page")!;
+    const now = await ref();
+    if (!now) throw new Unread(r);
+    return now;
   } catch (e) {
-    fail(`Could not check ${label}`, e);
+    if (e instanceof Unread) notify({ type: "error", title: `Could not check ${label}`, desc: e.message }); else fail(`Could not check ${label}`, e);
     return null;
   } finally { readingFor.delete(url); note?.close(); }
 }
@@ -187,6 +200,8 @@ export const fitExtra = (url: string): Record<string, unknown> | undefined =>
   isHaveloc(url) ? { closedOk: true, sourceUrl: url } : undefined;
 
 const MAX_DETAILS = 60;
+/** Jobs that couldn't be read. They are tried after the others, so they don't hold those back. */
+const late = new Set<string>();
 const isOpen = (s?: string) => /open for/i.test(s ?? "");
 
 /** Read the eligible-jobs list and save the new jobs at once (`onRows`), then read each one's page. */
@@ -222,19 +237,22 @@ export async function syncHaveloc(person: string, onRows: (r: SyncResult) => voi
       await onRows(result);
 
       // Each job's own page, for the full description and who can apply. What isn't read now is read next time.
-      const todo = rows.unread.slice(0, MAX_DETAILS);
-      let read = 0, missed = 0, saved = 0;
+      const last = [...late];
+      const todo = [...rows.unread].sort((a, b) => last.indexOf(a) - last.indexOf(b)).slice(0, MAX_DETAILS);
+      let read = 0, missed = 0, saved = 0, signin: string | undefined;
       for (const link of todo) {
-        // Two in a row that don't load: Haveloc or the internet is away.
-        if (stopped() || missed >= 2) break;
+        // Three in a row that can't be read: Haveloc or the internet is away, or its page has changed.
+        if (stopped() || missed >= 3) break;
         setProgress({ ...progress!, label: `Reading job ${read + 1} of ${todo.length}`, done: read, total: todo.length });
         read++;
         if (!link.includes("/jobs/details?")) continue;
         const r = await readJob(person, base, jobs.find((j) => j.link === link) ?? { link, company: "", role: "" }).catch(() => null);
-        missed = r ? 0 : missed + 1;
+        if (r?.why === "signin") { signedOut(person, signin = "signin"); break; }
+        late.delete(link);
+        if (!r || ["page", "moved", "failed"].includes(r.why ?? "")) { missed++; late.add(link); } else missed = 0;
         if (r?.saved) saved++;
       }
-      return { ...result, unread: rows.unread.length - saved, stopped: stopped() };
+      return { ...result, unread: rows.unread.length - saved, signin, stopped: stopped() };
     });
   } catch (e) {
     setHavelocPrefs(person, { why: e instanceof Error ? e.message : String(e) });
@@ -267,14 +285,13 @@ function useSync() {
       if (news) announce(news, open);
       else if (asked) notify({ type: "ok", dur: 6000, title: "No new Haveloc jobs", desc: rows.already ? `All ${rows.already} on your eligible list are in Job Desk already.` : "Your eligible list on Haveloc is empty." });
     });
+    // The places are on the jobs' own pages.
+    if (r.added.length) await refresh();
     if (r.signin) {
       // Without this, news would stop coming and nobody would know.
       const words = { title: "Sign in to Haveloc again", desc: "Haveloc signed you out, so Job Desk can't look for new campus jobs." };
       if (asked) notify({ type: "info", dur: 8000, ...words }); else announce(words, () => { switchPerson(person); go({ name: "find" }); openHaveloc(person); }, "Sign in");
-      return;
     }
-    // The places are on the jobs' own pages.
-    if (r.added.length) await refresh();
   }, [person, refresh, go, switchPerson]);
 }
 

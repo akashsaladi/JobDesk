@@ -24,6 +24,8 @@ const LABEL: &str = "haveloc";
 /// The hidden window Job Desk reads in.
 const READER: &str = "haveloc-reader";
 const READ_JS: &str = include_str!("haveloc_read.js");
+const GO_JS: &str = include_str!("haveloc_go.js");
+const NOT_LOADED: &str = "Haveloc did not finish loading. Check your internet connection and try again.";
 const WINDOW_JS: &str = include_str!("haveloc_window.js");
 /// The eligible jobs, newest first.
 const LIST: &str = "/jobs?jobView=eligible&sort=jobPostedDate%2Cdesc";
@@ -183,52 +185,80 @@ fn run_js(w: &WebviewWindow, js: &str) -> Result<String, String> {
     rx.recv_timeout(Duration::from_secs(10)).map_err(|_| "The Haveloc window did not answer.".to_string())
 }
 
+/// Did Haveloc open another of its pages instead of the job asked for? Its sign-in pages don't
+/// count: only the person can get past those.
+fn elsewhere(at: &str, target: &Url) -> bool {
+    let Ok(at) = at.parse::<Url>() else { return false };
+    let path = at.path().to_lowercase();
+    target.path().ends_with("/jobs/details")
+        && at.path() != target.path()
+        && !["captcha", "login", "log-in", "signin", "sign-in", "signup", "sso", "forgot", "reset"].iter().any(|p| path.contains(&format!("/{p}")))
+}
+
+fn has_text(v: &Value) -> bool {
+    v["text"].as_str().is_some_and(|t| !t.trim().is_empty())
+}
+
 /// Read the page in the hidden Haveloc window, first moving it to `url` (a Haveloc address)
 /// if given. Waits until the page has finished drawing: the same text twice in a row.
 fn read(app: &AppHandle, url: Option<String>) -> Result<Value, String> {
     let w = app.get_webview_window(READER).ok_or("Open Haveloc first.")?;
     let base = base();
     let js = READ_JS.replace("__BASE__", &serde_json::to_string(&base).unwrap_or_default());
+    let mut target: Option<Url> = None;
     if let Some(u) = url {
         if !u.starts_with(&format!("{base}/")) {
             return Err("Job Desk only reads Haveloc pages.".into());
         }
-        let target: Url = u.parse().map_err(|_| "Bad Haveloc address.")?;
+        let to: Url = u.parse().map_err(|_| "Bad Haveloc address.")?;
+        target = Some(to.clone());
         // Without this mark the page before could pass for this one.
         run_js(&w, "window.__jdOld = 1; 1")?;
-        w.navigate(target).map_err(|e| e.to_string())?;
+        w.navigate(to).map_err(|e| e.to_string())?;
     }
-    let start = Instant::now();
+    let mut start = Instant::now();
     let mut last = String::new();
     let mut last_v = Value::Null;
     loop {
         std::thread::sleep(Duration::from_millis(if last.is_empty() { 400 } else { 700 }));
         let got = run_js(&w, &js).unwrap_or_default();
         let late = start.elapsed() > Duration::from_secs(45);
+        let mut settled = false;
         if let Ok(v) = serde_json::from_str::<Value>(&got) {
             // Still the page from before the move: wait. On a slow computer that takes a while.
             if v["old"] != true {
                 // Another site (a sign-in page of the college or Google): the person has to finish there.
                 if v["ok"] == false {
+                    // The browser's own page for "no connection" doesn't mean they were signed out.
+                    if v["url"].as_str().is_some_and(|u| u.starts_with("chrome-error:")) {
+                        return Err(NOT_LOADED.into());
+                    }
                     return Ok(v);
                 }
                 // A small busy marker that never goes away is not waited on for long. The page's own
                 // loading screen always is: under it there are no jobs yet, only a slogan.
                 let busy = v["loading"] == true || (v["busy"] == true && start.elapsed() < Duration::from_secs(8));
-                let has_text = v["text"].as_str().is_some_and(|t| !t.trim().is_empty());
-                if has_text && !busy && got == last {
-                    return Ok(v);
-                }
+                settled = has_text(&v) && !busy && got == last;
                 last = got;
                 last_v = v;
             }
         }
-        if late {
-            if last_v["loading"] == false && last_v["text"].as_str().is_some_and(|t| !t.trim().is_empty()) {
-                return Ok(last_v);
-            }
-            return Err("Haveloc did not finish loading. Check your internet connection and try again.".into());
+        if !settled && !late {
+            continue;
         }
+        // Should a job's address end on another page, the job is opened from there, once.
+        if let Some(job) = target.take().filter(|t| elsewhere(last_v["url"].as_str().unwrap_or_default(), t)) {
+            // Its answer can be late on a slow computer. The next reads show whether it worked.
+            let _ = run_js(&w, &GO_JS.replace("__TO__", &serde_json::to_string(job.as_str()).unwrap_or_default()));
+            last.clear();
+            last_v = Value::Null;
+            start = Instant::now();
+            continue;
+        }
+        if settled || (last_v["loading"] == false && has_text(&last_v)) {
+            return Ok(last_v);
+        }
+        return Err(NOT_LOADED.into());
     }
 }
 
@@ -280,6 +310,19 @@ pub async fn haveloc_forget(app: AppHandle, person: String) -> Result<(), String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_job_answered_with_another_page_is_noticed() {
+        let job: Url = "https://placements.haveloc.com/jobs/details?jid=1&juuid=u1".parse().unwrap();
+        for u in ["https://placements.haveloc.com/", "https://placements.haveloc.com/jobs", "https://placements.haveloc.com/surveys/4"] {
+            assert!(elsewhere(u, &job), "{u}");
+        }
+        for u in ["https://placements.haveloc.com/jobs/details?jid=7&juuid=u1", "https://placements.haveloc.com/captcha", "https://placements.haveloc.com/login", ""] {
+            assert!(!elsewhere(u, &job), "{u}");
+        }
+        let list: Url = "https://placements.haveloc.com/jobs?jobView=eligible".parse().unwrap();
+        assert!(!elsewhere("https://placements.haveloc.com/", &list));
+    }
 
     #[test]
     fn only_haveloc_pages_open_beside_the_haveloc_window() {

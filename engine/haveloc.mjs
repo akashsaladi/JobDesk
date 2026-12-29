@@ -19,13 +19,16 @@ const core = (f) => import(pathToFileURL(path.join(codeRoot(), f)).href);
 const one = (s, max = 200) => String(s ?? "").replace(/\s+/g, " ").replace(/\|/g, "/").trim().slice(0, max);
 const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const DASH = /^[-–—\s]*$/;
-const blank = (s) => !s || DASH.test(String(s)) || /^(n\/?a|null|undefined|not disclosed)$/i.test(String(s).trim());
+const blank = (s) => !s || DASH.test(String(s)) || /^(n\/?a|null|undefined|not disclosed|not specified)$/i.test(String(s).trim());
 const nonBlank = (s) => (blank(s) ? "" : one(s));
+
+/** Haveloc's own messages are looked for above a job's description, which may use the same words. */
+const above = (text) => String(text ?? "").split(/^[ \t]*about the job[ \t]*\r?$/im)[0];
 
 /** Is this snapshot a sign-in step rather than a Haveloc page with jobs? */
 export function signInState(snap) {
   if (!snap || snap.ok === false) return "signin";
-  const text = String(snap.text ?? "");
+  const text = above(snap.text);
   if (/session limit reached/i.test(text)) return "session-limit";
   let p = "";
   try { p = new URL(snap.url).pathname; } catch { /* keep "" */ }
@@ -164,7 +167,7 @@ export function parseList(snap, base) {
 // Labels on a job's page (Haveloc's English wording, plus common variants).
 const LABELS = {
   applyBy: /^apply (by|before)$/i, dateOfVisit: /^date of visit$/i, applicants: /^applicants$/i,
-  ctc: /^(ctc|salary|package|ctc \(.*\)|annual ctc)$/i, stipend: /^stipend( \(.*\))?$/i,
+  ctc: /^(ctc|salary|package|ctc \(.*\)|annual ctc)$/i, stipend: /^(internship )?stipend( \(.*\))?$/i,
   location: /^(job )?locations?$/i, type: /^job type$/i, mode: /^mode$/i, duration: /^duration$/i,
   startDate: /^start date$/i, season: /^season$/i, batch: /^(batch|passed out year)$/i,
   tenth: /^10th( standard)?$/i, twelfth: /^12th( standard)?$/i, diploma: /^diploma$/i,
@@ -173,19 +176,33 @@ const LABELS = {
 };
 const SECTIONS = /^(about the job|job tags|student tags|restrict student tags|job role|job & internship details|skills required|job requirements|benefits|bonus incentives|more requirements|bond details|who can apply|mandatory tests required|attachments|student eligibility criteria|education requirements|job overview)$/i;
 const CHROME = /^(home|companies|jobs|profile|tracker|requests|calendar|notices?|apply now|view company|back to jobs|criteria|questions|job tools|try again|download .*|no files attached yet\.?|requirements for students to apply to this position|students with the below tags (can|cannot) apply)$/i;
+// Where a job stands, on the line above its title.
+const STATUS = /^(yet to open|open for applications|closed for applications|shared applications|in progress|hold|cancelled|completed with(out)? hiring|offer results pending)$/i;
+// The figures under the title read value, name, note: "₹12,00,000", "CTC", "Per Year". Only the
+// deadline has its date in the note, and everywhere below them the name comes before its value.
+const FIGURES = new Set(["ctc", "stipend", "dateOfVisit"]);
+const PERIOD = /^per[ _](year|annum|month|week|day|hour)$/i;
 const isLabel = (l) => Object.values(LABELS).some((re) => re.test(l)) || SECTIONS.test(l);
 
 /** Fields and the posting text from a job's own page. */
 export function parseDetail(snap) {
   const lines = String(snap?.text ?? "").split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
   const f = {};
-  for (let i = 0; i < lines.length; i++) {
+  const below = lines.findIndex((l) => SECTIONS.test(l));
+  const figure = (k, i) => FIGURES.has(k) && i > 0 && (below < 0 || i < below);
+  // The description may have a line such as "Duration: 90 minutes" about a test. It is read last,
+  // after the figures above it and Haveloc's own facts below it.
+  const about = lines.findIndex((l) => /^about the job$/i.test(l));
+  const own = about < 0 ? -1 : lines.findIndex((l, i) => i > about && /^job & internship details$/i.test(l));
+  const all = [...lines.keys()];
+  for (const i of own < 0 ? all : [...all.slice(0, about), ...all.slice(own), ...all.slice(about, own)]) {
     const l = lines[i].replace(/\s*:$/, "");
     for (const [k, re] of Object.entries(LABELS)) {
       if (f[k]) continue;
       if (re.test(l)) {
-        const v = lines[i + 1];
-        if (v && !isLabel(v.replace(/\s*:$/, ""))) f[k] = one(v);
+        const v = figure(k, i) ? lines[i - 1] : lines[i + 1];
+        const per = figure(k, i) && !blank(v) && PERIOD.test(lines[i + 1] ?? "") ? ` ${lines[i + 1].toLowerCase().replace("_", " ")}` : "";
+        if (v && !isLabel(v.replace(/\s*:$/, "")) && !CHROME.test(v)) f[k] = one(v + per);
       } else {
         // "CTC: 12 LPA" or "Apply by 24 Dec 2026" on one line.
         const m = /^([^:]{2,40}?)\s*:\s*(.+)$/.exec(lines[i]);
@@ -193,34 +210,36 @@ export function parseDetail(snap) {
       }
     }
   }
-  // The page starts after "back to jobs": company, then the job title.
+  // The page starts after "back to jobs": company, sometimes its size, where the job stands, then the title.
   const back = lines.findIndex((l) => /^back to jobs$/i.test(l));
   const start = back >= 0 ? back + 1 : 0;
   if (back >= 0) {
     const hero = lines.slice(start, start + 6).filter((l) => !CHROME.test(l));
     if (hero[0]) f.company = one(hero[0]);
-    if (hero[1] && !isLabel(hero[1])) f.role = one(hero[1]);
+    const role = hero[(hero.findIndex((l) => STATUS.test(l)) + 1) || 1];
+    if (role && !isLabel(role)) f.role = one(role);
   }
   const body = lines.slice(start).filter((l) => !CHROME.test(l));
   // Without one of the page's own headings this is a loading or error screen, not a posting.
   const posting = body.some((l) => isLabel(l.replace(/\s*:$/, ""))) ? body.join("\n").slice(0, 60000) : "";
   const eligibility = [
     f.cgpa && `CGPA ${f.cgpa}`, f.tenth && `10th ${f.tenth}`, f.twelfth && `12th ${f.twelfth}`, f.diploma && `Diploma ${f.diploma}`,
-    f.backlogs && `Backlogs ${f.backlogs}`, f.batch && `Batch ${f.batch}`, f.courses && `Courses: ${f.courses}`, f.branches && `Branches: ${f.branches}`,
+    f.backlogs && `Backlogs ${f.backlogs}`, f.courses && `Courses: ${f.courses}`, f.branches && `Branches: ${f.branches}`,
   ].filter(Boolean).join(" · ");
   return { ...f, eligibility, posting };
 }
 
-/** One job: what the list said, with its own page's details on top. */
+/** One job: what the list said, and what only its own page says. The two write pay and dates
+ *  differently, and the page has no name beside the place, type or batch, so the list's stay. */
 export function mergeJob(job, detail) {
   if (!detail) return job;
   const keep = (a, b) => (blank(b) ? a : b);
   return {
     ...job,
     company: job.company || detail.company || "", role: job.role || detail.role || "",
-    ctc: keep(job.ctc, detail.ctc), stipend: keep(job.stipend, detail.stipend), location: keep(job.location, detail.location),
-    type: keep(job.type, detail.type), applyBy: keep(job.applyBy, detail.applyBy), dateOfVisit: keep(job.dateOfVisit, detail.dateOfVisit),
-    batch: keep(job.batch, detail.batch), eligibility: detail.eligibility || job.eligibility || "", posting: detail.posting || "",
+    ctc: keep(detail.ctc, job.ctc), stipend: keep(detail.stipend, job.stipend), location: keep(detail.location, job.location),
+    type: keep(detail.type, job.type), applyBy: keep(detail.applyBy, job.applyBy), dateOfVisit: keep(detail.dateOfVisit, job.dateOfVisit),
+    batch: keep(detail.batch, job.batch), eligibility: detail.eligibility || job.eligibility || "", posting: detail.posting || "",
     mode: detail.mode, duration: detail.duration, startDate: detail.startDate,
   };
 }
@@ -268,19 +287,23 @@ const empty = (md) => md.includes(LIST_ONLY) || (md.includes("- **Source:** Have
 const where = (j) => [nonBlank(j.location), j.applyBy && `apply by ${one(j.applyBy, 60)}`].filter(Boolean).join(" · ");
 const pay = (j) => nonBlank(j.ctc) || (nonBlank(j.stipend) ? `Stipend ${one(j.stipend, 60)}` : "");
 
-/** The row with what Haveloc says now: a moved deadline, the place, the pay. Nothing is emptied. */
-function freshRow(line, j) {
+/** The row with what Haveloc's list says now: a moved deadline, the place, the pay. Nothing is
+ *  emptied. `gaps`: from a job's own page, which only fills in what a row lacks. */
+function freshRow(line, j, gaps) {
   const cells = line.split(" | ");
   // Only a row this module wrote, still waiting, in the shape it was written.
   if (!/^\s*- \[ \] /.test(line) || cells.length < 6 || !cells.some((c) => c.trim() === "note: Haveloc")) return line;
   if (cells[0].replace(/^\s*- \[ \] /, "").trim() !== j.link) return line;
   const old = /^(.*?)(?: · )?(?:apply by (.*))?$/.exec(cells[3].trim());
-  cells[3] = where({ location: nonBlank(j.location) || old?.[1], applyBy: nonBlank(j.applyBy) || old?.[2] || "" });
-  cells[4] = pay(j) || cells[4];
+  const pick = (was, now) => (gaps ? was || now : now || was) || "";
+  cells[3] = where({ location: pick(old?.[1], nonBlank(j.location)), applyBy: pick(old?.[2], nonBlank(j.applyBy)) });
+  // Older versions wrote the words beside the pay in its place.
+  if (PERIOD.test(cells[4].trim().replace(/^stipend /i, ""))) cells[4] = "";
+  if (!gaps || !cells[4].trim()) cells[4] = pay(j) || cells[4];
   return cells.join(" | ");
 }
 /** Puts what Haveloc says now into the rows these jobs already have. Returns how many changed. */
-async function freshen(jobs) {
+async function freshen(jobs, gaps = false) {
   const file = path.join(dataRoot(), "data", "pipeline.md");
   if (!jobs.length || !fs.existsSync(file)) return 0;
   const { withPipelineLock } = await core("pipeline-lock.mjs");
@@ -292,7 +315,7 @@ async function freshen(jobs) {
     // Split so that every line keeps its own ending.
     const next = text.split(/(\r?\n)/).map((line) => {
       const j = by.get(/^\s*- \[ \] (\S+)/.exec(line)?.[1]);
-      const now = j ? freshRow(line, j) : line;
+      const now = j ? freshRow(line, j, gaps) : line;
       if (now !== line) n++;
       return now;
     }).join("");
@@ -322,6 +345,16 @@ async function saveRows(jobs, base) {
   return { added, already: had.length, changed: await freshen(had) };
 }
 
+/** The company, role and place of a job's row. A check sends only the job's link. */
+function named(job) {
+  if (job.company && job.role) return job;
+  let text = "";
+  try { text = fs.readFileSync(path.join(dataRoot(), "data", "pipeline.md"), "utf8"); } catch { /* no inbox yet */ }
+  const cells = text.split(/\r?\n/).map((l) => l.replace(/^\s*- \[.\] /, "").split(" | ")).find((c) => c[0].trim() === job.link) ?? [];
+  const cell = (i) => (cells[i]?.trim() === "?" ? "" : nonBlank(cells[i]));
+  return { ...job, company: job.company || cell(1), role: job.role || cell(2), location: job.location || cell(3).replace(/(^| · )apply by .*$/, "") };
+}
+
 /** The links whose row still waits in the inbox, in the order given. */
 function waiting(links) {
   let text = "";
@@ -343,9 +376,7 @@ async function noPosting(links) {
 
 /** One job's own page: its posting is saved for "Check fit", and its row gets the place. */
 async function savePosting(job, detail) {
-  const j = mergeJob(job, detail);
-  // A page that didn't show its job is read again next time.
-  if (!j.posting) return { saved: false, why: "page" };
+  const j = mergeJob(named(job), detail);
   const { captureName, atomicWrite } = await core("capture-jd.mjs");
   const { findCaptureForUrl } = await core("jd-capture.mjs");
   const dir = path.join(dataRoot(), "jds"), date = today();
@@ -353,7 +384,7 @@ async function savePosting(job, detail) {
   if (hit && !(await noPosting([j.link])).length) return { saved: false };
   fs.mkdirSync(dir, { recursive: true });
   atomicWrite(path.join(dir, hit?.filename ?? captureName({ company: j.company, role: j.role, url: j.link, date })), postingFile(j, date), { followSymlinks: false });
-  await freshen([j]);
+  await freshen([j], true);
   return { saved: true };
 }
 
@@ -363,6 +394,18 @@ async function ref(url) {
   if ((await noPosting([url])).length) return { ref: null };
   const hit = findCaptureForUrl(path.join(dataRoot(), "jds"), url);
   return { ref: hit && /\.(md|txt)$/.test(hit.filename) ? `local:jds/${hit.filename}` : null };
+}
+
+const idsOf = (link) => {
+  try { const u = new URL(link); return { path: u.pathname, jid: u.searchParams.get("jid"), juuid: u.searchParams.get("juuid") }; } catch { return {}; }
+};
+/** Is this page the one of the job asked for? Another job's page must never be saved as this one's.
+ *  The juuid decides: Haveloc's list can number a job differently, and its page then writes its own
+ *  jid into the address. */
+function sameJob(link, page) {
+  const a = idsOf(link), b = idsOf(page);
+  if (!a.path || a.path !== b.path) return false;
+  return a.juuid ? a.juuid === b.juuid : a.jid === b.jid;
 }
 
 /** Bridge entry: {step: "list" | "rows" | "posting" | "ref", ...}. */
@@ -385,11 +428,21 @@ export async function run(a) {
   if (a.step === "posting") {
     if (!a.job?.link?.startsWith(`${base}/jobs/details?`)) return { saved: false, why: "link" };
     if (signInState(a.detail)) return { saved: false, why: "signin" };
-    if (/this job doesn.t exist/i.test(a.detail.text ?? "")) return { saved: false, why: "gone" };
-    // Another job's page must never be saved as this one's.
-    const jid = (u) => { try { return new URL(u).searchParams.get("jid"); } catch { return null; } };
-    if (jid(a.detail.url) !== jid(a.job.link)) return { saved: false, why: "page" };
-    return savePosting(a.job, parseDetail(a.detail));
+    if (!sameJob(a.job.link, a.detail.url)) return { saved: false, why: "moved", at: idsOf(a.detail.url).path };
+    const text = above(a.detail.text);
+    // Haveloc finds a job by its juuid. Without one it says this of every job.
+    if (/this job doesn.t exist/i.test(text)) return { saved: false, why: idsOf(a.job.link).juuid ? "gone" : "link" };
+    if (/couldn.t load (this job|your account)/i.test(text)) {
+      const code = /(^|\n)\s*([45]\d\d)\s*(·|\n)/.exec(text)?.[2];
+      return { saved: false, why: code === "404" ? "gone" : "failed", code };
+    }
+    const detail = parseDetail(a.detail);
+    // A page that didn't show its job is read again next time. The list may still be there.
+    if (!detail.posting || /(^|\n)\s*[\d,]+ jobs? listed\s*(\n|$)/i.test(text)) {
+      const saw = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !CHROME.test(l)).join(" ");
+      return { saved: false, why: "page", saw: one(saw, 80) };
+    }
+    return savePosting(a.job, detail);
   }
   throw new Error("unknown Haveloc step");
 }
