@@ -62,7 +62,7 @@ export const cases = ({ open, assert }) => {
       assert.equal((await page(p, `<nav>Home Jobs</nav>`)).loading, true, "only the menu is there yet");
       // The page is drawn before its words have come: their names stand in for them.
       assert.equal((await page(p, `<p>detail.loading</p>`)).loading, true);
-      assert.equal((await page(p, `<p>Acme</p><h1>Engineer</h1><p>12 LPA</p><p>CTC</p><p>detail.stats.applyBy</p>`)).loading, true);
+      assert.equal((await page(p, `<a>detail.backLink</a><p>Acme</p><h1>Engineer</h1><p>12 LPA</p><p>CTC</p><p>detail.stats.applyBy</p>`)).loading, true);
       assert.equal((await page(p, `<h1>Couldn't load this job</h1><button>Try again</button>`)).loading, false, "Haveloc gave up");
       assert.equal((await page(p, `<p>This job doesn't exist.</p>`)).loading, false);
       assert.equal((await page(p, `<p>Acme</p><p>12 LPA</p><p>CTC</p>`)).loading, false, "the pay's name is English in every language");
